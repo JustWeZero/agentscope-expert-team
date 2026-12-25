@@ -93,17 +93,13 @@ Windows 11 x64，Python 3.12.10，psycopg 3.3.11 binary，PostgreSQL 17.12。实
 
 ## 如何复跑
 
-按[项目约定](../../04-Development-Plan.md#如何完成一项任务)，实验程序与日志单独保存在 `P1-04-replay.zip`，不接入应用。将验证包解压到独立的 Windows x64 临时目录，在该目录用 PowerShell 7 运行。需要 Python 3.12、uv、npm 和 tar。
+[原型代码](../../tests/P1-04/)和[第四轮原始日志](../../tests/P1-04/attempt4.jsonl)随仓库保存。在 Windows x64 上从工程根目录运行以下命令。需要 PowerShell 7.4 或更高版本、uv、npm 和 tar。
 
 ```powershell
-uv venv --python 3.12 .venv
-uv pip install --python .venv\Scripts\python.exe "psycopg[binary]==3.3.11"
-npm pack --ignore-scripts --registry=https://registry.npmjs.org "@embedded-postgres/windows-x64@17.12.0-beta.19"
-tar -xf embedded-postgres-windows-x64-17.12.0-beta.19.tgz
-.\.venv\Scripts\python.exe run.py > replay.jsonl
-if ($LASTEXITCODE -ne 0) { throw "P1-04 验证失败" }
-Get-Content -LiteralPath replay.jsonl -Tail 2
+pwsh -NoProfile -File tests/P1-04/replay.ps1
 ```
+
+[复跑脚本](../../tests/P1-04/replay.ps1)使用 uv 准备 Python 3.12 和 psycopg，首次运行需联网获取依赖。脚本校验 PostgreSQL 压缩包后解压到 `tests/P1-04/.runtime/`。复跑输出为该目录中的 `replay.jsonl`，不会覆盖第四轮原始日志。
 
 `cluster.py` 创建和关闭实例，`actors.py` 控制进程，`protocol.py` 定义临时表与事务，`run.py` 执行上述场景。最后两行应为 `summary` 和 `PASS`，退出码为 0。逐行账本列为任务号、尝试号、是否完成、完成事件数、唤醒意图数、已消费意图数、父任务唤醒次数。64 个已完成任务的后四列均为 1，其余 11 个均为 0。进程号和延迟随运行变化。
 
