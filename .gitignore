@@ -1,0 +1,9 @@
+.venv/
+.runtime/
+.data/
+__pycache__/
+.pytest_cache/
+*.log
+*.sqlite3*
+.env
+offline/
