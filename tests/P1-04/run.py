@@ -3,6 +3,7 @@ import os
 import platform
 import statistics
 import time
+from datetime import timedelta
 
 import psycopg
 from actors import Actor
@@ -168,6 +169,61 @@ def takeover():
         no_conflict_wake=[stale_wake, good_wake],
         rollback_sweep=interrupted,
         committed_sweep=replay,
+    )
+
+
+def renew_once(worker, key, ttl):
+    before = scalar("select clock_timestamp()")
+    eq(worker("act", key, "renew"), 1)
+    due, after = sql("select due,clock_timestamp() from task where id=%s", key[0])[0]
+    if not before + ttl <= due <= after + ttl:
+        raise AssertionError(
+            f"renewal outside one TTL: expected {ms(ttl)} ms, "
+            f"observed {ms(due - after)} to {ms(due - before)} ms"
+        )
+    return {"before": before, "due": due, "after": after}
+
+
+def renewal_takeover():
+    seed(4)
+    ttl = timedelta(milliseconds=1200)
+    old = a("claim", 4, 4, ttl.total_seconds())
+    renewals = []
+    for _ in range(5):
+        time.sleep(0.3)
+        renewals.append(renew_once(a, old["key"], ttl))
+
+    last = renewals[-1]
+    eq(old["expiry"] < last["after"] < last["due"], True)
+    eq(a("pause_idle"), "paused")
+    try:
+        eq(b("claim", 4, 4), None)
+        scan = b("scan", 4, 4, 1)
+    finally:
+        a.resume()
+    live = scan["rows"][0]
+    eq(live["eligible"], last["due"])
+    eq(live["at"] >= last["due"], True)
+    eq(live["key"], (4, 1, 1, 0, 2, "B"))
+    current = snapshot(4)
+    stale = {op: a("act", old["key"], op) for op in ("renew", "done", "wake")}
+    eq(stale, {"renew": 0, "done": 0, "wake": 0})
+    eq(snapshot(4), current)
+    renewed = renew_once(b, live["key"], timedelta(seconds=30))
+    eq(b("act", live["key"], "done"), 1)
+    eq(b("act", live["key"], "done"), 0)
+    eq(b("deliver", 4), 1)
+    eq(b("deliver", 4), 0)
+    final = check(4, "done", "ready claim " + "renew " * 5 + "claim renew done", 1)
+    log(
+        "renewal_takeover",
+        old=old,
+        ttl_ms=ms(ttl),
+        renewals=renewals,
+        scan=scan,
+        stale=stale,
+        new_renewal=renewed,
+        final=final,
     )
 
 
@@ -384,10 +440,11 @@ def main():
             )
             atomic()
             takeover()
+            renewal_takeover()
             orders()
             controls()
             perf()
-            completed = {1, 3, 10, 15, 18, 19, 30, 32} | {
+            completed = {1, 3, 4, 10, 15, 18, 19, 30, 32} | {
                 100 + r * 10 + k for r in range(7) for k in range(8)
             }
             all_ids = completed | {2, 11, 12, 13, 14, 16, 17, 20, 21, 22, 31}
