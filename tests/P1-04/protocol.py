@@ -5,7 +5,7 @@ CREATE TABLE task (
  id int PRIMARY KEY, attempt int NOT NULL DEFAULT 1, rev int NOT NULL DEFAULT 1,
  stop int NOT NULL DEFAULT 0, allowed bool NOT NULL DEFAULT true,
  state text NOT NULL DEFAULT 'ready', holder text, epoch int NOT NULL DEFAULT 0,
- due timestamptz NOT NULL DEFAULT clock_timestamp(), claimed timestamptz
+ due timestamptz NOT NULL DEFAULT clock_timestamp(), claimed timestamptz, lease_duration interval
 );
 CREATE TABLE parent (child int PRIMARY KEY REFERENCES task, wakes int NOT NULL DEFAULT 0);
 CREATE TABLE event (
@@ -53,7 +53,9 @@ def claim(c, holder, lo, hi, ttl=30, deadline=None):
     i, eligible = pick
     row = c.execute(
         """update task set state='running',holder=%s,epoch=epoch+1,
-        claimed=clock_timestamp(),due=coalesce(%s::timestamptz,clock_timestamp()+%s*interval '1 second')
+        claimed=clock_timestamp(),lease_duration=lease.duration,
+        due=coalesce(%s::timestamptz,clock_timestamp()+lease.duration)
+        from (select %s*interval '1 second' as duration) lease
         where id=%s returning id,attempt,rev,stop,epoch,holder,due,claimed""",
         (holder, deadline, ttl, i),
     ).fetchone()
@@ -129,7 +131,7 @@ def act(c, key, op, guard="full"):
     elif op == "revoke":
         sql = "allowed=false"
     elif op == "renew":
-        sql = "due=greatest(due,clock_timestamp())+interval '2 seconds'"
+        sql = "due=clock_timestamp()+lease_duration"
     elif op == "done":
         sql = "state='done'"
     else:
