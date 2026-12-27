@@ -54,7 +54,6 @@ def sources():
         *ROOT.glob("app/api/**/*.py"),
         *ROOT.glob("db/**/*.sql"),
         *ROOT.glob("web/src/**/*"),
-        *ROOT.glob("web/dist/**/*"),
         *HERE.glob("*.py"),
         Path(cluster.__file__),
         HERE.parent / "P1-07" / "browser.py",
@@ -62,12 +61,19 @@ def sources():
         ROOT / "uv.lock",
         ROOT / "web/package-lock.json",
     ]
-    return {
+    hashes = {
         p.relative_to(ROOT).as_posix(): hashlib.sha256(
             p.read_bytes().replace(b"\r\n", b"\n")
         ).hexdigest()
         for p in sorted(files) if p.is_file()
     }
+    for path in sorted(setup_lab.DIST.rglob("*")):
+        if path.is_file():
+            name = path.relative_to(setup_lab.DIST).as_posix()
+            hashes[f"web/dist/{name}"] = hashlib.sha256(
+                path.read_bytes().replace(b"\r\n", b"\n")
+            ).hexdigest()
+    return hashes
 
 
 @contextmanager
