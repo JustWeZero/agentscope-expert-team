@@ -1,0 +1,7 @@
+{"case": "schema", "utc": "2026-12-27T19:51:48.822623+00:00", "last": "0046_space_execution.sql", "count": 46}
+{"case": "verified", "protocol": "chat", "images": true, "posts": 2}
+{"case": "verified", "protocol": "chat", "images": true, "posts": 2}
+{"case": "timings", "utc": "2026-12-27T19:52:02.042822+00:00", "origin": "personal", "items": 10, "ms": {"open": [154.52, 171.04, 172.27, 158.13, 157.25], "publish": [251.03, 286.96, 284.81, 270.59, 253.79], "search": [174.74, 173.19, 168.16, 162.57, 173.74]}, "median_ms": {"open": 158.13, "publish": 270.59, "search": 173.19}}
+{"case": "timings", "utc": "2026-12-27T19:52:05.389697+00:00", "origin": "shared", "items": 10, "ms": {"open": [141.07, 91.98, 84.81, 96.46, 94.13], "publish": [660.47, 178.69, 185.24, 189.47, 193.48], "search": [108.78, 145.94, 143.41, 131.45, 106.43]}, "median_ms": {"open": 94.13, "publish": 189.47, "search": 131.45}}
+{"case": "ratio", "utc": "2026-12-27T19:52:05.397614+00:00", "workspace_to_personal": {"open": 0.595, "publish": 0.7, "search": 0.759}, "duplicates": 0}
+{"case": "PASS", "utc": "2026-12-27T19:52:07.792744+00:00"}

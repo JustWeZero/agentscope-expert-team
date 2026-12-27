@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
 
-from contracts.tasks import Wire
+from contracts.tasks import Id, Wire
 
 Text = Annotated[str, Field(min_length=1, max_length=4096)]
 Line = Annotated[int, Field(ge=1, le=1_000_000)]
@@ -33,6 +33,17 @@ class Calculate(Wire):
 
 class Recall(Wire):
     key: Name
+
+
+class MemorySearch(Wire):
+    query: str = Field(max_length=256)
+    after: Name | None = None
+    limit: int = Field(default=5, ge=1, le=20)
+
+
+class InstancePage(Wire):
+    before: Id | None = None
+    limit: int = Field(default=5, ge=1, le=20)
 
 
 class Remember(Recall):
@@ -83,6 +94,14 @@ SPECS = {
     "current_date": (NoArgs, "查询服务器当前日期和时区。"),
     "inbox": (NoArgs, "列出当前任务中本人尚未回答的问题。"),
     "history": (NoArgs, "读取当前会话已交付的最近五条答复。"),
+    "instance_history": (
+        InstancePage,
+        "按事件号倒序分页查看当前实例交付的问答，下一页使用 next 作为 before。",
+    ),
+    "search_memory": (
+        MemorySearch,
+        "检索当前角色的个人记忆，下一页使用 next 作为 after。",
+    ),
     "recall": (Recall, "读取当前成员为本专家保存的记忆及版本。"),
     "remember": (Remember, "按版本保存当前成员给本专家的记忆，新建时使用版本零。"),
     "file_list": (NoArgs, "列出本次运行可用的文件及内容摘要。"),

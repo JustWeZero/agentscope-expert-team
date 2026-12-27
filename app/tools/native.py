@@ -295,6 +295,12 @@ def run(turn, scope, name, query, *, call_id=None):
             (sid, turn.key[1], scope.principal_id),
         )
         return {"questions": [{"id": str(k), "text": v[:512]} for k, v in items]}
+    if name in ("instance_history", "search_memory"):
+        from app import memory
+        if name == "instance_history":
+            return memory.history(db, sid, int(turn.msg.root_id), rid,
+                                  int(query.before) if query.before else None, query.limit)
+        return memory.search(db, sid, rid, query.query, query.after or "", query.limit)
     if name == "history":
         rows = db.execute(
             """SELECT left(o.body,2048) FROM expert_output o JOIN event e
@@ -320,7 +326,7 @@ def run(turn, scope, name, query, *, call_id=None):
             return _trial_memory(turn, trial_id, name, query, call_id)
     if name == "recall":
         row = db.execute(
-            """SELECT body,version FROM native_memory
+            """SELECT body,version FROM memory_records
               WHERE scope_id=%s AND resource_id=%s AND name=%s""",
             (sid, rid, query.key),
         ).fetchone()
@@ -337,8 +343,9 @@ def run(turn, scope, name, query, *, call_id=None):
             ).fetchone()
         else:
             row = db.execute(
-                """UPDATE native_memory SET body=%s,version=version+1 WHERE
-               scope_id=%s AND resource_id=%s AND name=%s AND version=%s RETURNING version""",
+                """UPDATE native_memory m SET body=%s,version=m.version+1 FROM memory_records v
+               WHERE (m.scope_id,m.resource_id,m.name,m.version)=(%s,%s,%s,%s)
+                 AND (v.scope_id,v.resource_id,v.name)=(m.scope_id,m.resource_id,m.name) RETURNING m.version""",
                 (query.value, *key, query.expected_version),
             ).fetchone()
         return {"version": row[0]} if row else {"error": "version_conflict"}
