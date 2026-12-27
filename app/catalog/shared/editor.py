@@ -5,6 +5,7 @@ from psycopg.types.json import Jsonb
 from app.catalog import agents, shared
 from app.catalog.releases import bindings
 from app.identity import Rejected
+from app.team import policy
 from contracts.agents import AgentContent, DraftView, NativeRef, PermissionSummary
 from contracts.tools.mcp import SkillRef
 
@@ -98,7 +99,7 @@ def move_default(db, user, replacement):
 
 
 def create(db, user, body):
-    doc = AgentContent.model_validate(body.model_dump(exclude={"kind"}))
+    doc = body.new_content()
     validate(body.kind, doc)
     project(doc, shared.options(db, user), {})
     if doc.is_default:
@@ -210,7 +211,9 @@ def publish(db, user, aid, expected, body):
     ).fetchone()
     if not row or not row[0] and (doc.tools or doc.skills):
         raise unavailable()
-    permissions = project(doc, shared.options(db, user))
+    options = shared.options(db, user)
+    permissions = project(doc, options)
+    policy.validate_release(doc, options)
     if permissions.unavailable:
         raise unavailable()
     _, native = bindings.binding_material(db, user.scope, doc)
