@@ -1,4 +1,4 @@
-"""Task v1 wire types. Only Submit and Cancel have command routes."""
+"""Task v1 wire types."""
 
 from datetime import datetime
 from typing import Annotated, Literal, Self
@@ -26,7 +26,7 @@ Counter = Annotated[
 Version = Annotated[int, Field(strict=True, ge=1, le=2**31 - 1)]
 Message = Annotated[str, Field(max_length=32000), AfterValidator(nonblank)]
 Key = Annotated[str, Field(pattern=r"^[A-Za-z0-9._:-]{1,128}$")]
-Operation = Literal["submit", "cancel"]
+Operation = Literal["submit", "cancel", "reply"]
 Effort = Literal["default", "off", "low", "medium", "high"]
 ProtocolV1 = Annotated[int, Field(strict=True, ge=1, le=1)]
 
@@ -76,6 +76,14 @@ class QuestionKey(Attempt):
 class Question(QuestionKey):
     recipient_id: Id
     text: Message
+
+
+class InboxQuestion(Question):
+    conversation_id: Id
+
+
+class Inbox(Wire):
+    questions: list[InboxQuestion]
 
 
 class Reply(QuestionKey):
@@ -150,12 +158,21 @@ class ToolDetail(Wire):
     elapsed_ms: int | None = Field(default=None, ge=0)
 
 
-class Activity(Wire):
-    """Public, ordered progress. No raw arguments, call IDs or raw receipts."""
+class Trace(Wire):
+    call_path: str | None = None
+    call_ref: str | None = None
+    ordinal: int | None = Field(default=None, ge=0)
+    call_no: Version | None = None
+    wait_version: Version | None = None
+
+
+class Activity(Trace, Attempt):
+    """Ordered public progress. Call IDs are local aliases."""
 
     event_id: Id
     kind: Literal[
-        "step.completed", "expert.intermediate", "tool.started", "tool.finished"
+        "step.completed", "expert.intermediate", "tool.started", "tool.delta", "tool.finished",
+        "question.waiting", "question.resumed",
     ]
     step_no: Version | None = None
     purpose: Literal["initial", "continuation", "summary"] | None = None
@@ -205,7 +222,13 @@ class Snapshot(HistoryTurn):
     questions: list[Question]
 
 
-class Event(Attempt):
+class Conversation(Snapshot):
+    pending_count: int
+    verification_ids: list[str]
+    deletion_notice: str
+
+
+class Event(Trace, Attempt):
     event_id: Id
     kind: str
     occurred_at: datetime
@@ -223,9 +246,20 @@ class EventPage(Wire):
     has_more: bool
 
 
-class StreamEvent(Event):
-    v: ProtocolV1
+class ConversationEvent(Event):
     root_id: Id
+
+
+class ConversationPage(Wire):
+    conversation_id: Id
+    events: list[ConversationEvent]
+    cursor: Counter
+    watermark: Counter
+    has_more: bool
+
+
+class StreamEvent(ConversationEvent):
+    v: ProtocolV1
     previous: Counter
 
 

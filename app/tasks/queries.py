@@ -7,12 +7,18 @@ from contracts.tasks import (
     Blocked,
     Cancel,
     ContextUsage,
+    Conversation,
+    ConversationEvent,
+    ConversationPage,
     Event,
     EventPage,
     HistoryTurn,
+    InboxQuestion,
+    Question,
     Snapshot,
     Task,
     TurnStats,
+    Verification,
 )
 
 ISSUES = {
@@ -86,10 +92,15 @@ def _stats(row: dict) -> TurnStats | None:
 _ACTIVITY = """
     jsonb_agg(jsonb_build_object(
       'event_id',e.event_id::text,'kind',e.kind,'step_no',to_jsonb(e)->'step_no',
-      'delta',CASE WHEN e.kind='expert.intermediate' THEN o.body END,
+      'task_id',e.task_id::text,'attempt_no',e.attempt_no,
+      'call_path',to_jsonb(e)->'call_path','call_ref',to_jsonb(e)->'call_alias',
+      'ordinal',to_jsonb(e)->'ordinal','wait_version',to_jsonb(e)->'wait_version',
+      'delta',CASE WHEN e.kind='expert.intermediate' THEN o.body
+                   WHEN e.kind='tool.delta' THEN '已完成查询，正在核对结果。' END,
       'previous_lease',e.lease_epoch<>t.lease_epoch)
       ORDER BY e.event_id) FILTER
-      (WHERE e.kind IN ('expert.intermediate','tool.started','tool.finished','step.completed')
+      (WHERE (e.kind IN ('question.waiting','question.resumed') AND t.state<>'cancelled') OR
+       e.kind IN ('expert.intermediate','tool.started','tool.delta','tool.finished','step.completed')
        AND b.available AND (t.state IN ('done','waiting','failed') OR
            (t.state='running' AND t.due>clock_timestamp())))
 """
@@ -99,8 +110,11 @@ def _details(db, scope, ids):
     if not ids:
         return {}
     rows = db.execute(
-        """SELECT event_id,step_no,purpose,name,field_name,display_value,error,elapsed_ms
-           FROM tool_activity WHERE scope_id=%s AND event_id=ANY(%s::bigint[])""",
+        """SELECT d.event_id,a.step_no,a.purpose,a.name,a.field_name,a.display_value,a.error,a.elapsed_ms
+           FROM event d LEFT JOIN event started ON d.kind='tool.delta' AND started.kind='tool.started'
+             AND (d.scope_id,d.task_id,d.call_id)=(started.scope_id,started.task_id,started.call_id)
+           JOIN tool_activity a ON (a.scope_id,a.event_id)=(d.scope_id,coalesce(started.event_id,d.event_id))
+           WHERE d.scope_id=%s AND d.event_id=ANY(%s::bigint[])""",
         (scope, ids),
     )
     return {
@@ -136,6 +150,8 @@ def _activities(db, scope, rows):
             detail = details.get(item["event_id"])
             if detail is None and (previous or item["kind"] == "step.completed"):
                 continue
+            if item["ordinal"] is not None:
+                item["call_no"] = item["ordinal"] + 1
             row["activity"].append(Activity.model_validate(item | (detail or {})))
 
 
@@ -162,7 +178,8 @@ def prior_turns(
                           (t.scope_id,t.resource_id,t.version)
                        WHERE (e.scope_id,e.task_id,e.attempt_no)=
                           (t.scope_id,t.task_id,t.attempt_no)
-                          AND e.lease_epoch<=t.lease_epoch) END AS activity,
+                          AND (e.lease_epoch<=t.lease_epoch OR
+                               e.kind IN ('question.waiting','question.resumed'))) END AS activity,
                    CASE WHEN %s AND o.body IS NOT NULL AND EXISTS (
                      SELECT FROM preset_release b WHERE
                        (b.scope_id,b.resource_id,b.version)=(t.scope_id,t.resource_id,t.version)
@@ -234,7 +251,7 @@ def context_usage(db, scope, conversation, root, limit):
     )
 
 
-def snapshot(db: Connection, s: int, root_id: int) -> Snapshot:
+def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
     # Read new event attributes only on the corresponding rows. A restored
     # pre-0014 database can still reopen its original conversations.
     with db.cursor(row_factory=dict_row) as cur:
@@ -246,8 +263,9 @@ def snapshot(db: Connection, s: int, root_id: int) -> Snapshot:
                    v.binding_ref, v.revoked_at, output.answer, output.progress, output.reasoning, output.failure,
                    output.activity, output.budget,
                    (SELECT coalesce(max(e.event_id),0)
-                      FROM task a JOIN event e USING (scope_id,task_id)
-                      WHERE a.scope_id=r.scope_id AND a.root_id=r.root_id) AS cursor
+                      FROM task a JOIN root_task h USING(scope_id,root_id)
+                      JOIN event e USING (scope_id,task_id)
+                      WHERE a.scope_id=r.scope_id AND {"h.conversation_id=r.conversation_id" if whole else "a.root_id=r.root_id"}) AS cursor
             FROM root_task r
             JOIN conversation c USING (scope_id,conversation_id)
             JOIN revision rev USING (scope_id,root_id,revision_no)
@@ -275,8 +293,9 @@ def snapshot(db: Connection, s: int, root_id: int) -> Snapshot:
                 FROM event e LEFT JOIN expert_output o USING(scope_id,task_id,attempt_no,event_id)
                 WHERE (e.scope_id,e.task_id,e.attempt_no)=
                       (t.scope_id,t.task_id,t.attempt_no)
-                  AND (e.lease_epoch=t.lease_epoch OR (e.lease_epoch<t.lease_epoch
-                       AND e.kind IN ('step.completed','expert.intermediate','tool.started','tool.finished')))
+                  AND (e.lease_epoch=t.lease_epoch OR e.kind IN ('question.waiting','question.resumed')
+                       OR (e.lease_epoch<t.lease_epoch AND e.kind IN
+                         ('step.completed','expert.intermediate','tool.started','tool.delta','tool.finished')))
             ) output ON true
             WHERE r.scope_id=%s AND r.root_id=%s
             FOR SHARE OF c
@@ -349,27 +368,90 @@ def snapshot(db: Connection, s: int, root_id: int) -> Snapshot:
         cursor=str(row["cursor"]),
         blocked=blocked,
         allowed_actions=actions,
-        verification=[],
-        questions=[],
+        verification=_pending(db, s, root_id) if whole else [],
+        questions=questions(db, s, root_id) if task.state=="waiting" else [],
     )
 
 
-def events(db: Connection, s: int, root_id: int, after: int, limit: int) -> EventPage:
+def questions(db, s, root_id=None):
     rows = db.execute(
-        """
+        """SELECT q.root_id::text,q.revision_no,q.task_id::text,q.attempt_no,
+               q.question_id::text,q.wait_version,q.recipient_id::text,q.text,r.conversation_id::text
+           FROM question q JOIN task t USING(scope_id,root_id,revision_no,task_id,attempt_no)
+           JOIN root_task r USING(scope_id,root_id,revision_no,stop_epoch)
+           JOIN resource_version v USING(scope_id,resource_id,version)
+           LEFT JOIN preset_release b USING(scope_id,resource_id,version)
+           WHERE q.scope_id=%s AND q.closed_at IS NULL
+             AND (%s::bigint IS NULL OR q.root_id=%s)
+             AND r.state IN ('waiting','active') AND t.state='waiting'
+             AND v.revoked_at IS NULL AND b.available IS DISTINCT FROM false
+           ORDER BY q.created_at,q.question_id""",
+        (s, root_id, root_id),
+    ).fetchall()
+    model = InboxQuestion if root_id is None else Question
+    return [
+        model(root_id=root, revision_no=revision, task_id=task, attempt_no=attempt,
+              question_id=qid, wait_version=wait, recipient_id=pid, text=text,
+              **({"conversation_id": cid} if root_id is None else {}))
+        for root, revision, task, attempt, qid, wait, pid, text, cid in rows
+    ]
+
+
+def _pending(db, s, root_id):
+    return [
+        Verification(
+            operation_id=str(oid), observation=state, tracking=tracking,
+            queryable=can_query, query_ref=str(ref) if ref else None,
+            marked_at=marked, observed_at=observed, responsible="用户",
+            next_step="请按原标识核实远端结果，避免重复提交。",
+        )
+        for oid, state, tracking, can_query, ref, marked, observed in db.execute(
+            """SELECT operation_id,observation,tracking,queryable,query_ref,marked_at,observed_at
+               FROM pending_writes WHERE scope_id=%s AND root_id=%s ORDER BY operation_id""",
+            (s, root_id),
+        ).fetchall()
+    ]
+
+
+def conversation(db, s, cid):
+    if not db.execute(
+        "SELECT 1 FROM conversation WHERE scope_id=%s AND conversation_id=%s FOR SHARE",
+        (s, cid),
+    ).fetchone():
+        raise Rejected(404, "not_found", "找不到会话，请检查当前空间。")
+    root_id = db.execute(
+        "SELECT max(root_id) FROM root_task WHERE scope_id=%s AND conversation_id=%s",
+        (s, cid),
+    ).fetchone()[0]
+    if root_id is None:
+        raise Rejected(404, "not_found", "找不到会话，请检查当前空间。")
+    current = snapshot(db, s, root_id, whole=True)
+    writes = db.execute(
+        """SELECT query_ref FROM pending_writes WHERE scope_id=%s AND conversation_id=%s
+           ORDER BY operation_id""",
+        (s, cid),
+    ).fetchall()
+    return Conversation(
+        **current.model_dump(),
+        pending_count=len(writes), verification_ids=[str(ref) for ref, in writes if ref],
+        deletion_notice="删除会话不会撤销远端操作。请先保存需要核实的标识。",
+    )
+
+
+def events(db: Connection, s: int, root_id: int, after: int, limit: int, *, conversation=False):
+    target = "conversation_id" if conversation else "root_id"
+    previous = "previous_conversation" if conversation else "previous_root"
+    rows = db.execute(
+        f"""
         WITH target AS (
             SELECT scope_id,root_id FROM root_task
             JOIN conversation USING(scope_id,conversation_id)
-            WHERE scope_id=%s AND root_id=%s
+            WHERE scope_id=%s AND {target}=%s
         ), history AS NOT MATERIALIZED (
-            SELECT e.*, CASE WHEN e.kind IN ('expert.delta','expert.reasoning','expert.intermediate')
-                AND t.state='running' AND e.attempt_no=t.attempt_no
-                AND e.lease_epoch=t.lease_epoch AND t.due>clock_timestamp() AND b.available
-                THEN o.body END AS delta,
-                CASE WHEN e.kind IN ('expert.intermediate','tool.started','tool.finished')
-                AND t.state='running' AND e.attempt_no=t.attempt_no
-                AND e.lease_epoch=t.lease_epoch AND t.due>clock_timestamp() AND b.available
-                THEN e.step_no END AS active_step
+            SELECT e.*,t.root_id,
+                t.state='running' AND e.attempt_no=t.attempt_no
+                AND e.lease_epoch=t.lease_epoch AND t.due>clock_timestamp() AND b.available AS current,
+                o.body
             FROM target JOIN task t USING (scope_id,root_id)
             JOIN event e USING (scope_id,task_id)
             LEFT JOIN expert_output o ON (o.scope_id,o.task_id,o.attempt_no,o.event_id)=
@@ -379,8 +461,12 @@ def events(db: Connection, s: int, root_id: int, after: int, limit: int) -> Even
         )
         SELECT (SELECT coalesce(max(event_id),0) FROM history),
                (%s=0 OR EXISTS (SELECT FROM history WHERE event_id=%s)),
-               page.event_id,page.task_id,page.attempt_no,page.kind,page.occurred_at,page.delta,page.active_step
-        FROM target LEFT JOIN (
+               event_id,task_id,attempt_no,kind,occurred_at,
+               CASE WHEN current AND kind IN ('expert.delta','expert.reasoning','expert.intermediate')
+                    THEN body WHEN current AND kind='tool.delta' THEN '已完成查询，正在核对结果。' END,
+               CASE WHEN current THEN step_no END,root_id,{previous},call_path,call_alias,ordinal,wait_version
+        FROM (SELECT 1 WHERE EXISTS (SELECT FROM target)) visible
+        LEFT JOIN (
             SELECT * FROM history WHERE event_id>%s ORDER BY event_id LIMIT %s
         ) page ON true ORDER BY page.event_id
         """,
@@ -389,36 +475,32 @@ def events(db: Connection, s: int, root_id: int, after: int, limit: int) -> Even
     if not rows:
         raise Rejected(404, "not_found", "找不到任务，请检查当前空间。")
     watermark, valid = rows[0][:2]
-    if not valid:
-        raise Rejected(409, "cursor_invalid", "事件游标已失效，请重新读取快照。")
+    cursor = after
+    for row in rows:
+        if not valid or (row[2] is not None and row[10] != cursor):
+            raise Rejected(409, "cursor_invalid", "事件游标已失效，请重新读取快照。")
+        cursor = row[2]
     details = _details(
-        db,
-        s,
-        [
-            event_id
-            for _, _, event_id, _, _, kind, _, _, _ in rows[:limit]
-            if kind in ("step.completed", "tool.started", "tool.finished")
-        ],
+        db, s, [row[2] for row in rows[:limit]
+                if row[5] in ("step.completed", "tool.started", "tool.delta", "tool.finished")],
     )
+    model = ConversationEvent if conversation else Event
     page = [
-        Event(
-            event_id=str(event_id),
-            task_id=str(task_id),
-            attempt_no=attempt,
-            kind=kind,
-            occurred_at=at,
-            delta=delta,
+        model(
+            event_id=str(event_id), task_id=str(task_id), attempt_no=attempt,
+            kind=kind, occurred_at=at, delta=delta, call_path=path, call_ref=alias,
+            ordinal=ordinal, call_no=ordinal + 1 if ordinal is not None else None,
+            wait_version=wait, **({"root_id": str(rid)} if conversation else {}),
             **details.get(str(event_id), {"step_no": step_no}),
         )
-        for _, _, event_id, task_id, attempt, kind, at, delta, step_no in rows[:limit]
-        if event_id is not None
+        for _, _, event_id, task_id, attempt, kind, at, delta, step_no, rid, _, path, alias, ordinal, wait
+        in rows[:limit] if event_id is not None
     ]
-    return EventPage(
-        root_id=str(root_id),
-        events=page,
+    result = ConversationPage if conversation else EventPage
+    return result(
+        **{target: str(root_id)}, events=page,
         cursor=page[-1].event_id if page else str(after),
-        watermark=str(watermark),
-        has_more=len(rows) > limit,
+        watermark=str(watermark), has_more=len(rows) > limit,
     )
 
 

@@ -488,6 +488,49 @@ def conversations(request: Request):
         return queries.conversations(db, s)
 
 
+@app.get("/api/v1/questions")
+def questions(request: Request) -> tasks.Inbox:
+    with task_session(request) as (db, s):
+        return tasks.Inbox(questions=queries.questions(db, s))
+
+
+@app.post("/api/v1/tasks/{root_id}/replies")
+def reply(
+    root_id: tasks.Id, body: tasks.Reply, key: CommandKey, request: Request
+) -> tasks.Receipt:
+    with task_session(request) as (db, s):
+        return commands.reply(db, s, int(root_id), body, key)
+
+
+@app.get("/api/v1/conversations/{conversation_id}")
+def conversation(conversation_id: tasks.Id, request: Request) -> tasks.Conversation:
+    with task_session(request) as (db, s):
+        return queries.conversation(db, s, int(conversation_id))
+
+
+@app.get("/api/v1/conversations/{conversation_id}/stream")
+def conversation_stream(
+    conversation_id: tasks.Id,
+    request: Request,
+    after: tasks.Counter = "0",
+    last_event_id: Annotated[tasks.Counter | None, Header()] = None,
+):
+    return subscription.stream(
+        request, task_session, conversation_id, last_event_id or after, conversation=True
+    )
+
+
+@app.get("/api/v1/conversations/{conversation_id}/events")
+def conversation_events(
+    conversation_id: tasks.Id,
+    request: Request,
+    after: tasks.Counter = "0",
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> tasks.ConversationPage:
+    with task_session(request, "after", "limit") as (db, s):
+        return queries.events(db, s, int(conversation_id), int(after), limit, conversation=True)
+
+
 @app.patch("/api/v1/conversations/{conversation_id}", status_code=204)
 def rename(conversation_id: tasks.Id, body: tasks.Rename, request: Request):
     with task_session(request) as (db, s):
