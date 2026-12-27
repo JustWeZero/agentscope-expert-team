@@ -1,1 +1,1 @@
-{"case": "branches", "recent": 100, "newest": 126, "attempt": 1, "branch": 2, "all_remaining": 1, "stale": 409, "other": 404, "peer_active": true, "graph_ms": [256.39, 221.87, 230.98, 236.69, 236.3], "median_ms": 236.3, "status": "PASS"}
+{"case": "branches", "recent": 100, "newest": 126, "attempt": 1, "branch": 2, "all_remaining": 1, "stale": 409, "other": 404, "peer_active": true, "hidden_after_revoke": 3, "graph_ms": [340.23, 335.37, 379.2, 346.94, 327.97], "median_ms": 340.23, "status": "PASS"}

@@ -128,6 +128,16 @@ def main():
         assert db.execute(
             "SELECT state FROM root_task WHERE root_id=%s", (root,)
         ).fetchone() == ("cancelled",)
+        db.execute(
+            """UPDATE resource_version SET revoked_at=clock_timestamp()
+                        WHERE (scope_id,resource_id,version)=(1,%s,%s)""",
+            (worker.resource_id, worker.version),
+        )
+        hidden = fetch()
+        assert len(hidden["nodes"]) == 2 and not hidden["edges"]
+        assert not any(e["task_id"] == str(nodes["left"]) for e in hidden["recent"])
+        assert all(c["name"] == "候选" for c in hidden["candidates"])
+        cancel("left", "branch", [], headers=headers, status=404)
         print(
             json.dumps(
                 dict(
@@ -140,6 +150,7 @@ def main():
                     stale=409,
                     other=404,
                     peer_active=True,
+                    hidden_after_revoke=3,
                     graph_ms=samples,
                     median_ms=median(samples),
                     status="PASS",
