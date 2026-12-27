@@ -141,7 +141,7 @@ function provider(id) {
                 推理强度 {{ efforts[item.effort] }}</p>
             </details>
             <p v-if="item.reason" class="reason">{{ item.reason }}</p>
-            <p v-if="item.status === 'unknown'" class="reason">系统不会自动重发。{{ !item.reason ? '请联系部署方核对请求记录。' : '' }}</p>
+            <p v-else-if="item.status === 'unknown'" class="reason">请联系部署方核对请求记录。系统不会自动重发。</p>
             <p v-if="item.status === 'verifying'" class="meta">请稍后刷新列表查看验证结果。</p>
             <div class="actions">
               <button v-if="!['verifying', 'disabled'].includes(item.status)" class="danger"
