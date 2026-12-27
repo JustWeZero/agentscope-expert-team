@@ -5,6 +5,7 @@ from hashlib import sha256
 from psycopg.rows import dict_row
 
 from app.identity import Rejected
+from app.instances import busy
 from contracts.tasks import AttemptState, FollowUp, Guide, InputReceipt, Retry, Revise
 
 MAX_RETRIES = 3
@@ -92,6 +93,8 @@ def retry(db, scope_id, root_id, body):
         or retry_remaining(db, scope_id, root_id) == 0
     ):
         raise Rejected(409, "retry_unavailable", "此尝试不能安全重试，请检查失败原因。")
+    if busy(db, scope_id, row["instance_id"]):
+        raise Rejected(409, "instance_busy", "此实例仍有任务在运行，请另开或等待。")
     _available(db, scope_id, row)
     task = row["task_id"]
     attempt = body.attempt_no + 1
@@ -349,6 +352,7 @@ def snapshot_actions(
         root_state == "failed"
         and remaining
         and _retry_source(db, scope_id, int(task.task_id), task.attempt_no)
+        and not busy(db, scope_id, instance_id)
     ):
         actions.append(Retry(command="retry", **args))
     return actions, history, remaining

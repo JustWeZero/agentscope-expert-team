@@ -12,6 +12,14 @@ def enabled(db, scope_id: int, conversation: int) -> bool:
     return bool(row and row[0])
 
 
+def busy(db, scope_id: int, instance_id: int) -> bool:
+    return db.execute(
+        """SELECT EXISTS (SELECT FROM root_task WHERE (scope_id,instance_id)=(%s,%s)
+             AND state IN ('active','waiting'))""",
+        (scope_id, instance_id),
+    ).fetchone()[0]
+
+
 def select(
     db,
     scope_id: int,
