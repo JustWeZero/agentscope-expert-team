@@ -15,7 +15,7 @@ test('publish and request use only the selected exact addresses', () => {
   const directed = command('request', '哪一页？', source, receiver)
   assert.equal(directed.recipient_root_id, receiver.root_id)
   assert.deepEqual(Object.keys(directed.recipient).sort(), ['attempt_no', 'instance_id', 'revision_no', 'root_id', 'task_id'])
-  for (const target of [undefined, source, { ...receiver, available: false }]) {
+  for (const target of [undefined, source, { ...receiver, available: false }, { ...receiver, instance_id: source.instance_id }]) {
     assert.equal(command('request', '测试', source, target), undefined)
   }
   assert.equal(command('publish', ' ', source), undefined)
