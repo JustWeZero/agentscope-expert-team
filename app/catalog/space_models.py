@@ -211,12 +211,19 @@ def for_execution(db, scope, message, default):
                 message.binding_ref,
             ),
         ).fetchone()
-    if not row:
-        return default
-    if not row["id"]:
+        if row is None:
+            personal = cur.execute(
+                "SELECT * FROM bound_personal_model(%s)", (message.binding_ref,)
+            ).fetchone()
+            if personal is None:
+                return default
+    if row is not None and not row["id"]:
         raise Blocked("model_disabled")
     try:
-        gateway, _ = connection(expand(row), scope)
+        if row is not None:
+            gateway, _ = connection(expand(row), scope)
+        else:
+            gateway, _ = releases.connection(personal, scope)
     except Rejected:
         raise Blocked("configuration_changed") from None
     gateway.audit = getattr(default, "audit", None)
