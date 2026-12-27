@@ -171,8 +171,13 @@ class Activity(Trace, Attempt):
 
     event_id: Id
     kind: Literal[
-        "step.completed", "expert.intermediate", "tool.started", "tool.delta", "tool.finished",
-        "question.waiting", "question.resumed",
+        "step.completed",
+        "expert.intermediate",
+        "tool.started",
+        "tool.delta",
+        "tool.finished",
+        "question.waiting",
+        "question.resumed",
     ]
     step_no: Version | None = None
     purpose: Literal["initial", "continuation", "summary"] | None = None

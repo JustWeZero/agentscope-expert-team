@@ -1,6 +1,7 @@
 """One native expert task, with durable inference and read-only tool steps. No authority or model credentials in the guest."""
 
 import asyncio
+import logging
 from contextlib import suppress
 from time import monotonic
 
@@ -364,11 +365,18 @@ def run_once(pool, db, gateway, store, *, limits=None, lookup=None):
 
 def serve(pool, db, gateway, store, stop, on_result, *, limits=None, lookup=None):
     """One trusted driver per slot. Retire a broken pool without replaying a turn."""
+    next_collection = 0
     while not stop.is_set():
         result = run_once(pool, db, gateway, store, limits=limits, lookup=lookup)
         if result:
             on_result(**result)
         else:
+            if monotonic() >= next_collection:
+                try:
+                    store.sweep(db, scan_bucket=False)
+                except (OSError, BotoCoreError, ClientError, psycopg.Error):
+                    logging.getLogger(__name__).warning("Upload cleanup deferred")
+                next_collection = monotonic() + 5
             stop.wait(0.12)
         if pool.proc.poll() is not None:
             raise RuntimeError("sandbox process stopped")

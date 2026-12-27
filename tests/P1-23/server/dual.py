@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -19,7 +20,8 @@ from pydantic import SecretStr
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests/P1-20/protocol")]
-from peer import Handler, ARGS, peer
+from peer import ARGS, Handler, peer
+
 from app import runner, tools
 from app.catalog.presets import publish
 from app.checkpoints import Store
@@ -140,7 +142,9 @@ def session():
 def execute(db, ticket, gateway, store, owner):
     class Pool:
         holder = owner
-        hello = {"interval": 10}
+
+        def __init__(self):
+            self.hello = {"interval": 10}
 
         def call(self, action, **args):
             if action == "open":
@@ -173,7 +177,7 @@ def execute(db, ticket, gateway, store, owner):
 
 
 def check():
-    with session() as (url, credentials, user, admin, store, db, model, run):
+    with session() as (_, _, user, admin, store, db, model, run):
         result = user.post(
             "tasks",
             headers={"Idempotency-Key": "dual"},
@@ -237,10 +241,19 @@ def check():
         assert user.delete(path).status_code == 204
         assert admin.execute("SELECT count(*) FROM checkpoint").fetchone() == (0,)
         assert admin.execute("SELECT count(*) FROM stored_object").fetchone() == (0,)
-        removed = store.sweep(db)
-        assert removed and not store.sweep(db)
+        assert [
+            a["kind"] for a in final["activity"] if a["kind"].startswith("tool.")
+        ] == [
+            "tool.started",
+            "tool.finished",
+        ] * 2
+        before = store.client.list_objects_v2(Bucket=store.bucket)["KeyCount"]
+        stop = Event()
+        pool = SimpleNamespace(claim=lambda: None, proc=SimpleNamespace(poll=stop.set))
+        runner.serve(pool, db, None, store, stop, None)
+        assert before and not store.sweep(db)
         assert not store.client.list_objects_v2(Bucket=store.bucket)["KeyCount"]
-        emit("PASS", removed=len(removed), retained=0)
+        emit("PASS", removed=before, retained=0)
 
 
 if __name__ == "__main__":
