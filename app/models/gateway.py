@@ -67,6 +67,10 @@ def register(db, msg, epoch, prompt: Prompt, mode: Mode) -> tuple[UUID, str]:
         (*key, *intent, msg.attempt_no, epoch, mode, *key),
     ).fetchone()
     if row:
+        if prompt.guides:
+            from app.instances.guidance import claim
+
+            claim(db, msg, prompt, row[0])
         return row[0], "sending"
     row = db.execute(
         """SELECT request_id,step_no,input_hash,binding_ref,purpose,retry_of
@@ -212,6 +216,7 @@ def chat_payload(route, expert, prompt, *, tokenize=False):
         messages.append({"role": "assistant", "content": answer})
     messages.append({"role": "user", "content": _current_content(route, prompt)})
     messages.extend(prompt.exchanges)
+    messages.extend({"role": "user", "content": text} for _, text in prompt.guides)
     payload = {"model": route.model, "stream": route.stream, "messages": messages}
     if prompt.tools:
         payload["tools"] = list(prompt.tools)
@@ -426,6 +431,13 @@ class Gateway:
             result.outcome = "execution_revoked"
         except Blocked as exc:
             result.outcome = exc.code
+        except (httpx.ConnectTimeout, httpx.PoolTimeout):
+            result.outcome = "pre_send_unavailable"
+            result.retry_safe = (
+                reserved
+                and result.provider_request_id is None
+                and result.generation_id is None
+            )
         except (TimeoutError, httpx.TimeoutException):
             result.outcome = "timeout"
         except asyncio.CancelledError:

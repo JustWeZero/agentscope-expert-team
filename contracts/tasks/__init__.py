@@ -26,7 +26,9 @@ Counter = Annotated[
 Version = Annotated[int, Field(strict=True, ge=1, le=2**31 - 1)]
 Message = Annotated[str, Field(max_length=32000), AfterValidator(nonblank)]
 Key = Annotated[str, Field(pattern=r"^[A-Za-z0-9._:-]{1,128}$")]
-Operation = Literal["submit", "cancel", "reply"]
+Operation = Literal[
+    "submit", "cancel", "reply", "retry", "revise", "guide", "follow_up"
+]
 Effort = Literal["default", "off", "low", "medium", "high"]
 ProtocolV1 = Annotated[int, Field(strict=True, ge=1, le=1)]
 
@@ -47,6 +49,17 @@ class FileRef(Wire):
     version: Version
 
 
+class InstanceSelection(Wire):
+    mode: Literal["auto", "new", "reuse"]
+    id: Id | None = None
+
+    @model_validator(mode="after")
+    def coherent(self) -> Self:
+        if (self.id is not None) != (self.mode == "reuse"):
+            raise ValueError("explicit instance required for reuse")
+        return self
+
+
 class Selection(Wire):
     conversation_id: Id | None = None
     resource_id: Id
@@ -54,6 +67,7 @@ class Selection(Wire):
     mode: EntryMode | None = None
     draft_id: Id | None = None
     attachments: list[FileRef] = Field(default_factory=list, max_length=8)
+    instance: InstanceSelection | None = None
 
     @model_validator(mode="after")
     def validate_input(self):
@@ -76,10 +90,55 @@ class Attempt(Wire):
     attempt_no: Version
 
 
-class Cancel(Attempt):
-    command: Literal["cancel"]
+class TaskAction(Attempt):
     revision_no: Version
     stop_epoch: Counter
+
+
+class Cancel(TaskAction):
+    command: Literal["cancel"]
+
+
+class Retry(TaskAction):
+    command: Literal["retry"]
+
+
+class Revise(TaskAction):
+    command: Literal["revise"]
+
+
+class Guide(TaskAction):
+    command: Literal["guide"]
+
+
+class FollowUp(TaskAction):
+    command: Literal["follow_up"]
+
+
+class GuideInput(Guide):
+    message: Message
+
+
+class FollowUpInput(FollowUp):
+    message: Message
+
+
+class ReviseInput(Revise):
+    message: Message
+
+
+class InputReceipt(Wire):
+    id: Id
+    root_id: Id
+    kind: Literal["guide", "follow_up"]
+    message: Message
+    state: Literal["queued", "applied", "discarded"]
+    child_root_id: Id | None = None
+
+
+class AttemptState(Attempt):
+    revision_no: Version
+    state: Literal["ready", "running", "waiting", "done", "failed", "cancelled"]
 
 
 class Receipt(Wire):
@@ -242,6 +301,10 @@ class HistoryTurn(Wire):
     reasoning: str | None = Field(default=None, repr=False)
     effort: Effort = "default"
     stats: TurnStats | None = None
+    instance_id: Id | None = None
+    revision_no: Version | None = None
+    attempts: list[AttemptState] = Field(default_factory=list)
+    inputs: list[InputReceipt] = Field(default_factory=list)
 
 
 class ContextUsage(Wire):
@@ -271,9 +334,10 @@ class Snapshot(HistoryTurn):
     cursor: Counter
     task: Task
     blocked: Blocked | None
-    allowed_actions: list[Cancel]
+    allowed_actions: list[Cancel | Retry | Revise | Guide | FollowUp]
     verification: list[Verification]
     questions: list[Question]
+    retry_remaining: int = Field(default=0, ge=0, le=3)
 
 
 class Conversation(Snapshot):

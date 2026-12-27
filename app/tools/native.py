@@ -293,7 +293,9 @@ def run(turn, scope, name, query, *, call_id=None):
             USING(scope_id,task_id,attempt_no,event_id) JOIN task t USING(scope_id,task_id)
             JOIN root_task r USING(scope_id,root_id)
             WHERE r.scope_id=%s AND e.kind='task.done' AND t.resource_id=%s
-              AND r.conversation_id=(SELECT conversation_id FROM root_task WHERE scope_id=%s AND root_id=%s)
+              AND EXISTS (SELECT FROM root_task source WHERE (source.scope_id,source.root_id)=(%s,%s)
+                AND source.conversation_id=r.conversation_id AND (to_jsonb(source)->>'instance_id')
+                    IS NOT DISTINCT FROM (to_jsonb(r)->>'instance_id'))
             ORDER BY o.event_id DESC LIMIT 5""",
             (sid, rid, sid, int(turn.msg.root_id)),
         ).fetchall()

@@ -32,6 +32,15 @@ GRANT SELECT,INSERT (scope_id,key_hash,request_hash,plan_id,trial_id,root_id) ON
 GRANT SELECT ON agent_trial_index TO aet_tasks;
 GRANT EXECUTE ON FUNCTION freeze_trial_binding(bigint,bigint,bigint,jsonb,bytea,jsonb),
     lock_trial_draft(bigint,bigint),trial_task_visible(bigint,bigint) TO aet_tasks;
+
+GRANT EXECUTE ON FUNCTION instance_target_kind(bigint,bigint,integer) TO aet_tasks;
+GRANT SELECT,INSERT (scope_id,conversation_id,resource_id,version) ON chat_instance TO aet_tasks;
+GRANT SELECT,INSERT ON revision_input_source,instance_retry TO aet_tasks;
+GRANT SELECT,INSERT (scope_id,root_id,task_id,revision_no,attempt_no,stop_epoch,kind,message,key_hash,input_hash)
+    ON instance_input TO aet_tasks;
+GRANT UPDATE (revision_no) ON root_task TO aet_tasks;
+GRANT UPDATE (attempt_no,ready_at) ON task TO aet_tasks;
+GRANT EXECUTE ON FUNCTION retryable_initial(bigint,bigint,integer),carry_revision_budget(bigint,bigint,bigint) TO aet_tasks;
 GRANT EXECUTE ON FUNCTION bound_image_target(bigint,bigint,integer) TO aet_tasks;
 
 GRANT SELECT,INSERT(scope_id,resource_id,version),UPDATE(root_id,revision_no),DELETE ON input_draft TO aet_tasks;
