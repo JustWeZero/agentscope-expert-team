@@ -1,9 +1,23 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { useChat } from '../../../web/src/chat/session.js'
+import { initialFingerprint, useChat } from '../../../web/src/chat/session.js'
 
 const native = { name: '核验员', kind: 'native', resource_id: '7', version: 1, images: false }
 const supervisor = { name: '主管', kind: 'supervisor', resource_id: '8', version: 1 }
+
+test('only an ordinary first message with no attachments or transfers uses the directory fingerprint', () => {
+  const permissions = { recipients: [], writable_objects: [], external_targets: [] }
+  const target = { ...native, permissions, fingerprint: 'test' }
+  const first = { mode: 'chat', resource_id: native.resource_id, version: native.version }
+  assert.equal(initialFingerprint(first, target), 'test')
+  for (const patch of [{ mode: 'mention' }, { mode: 'once' }, { conversation_id: '9' }, { version: 2 },
+    { draft_id: '6', attachments: [{ file_id: '7', version: 1 }] }]) {
+    assert.equal(initialFingerprint({ ...first, ...patch }, target), undefined)
+  }
+  for (const field of Object.keys(permissions)) {
+    assert.equal(initialFingerprint(first, { ...target, permissions: { ...permissions, [field]: ['one'] } }), undefined)
+  }
+})
 
 test('an existing target stays on its original version and cannot fall forward after removal', () => {
   const chat = useChat()
