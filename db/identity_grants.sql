@@ -24,3 +24,6 @@ GRANT SELECT, INSERT (org_id,owner_id,name,body), UPDATE (name,body,version), DE
     ON prompt_template TO aet_identity;
 GRANT INSERT (scope_id,channel,operation,resource_id,version,outcome)
     ON management_event TO aet_identity;
+GRANT SELECT, INSERT (scope_id,provider,model,version,protocol,stream,temperature,
+        max_output_tokens,effort,context_limit,route_ref,credential_version,sealed,base),
+    UPDATE (status,verification_started,reason,report) ON model_release TO aet_identity;
