@@ -186,4 +186,5 @@ async def invoke(turn, binding: Binding, reply_id: str, call: dict) -> dict:
                 (*key, signature, Jsonb(result)),
             )
             return result
-    return await mcp.invoke(turn, target, reply_id, call, control=binding)
+    result = await mcp.invoke(turn, target, reply_id, call, control=binding)
+    return {"operation": "call", **result}

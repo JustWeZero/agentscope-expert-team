@@ -181,8 +181,11 @@ def definition(db: Connection, scope: Scope, ref: ToolRef) -> Binding:
     if tool is None or tool.spec.fingerprint() != ref.fingerprint or not manifest.endpoint:
         raise CapabilityDenied("capability unavailable")
     row = db.execute(
-        """SELECT source_id,source_version FROM capability_tool_source
-           WHERE (scope_id,package_id,version,name)=(%s,%s,%s,%s)""",
+        """SELECT source_id,source_version FROM capability_tool_source s
+           JOIN resource_version v ON (v.scope_id,v.resource_id,v.version)=
+               (s.scope_id,s.source_id,s.source_version)
+           WHERE (s.scope_id,s.package_id,s.version,s.name)=(%s,%s,%s,%s)
+             AND v.revoked_at IS NULL""",
         (scope.scope_id, int(ref.package_id), ref.version, ref.name),
     ).fetchone()
     if not row:

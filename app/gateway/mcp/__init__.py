@@ -142,9 +142,10 @@ async def invoke(turn, ref: ToolRef, reply_id: str, call: dict, *, control=None)
                 if previous is not None:
                     return previous
                 turn.db.execute(
-                    """INSERT INTO capability_dispatch(scope_id,task_id,call_id,fingerprint)
-                       VALUES (%s,%s,%s,%s)""",
-                    (*key, fingerprint),
+                    """INSERT INTO capability_dispatch(
+                           scope_id,task_id,call_id,fingerprint,target_id,target_version)
+                       VALUES (%s,%s,%s,%s,%s,%s)""",
+                    (*key, fingerprint, binding.id, binding.version),
                 )
             dispatched = True
             result = _project(await peer.call_tool(ref.name, args), binding.tool.fields, credential)

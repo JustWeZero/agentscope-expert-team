@@ -259,9 +259,7 @@ def _publish(turn, checkpoint, budget, step, binding, prepared, data, query=None
     outcome = (
         native_result(binding.name, data)
         if isinstance(binding, native.Native)
-        else disclose(
-            data, public=(remote and not control) or field is not None, control=control
-        )
+        else disclose(data, public=remote or field is not None, control=control)
     )
     output = outcome.model
     state.receipts = {pending.id: output}
@@ -279,7 +277,9 @@ def _publish(turn, checkpoint, budget, step, binding, prepared, data, query=None
         )
         # Publish only a typed preview from the trusted adapter in the
         # receipt transaction. Do not echo an arbitrary model argument or JSON.
-        if not control and (field or remote or outcome.error):
+        if (not control or outcome.detail is not None) and (
+            field or remote or outcome.error
+        ):
             persist(turn, pending, outcome)
         if not remote and (field or data.get("error") == "invalid_arguments"):
             turn.db.execute(
