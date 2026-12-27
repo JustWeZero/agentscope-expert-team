@@ -37,8 +37,8 @@ export function applyEvent(task, event) {
     if (kind === 'expert.intermediate' || kind === 'tool.delta') {
       if (typeof delta !== 'string') return 'reload'
     } else if (delta != null) return 'reload'
-    const { task_id, attempt_no, call_id, call_path, call_no, ordinal, wait_version } = event
-    const item = { kind, event_id, step_no, delta, task_id, attempt_no, call_id, call_path, call_no, ordinal, wait_version }
+    const { task_id, attempt_no, call_ref, call_path, call_no, ordinal, wait_version } = event
+    const item = { kind, event_id, step_no, delta, task_id, attempt_no, call_ref, call_path, call_no, ordinal, wait_version }
     if (modelStep) item.purpose = event.purpose
     if (event.tool) item.tool = event.tool
     task.activity.push(item)
