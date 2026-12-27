@@ -1,0 +1,38 @@
+{"run": "ops-int2", "case": "PASS", "utc": "2026-12-27T16:30:06.906518+00:00", "mode": "full", "shutdown": true}
+{"run": "up-int2", "utc": "2026-12-27T16:30:27.463808+00:00", "case": "PASS"}
+{"run": "browser-int2", "utc": "2026-12-27T16:32:05.369964+00:00", "case": "PASS", "mode": "controlled", "shutdown": true}
+{"run": "turns-int2", "utc": "2026-12-27T16:32:41.868092+00:00", "case": "PASS", "mode": "controlled", "cancelled": true, "deleted": true, "isolation": true}
+{"run": "compact-int2", "utc": "2026-12-27T16:33:21.522400+00:00", "case": "PASS", "mode": "controlled", "summary_reused": true, "shutdown": true}
+{"run": "tools-19", "utc": "2026-12-27T16:24:15.023136+00:00", "case": "PASS", "mode": "controlled", "posts": 6, "ledger": 6, "queries": 2}
+{"run": "faults-clock", "utc": "2026-12-27T16:28:25.058406+00:00", "case": "expired_before_lookup", "outcome": "lost", "epoch": "1"}
+{"run": "faults-clock", "utc": "2026-12-27T16:28:29.635970+00:00", "case": "expired", "outcome": "done", "posts": 2, "queries": 1, "ledger": [["initial", "completed"], ["continuation", "completed"]]}
+{"run": "faults-clock", "utc": "2026-12-27T16:28:34.226325+00:00", "case": "PASS", "mode": "controlled", "posts": 24, "queries": 8}
+{"run": "recovery-int2", "utc": "2026-12-27T16:31:20.753081+00:00", "case": "recovery", "scenario": "A", "result": "done", "queries": 1, "posts": 2, "steps": [[1, 1], [2, 1], [3, 2]], "ledger": [[1, 1, "initial", "completed"], [2, 3, "continuation", "completed"]], "claim_to_step_ms": 4022.75, "answer_matches": true, "claim_ms": 320.58, "launch_ms": 2935.47}
+{"run": "recovery-int2", "utc": "2026-12-27T16:31:54.616649+00:00", "case": "recovery", "scenario": "B", "result": "done", "queries": 1, "posts": 3, "steps": [[1, 1], [2, 1], [3, 2], [4, 2]], "ledger": [[1, 1, "initial", "completed"], [2, 3, "summary", "completed"], [3, 4, "continuation", "completed"]], "claim_to_step_ms": 3234.19, "answer_matches": true, "claim_ms": 308.78, "launch_ms": 2694.31}
+{"run": "recovery-int2", "utc": "2026-12-27T16:32:23.952440+00:00", "case": "recovery", "scenario": "pending", "result": "done", "queries": 1, "posts": 2, "steps": [[1, 1], [2, 2], [3, 2]], "ledger": [[1, 1, "initial", "completed"], [2, 3, "continuation", "completed"]], "claim_to_step_ms": 3059.21, "answer_matches": true, "claim_ms": 242.33, "launch_ms": 2567.19}
+{"run": "recovery-int2", "utc": "2026-12-27T16:32:51.703107+00:00", "case": "recovery", "scenario": "intent", "result": "done", "queries": 1, "posts": 2, "steps": [[1, 1], [2, 1], [3, 2]], "ledger": [[1, 1, "initial", "completed"], [2, 3, "continuation", "completed"]], "claim_to_step_ms": 3448.35, "answer_matches": true, "claim_ms": 252.5, "launch_ms": 2442.66}
+{"run": "recovery-int2", "utc": "2026-12-27T16:33:25.069995+00:00", "case": "recovery", "scenario": "summary", "result": "done", "queries": 1, "posts": 3, "steps": [[1, 1], [2, 1], [3, 1], [4, 2]], "ledger": [[1, 1, "initial", "completed"], [2, 3, "summary", "completed"], [3, 4, "continuation", "completed"]], "claim_to_step_ms": 3529.98, "answer_matches": true, "claim_ms": 314.63, "launch_ms": 2642.3}
+{"run": "recovery-int2", "utc": "2026-12-27T16:33:49.187125+00:00", "case": "recovery", "scenario": "uncommitted", "result": "tool_unknown", "queries": 1, "posts": 1, "steps": [[1, 1]], "ledger": [[1, 1, "initial", "completed"]], "claim_to_step_ms": null, "answer_matches": false, "claim_ms": 254.83}
+{"run": "recovery-int2", "utc": "2026-12-27T16:33:49.542414+00:00", "case": "PASS", "cases": ["A", "B", "pending", "intent", "summary", "uncommitted"], "peer": 15, "ledger": 15}
+{"run": "int19-1", "utc": "2026-12-27T16:27:56.825890+00:00", "case": "redemption", "invitation_id": "1", "accounts": 0, "expected": 0}
+{"run": "int19-1", "utc": "2026-12-27T16:27:57.272351+00:00", "case": "redemption", "invitation_id": 2, "accounts": 0, "expected": 0}
+{"run": "int19-1", "utc": "2026-12-27T16:27:57.750213+00:00", "case": "redemption", "invitation_id": "1", "accounts": 0, "expected": 0}
+{"run": "int19-1", "utc": "2026-12-27T16:27:58.184425+00:00", "case": "redemption", "invitation_id": "1", "accounts": 1, "expected": 1}
+{"run": "int19-1", "utc": "2026-12-27T16:27:58.285599+00:00", "case": "redemption", "invitation_id": "1", "accounts": 1, "expected": 1}
+{"run": "int19-1", "utc": "2026-12-27T16:27:58.773328+00:00", "case": "redemption", "invitation_id": "3", "accounts": 0, "expected": 0}
+{"run": "int19-1", "utc": "2026-12-27T16:27:59.406581+00:00", "case": "PASS", "shutdown": true}
+{"run": "int19-web1", "utc": "2026-12-27T16:28:10.443729+00:00", "case": "redemption", "invitation_id": "1", "accounts": 1, "expected": 1}
+{"run": "int19-web1", "utc": "2026-12-27T16:28:10.681330+00:00", "case": "redemption", "invitation_id": "1", "accounts": 1, "expected": 1}
+{"run": "int19-web1", "utc": "2026-12-27T16:28:15.738417+00:00", "case": "registration_summary", "metric": "interaction_ms", "n": 5, "minimum": 371.80000001192093, "maximum": 424.90000000596046, "median": 393.59999999403954}
+{"run": "int19-web1", "utc": "2026-12-27T16:28:15.738417+00:00", "case": "registration_summary", "metric": "request_ms", "n": 5, "minimum": 350.09999999403954, "maximum": 403.0, "median": 370.69999998807907}
+{"run": "int19-web1", "utc": "2026-12-27T16:28:15.738417+00:00", "case": "redemption", "invitation_id": "1", "accounts": 1, "expected": 1}
+{"run": "int19-web1", "utc": "2026-12-27T16:28:16.435874+00:00", "case": "PASS", "shutdown": true}
+{"run": "independent-races-b8617b99", "utc": "2026-12-27T16:28:23.998221+00:00", "case": "race_ledger", "case_name": "single_token", "winning_accounts": 1, "added_personal_spaces": 1, "owner_count": 1}
+{"run": "independent-races-b8617b99", "utc": "2026-12-27T16:28:25.467263+00:00", "case": "race_ledger", "case_name": "two_tokens_same_address", "winning_accounts": 1, "added_personal_spaces": 1, "owner_count": 1}
+{"run": "independent-races-b8617b99", "utc": "2026-12-27T16:28:26.433418+00:00", "case": "shared_browser_register", "status": 201, "code": null}
+{"run": "independent-races-b8617b99", "utc": "2026-12-27T16:28:26.436041+00:00", "case": "shared_browser_close", "status": 401, "code": "unauthenticated"}
+{"run": "independent-races-b8617b99", "utc": "2026-12-27T16:28:27.384447+00:00", "case": "policy_first_close", "status": 200, "code": null}
+{"run": "independent-races-b8617b99", "utc": "2026-12-27T16:28:27.385510+00:00", "case": "policy_first_register", "status": 403, "code": "registration_closed"}
+{"run": "independent-races-b8617b99", "utc": "2026-12-27T16:28:28.545385+00:00", "case": "PASS", "shutdown": true}
+{"run": "independent-fresh-policy-8185336b", "utc": "2026-12-27T16:28:36.192506+00:00", "case": "PASS", "shutdown": true}
+{"run": "pytest-int3", "result": "66 passed in 37.62s"}

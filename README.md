@@ -1,5 +1,7 @@
 # AgentScope 专家团队
 
+[离线范围审核表](docs/research/offline-scope.md)记录当前交付范围和待审项。[P1-16](tests/P1-16/README.md) 实现本地注册与离线邀请码。新安装完成首次设置后默认允许自主建号，首次进入同一公共空间。升级保留已有策略。每人另有个人空间。
+
 当前可在 PostgreSQL 上运行[首次设置、本地登录和空间选择](tests/P1-07/README.md)。[任务 API](docs/design/api.md#任务契约-v1) 支持提交、查收据、取快照、按游标读事件和取消。[P1-08](tests/P1-08/README.md) 记录固定版本的受理流程。[P1-09 隔离验证](tests/P1-09/README.md) 可启动独立调度服务与两个执行进程，复现竞争领取、过期接管、取消及限流。[P1-10 Sandbox](docs/design/sandbox.md) 增加独立执行池、受限 Shell、权限监测和故障回收。[单专家首次运行](docs/runbooks/first-run.md)说明如何从正式页面使用本地模型，查看流式进度、取消和重开。
 
 1. [需求规格](01-Requirements.md) 说明用户怎样直接使用专家或通过主管组织协作。
@@ -9,7 +11,7 @@
 
 [空间共享设计](02-Design.md#工作空间共享的三个中心)和[开发顺序](04-Development-Plan.md#空间共享中心的开发顺序)列出待建设的模型接入中心、智能体接入中心和智能体定义中心。成员可复用空间发布的能力，个人会话与文件保持独立。
 
-[P1-15b](tests/P1-15/b/README.md) 已在隔离测试发布版中接通固定只读工具。专家能在同一任务中查询、按需压缩历史并续答。默认预置专家未授权工具，仍返回 `tool_denied`。销毁后接管留给 P1-15c。详见[工具契约](contracts/tools/README.md)、[执行协议](docs/design/executor.md#同一任务内调用工具)和[分期安排](04-Development-Plan.md#原生专家的开发顺序)。
+[P1-15b](tests/P1-15/b/README.md) 已在隔离测试发布版中接通固定只读工具。专家能在同一任务中查询、按需压缩历史并续答。默认预置专家未授权工具，仍返回 `tool_denied`。[P1-15c](tests/P1-15/c/README.md) 已在新容器恢复原文件、查询与续答，通过本机 Qwen 和受控故障实验。详见[工具契约](contracts/tools/README.md)、[执行协议](docs/design/executor.md#同一任务内调用工具)和[分期安排](04-Development-Plan.md#原生专家的开发顺序)。
 
 ## 运行 P1-07
 
