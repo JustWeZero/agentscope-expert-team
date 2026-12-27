@@ -13,10 +13,18 @@ Web 和直连客户端共用同源 /api/v1、同一 Cookie 和同一服务端身
 ## 认证与授权
 
 - 部署方经环境变量 SETUP_KEY 配置安装密钥，建议生成 32 随机字节的 URL 安全文本。空库默认强制，缺配置或全空白时拒绝创建并提示联系部署方。仅显式设置 ALLOW_KEYLESS_SETUP=1 且未配密钥时可免密钥，限可信隔离环境。按 UTF-8 字节恒时比较。就绪后不再使用密钥。邮箱验证码固定关闭。
-- 邮箱去首尾空白并小写，限常用 ASCII 地址，最长 254 字符。首次设置密码为 8 至 128 位，只允许英文字母和数字，至少各一个。登录时按原文校验，兼容已有密码。每人 16 字节随机盐，PBKDF2-HMAC-SHA256 600000 次，32 字节结果恒时比较。未知邮箱同样派生并统一拒绝。禁止在 URL、错误、日志和浏览器持久存储中写密码、密钥或原始令牌。部署入口应限制请求大小、登录和设置频率。
-- 每次成功设置或登录用 32 随机字节签发不透明令牌。仅 Cookie aet_session 传输，Path=/，HttpOnly，SameSite=Strict，不设 Domain，Max-Age=43200。HTTPS 使用 Secure，明文仅限本机回环调试。服务端仅存 SHA-256 摘要，按库时钟绝对 12 小时过期，不滑续。重新登录替换本浏览器旧令牌，退出删除当前记录并清 Cookie。退出允许无效会话重试。签发时按到期索引清除过期记录，无新登录时过期记录保留但不可使用。
-- POST 要求 application/json 和 X-Requested-With: aet-web，拒绝跨源 Origin，不开放跨域读取或预检授权。无 Origin 的命令行同样需要请求头。接口响应 no-store，返回 X-Request-ID。生产必须使用可信 HTTPS 入口，正确转发协议与 Host。
+- 邮箱去首尾空白并小写，限常用 ASCII 地址，最长 254 字符。首次设置和注册密码为 8 至 128 位，只允许英文字母和数字，至少各一个。登录时按原文校验，兼容已有密码。每人 16 字节随机盐，PBKDF2-HMAC-SHA256 600000 次，32 字节结果恒时比较。未知邮箱同样派生并统一拒绝。禁止在 URL、错误、日志和浏览器持久存储中写密码、密钥或原始令牌。部署入口应限制请求大小、登录和设置频率。
+- 每次成功设置、注册或登录用 32 随机字节签发不透明令牌。仅 Cookie aet_session 传输，Path=/，HttpOnly，SameSite=Strict，不设 Domain，Max-Age=43200。HTTPS 使用 Secure，明文仅限本机回环调试。服务端仅存 SHA-256 摘要，按库时钟绝对 12 小时过期，不滑续。重新登录替换本浏览器旧令牌，退出删除当前记录并清 Cookie。退出允许无效会话重试。签发时按到期索引清除过期记录，无新登录时过期记录保留但不可使用。
+- POST 和 PATCH 要求 application/json 和 X-Requested-With: aet-web，拒绝跨源 Origin，不开放跨域读取或预检授权。无 Origin 的命令行同样需要请求头。接口响应 no-store，返回 X-Request-ID。生产必须使用可信 HTTPS 入口，正确转发协议与 Host。
 - 每次受保护请求由服务端解析会话，重查到期、组织、主体和有效成员。只返回本人邮箱和有效空间，所有者无跨人特权。当前空间撤权后重选有效公共空间，再选本人可用空间。登录优先有效上次空间，再按上述顺序。无空间则拒绝。显式切换必须命中本人有效成员，不对越权目标做回退。业务代码使用 app.storage.Scope，后续业务事务经 scoped 再锁定验证。忽略伪造身份头，拒收额外 JSON 字段。
+
+## 离线注册
+
+按 [P1-16](../../tests/P1-16/README.md) 的约定，首次设置后可匿名查询策略。新安装默认开放，不带码创建 member。仅邀请时必须带码。邀请码绑定规范化账号和角色，按数据库时间在签发后 24 小时内有效，兑换时再次检查到期，随建号事务一次消费。原码仅签发响应提供一次，由管理员当面或通过可信离线渠道转交。邮箱格式只作账号标识。关闭注册时拒绝发码和建号，已有用户仍可登录。
+
+策略和邀请管理校验组织角色。身份响应的 role 取 owner、admin 或 member，is_owner 仅对 owner 为真。注册不可提交角色或空间。首次设置和新注册均进入同一公共空间，每人另有本人独占的个人空间。新用户不会获得其他成员的私有资源。
+
+未初始化返回 409 setup_required。仅邀请缺码返回 403 invite_required，提供的码无效、过期、复用或账号不符均返回 403 invalid_invite，包括开放模式。关闭时返回 403 registration_closed，非管理员修改策略或发码返回 403 registration_forbidden，账号已占用返回 409 account_exists。失败不消费邀请码。
 
 ## 请求和返回
 
@@ -26,6 +34,10 @@ Web 和直连客户端共用同源 /api/v1、同一 Cookie 和同一服务端身
 |---|---|---|
 | GET /system/info | 无 | 200，见下例。仅 required 时提示是否需要安装密钥 |
 | POST /auth/setup | {"email":"owner@example.test","password":"<密码>","setup_key":"<密钥>"} | 201，签发会话并返回本人上下文。免密钥时省略 setup_key |
+| GET /auth/registration | 无，允许匿名 | 200，返回 {"mode":"open"}、{"mode":"invite_only"} 或 {"mode":"closed"} |
+| PATCH /auth/registration | {"mode":"invite_only"} | 200，返回新策略。限组织所有者和管理员 |
+| POST /auth/invitations | {"email":"member@example.test","role":"member"} | 201，返回 invitation_id、invite_token、email、role、issued_at 和 expires_at。仅所有者或管理员可签发，角色限 member 或 admin |
+| POST /auth/register | {"email":"member@example.test","password":"<密码>","invite_token":"<邀请码>"} | 201，注册、替换旧会话并返回本人的公共空间上下文。开放模式可省略 invite_token |
 | POST /auth/login | {"email":"owner@example.test","password":"<密码>"} | 200，签发会话并返回本人上下文 |
 | GET /auth/me | 无 | 200，本人上下文 |
 | POST /auth/workspace | {"workspace_id":"2"} | 200，切换后的本人上下文 |
@@ -36,7 +48,7 @@ Web 和直连客户端共用同源 /api/v1、同一 Cookie 和同一服务端身
 ```
 
 ```json
-{"org_id":"1","principal_id":"1","email":"owner@example.test","is_owner":true,"workspace_id":"1","workspaces":[{"workspace_id":"1","kind":"public"},{"workspace_id":"2","kind":"personal"}]}
+{"org_id":"1","principal_id":"1","email":"owner@example.test","is_owner":true,"role":"owner","workspace_id":"1","workspaces":[{"workspace_id":"1","kind":"public"},{"workspace_id":"2","kind":"personal"}]}
 ```
 
 ## 失败契约
