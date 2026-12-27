@@ -60,3 +60,6 @@ GRANT EXECUTE ON FUNCTION inbox_task_available(bigint,bigint),inbox_enqueue(bigi
 GRANT SELECT,INSERT,UPDATE,DELETE ON task_message_subscription TO aet_tasks;
 GRANT SELECT,INSERT ON task_message,task_message_delivery TO aet_tasks;
 GRANT UPDATE(read_at) ON task_message_delivery TO aet_tasks;
+
+GRANT SELECT ON task_edge,task_role_candidate,task_instance TO aet_tasks;
+GRANT SELECT,INSERT ON graph_stop TO aet_tasks;
