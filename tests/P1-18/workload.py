@@ -72,23 +72,31 @@ def environment(name):
         yield url, db, owner, account, emit
 
 
-def summary(name):
+def summary(name, rounds):
     rows = [json.loads(line) for line in (OUT / f"{name}.jsonl").read_text(encoding="utf8").splitlines()]
     assert rows[-1]["case"] == "PASS"
     http = {row["request_id"]: row for row in rows if row["case"] == "http"}
     data = defaultdict(list)
+    revoked = []
     for row in rows:
         if row["case"] != "sample":
             continue
         trace = http[row["request_id"]]
         assert trace["status"] == row["status"]
+        if row["metric"].startswith("revoked."):
+            assert row["costs_ms"]["authenticate"] > 0
+            revoked.append(trace["status"])
         data[row["metric"]].append(trace["ms"])
     for metric, values in data.items():
-        assert len(values) == 5
+        assert len(values) == rounds
         print(metric, *(round(f(values), 2) for f in (median, min, max)))
+    if revoked:
+        assert len(revoked) == rounds * 4 and set(revoked) == {401}
+        print("post-revocation checks", len(revoked), "accepted", sum(s < 400 for s in revoked))
 
 
 def measure(name, candidate, paired):
+    rounds = 15 if paired else 5
     with (
         environment(name) as (url, db, owner, account, emit),
         lab.client(url) as expired,
@@ -116,6 +124,8 @@ def measure(name, candidate, paired):
             watch(api.tokens, "authenticate")
 
         def call(client, metric, path, status=200, method="GET", **kwargs):
+            if paired:
+                assert sys.stdin.readline().strip() == "next"
             costs.clear()
             start = perf_counter()
             result = client.request(method, path, **kwargs)
@@ -142,9 +152,7 @@ def measure(name, candidate, paired):
         assert owner.post("auth/logout", json={}).status_code == 204
         if paired:
             emit("ready")
-        for n in range(1, 6):
-            if paired:
-                assert sys.stdin.readline().strip() == "next"
+        for n in range(1, rounds + 1):
             assert call(owner, "login", "auth/login", method="POST", json=account)["is_owner"]
             assert call(owner, "select", "auth/workspace", method="POST",
                         json={"workspace_id": "1"})["workspace_id"] == "1"
@@ -159,7 +167,7 @@ def measure(name, candidate, paired):
             read(owner, "session")
             for path in (ME, SNAP, STREAM):
                 call(expired, "logged_out." + path, path, 401)
-            if candidate:
+            if candidate and not paired:
                 record = call(owner, "issue", KEYS, 201, "POST", json=issue())
                 bearer.headers["Authorization"] = "Bearer " + record["token"]
                 assert call(owner, "keys", KEYS)["keys"][0]["key_id"] == record["key_id"]
@@ -170,7 +178,7 @@ def measure(name, candidate, paired):
                     call(bearer, "revoked." + path, path, 401)
             call(owner, "logout", "auth/logout", 204, "POST", json={})
             emit("round_done", round=n)
-    summary(name)
+    summary(name, rounds)
 
 
 if __name__ == "__main__":
