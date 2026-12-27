@@ -1,0 +1,9 @@
+  File "tests/P2-07/server/leases.py", line 89, in exercise
+  File "tests/P2-07/server/leases.py", line 67, in check
+  File "tests\P2-07\server\.runtime\queue_before.py", line 276, in _owned
+  File "tests\P2-07\server\.runtime\queue_before.py", line 93, in _current
+  File "tests\P2-07\server\.runtime\queue_before.py", line 67, in _current_query
+psycopg.errors.DeadlockDetected: deadlock detected
+DETAIL:  Process 61 waits for ShareLock on transaction 828; blocked by process 107.
+Process 107 waits for ShareLock on transaction 827; blocked by process 61.
+CONTEXT:  while locking tuple (0,1) in relation "root_task"

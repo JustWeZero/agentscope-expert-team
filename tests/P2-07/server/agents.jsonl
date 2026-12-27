@@ -1,0 +1,7 @@
+{"case": "schema", "utc": "2026-12-27T19:35:31.183147+00:00", "last": "0044_work_files.sql", "count": 44}
+{"case": "verified", "protocol": "chat", "images": false, "posts": 2}
+{"case": "runs", "utc": "2026-12-27T19:36:13.396357+00:00", "outcomes": ["verified", "verified"], "posts": 14, "tools": ["file_list", "file_list", "file_search", "file_search", "file_read", "file_read", "file_read", "file_read", "file_edit", "file_edit", "file_edit", "file_edit", null, null]}
+{"case": "server_race", "utc": "2026-12-27T19:36:15.441294+00:00", "published": 1, "conflict": 1, "latest": 2, "original_unchanged": true, "ambiguous_rejected": 2, "sealed_replays": 2, "recipients": ["正文员", "正文员的绑定模型", "附表员", "附表员的绑定模型"]}
+{"case": "merged", "utc": "2026-12-27T19:36:17.089523+00:00", "version": 4, "required": ["正文完成", "附表完成"], "conflicts": 0}
+{"case": "segments", "utc": "2026-12-27T19:36:19.600578+00:00", "links": 2, "offset": -180, "revoked_segments": 404, "revoked_downloads": 4}
+{"case": "PASS", "utc": "2026-12-27T19:36:22.175827+00:00"}
