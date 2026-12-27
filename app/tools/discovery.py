@@ -189,4 +189,6 @@ async def invoke(turn, binding: Binding, reply_id: str, call: dict) -> dict:
             )
             return result
     result = await mcp.invoke(turn, target, reply_id, call, control=binding)
+    if result.get("error") == "source_changed":
+        raise capabilities.CapabilityDenied("inspected tool definition changed")
     return {"operation": "call", **result}

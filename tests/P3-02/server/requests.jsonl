@@ -1,0 +1,5 @@
+{"case": "schema", "utc": "2026-12-27T20:42:05.191098+00:00", "last": "0052_permissions.sql", "count": 52}
+{"case": "verified", "protocol": "chat", "images": true, "posts": 2}
+{"case": "preview", "utc": "2026-12-27T20:42:10.477233+00:00", "native": true, "model_posts": 0, "writes": 0}
+{"case": "paired", "utc": "2026-12-27T20:42:30.584906+00:00", "base": "7f4d021", "ms": {"base": {"preview": [211.14, 217.26, 194.37, 195.49, 420.16, 294.0, 348.08, 326.25], "submit": [305.69, 285.35, 276.29, 280.74, 454.81, 440.62, 511.88, 435.47]}, "candidate": {"preview": [209.84, 216.4, 201.47, 266.72, 290.36, 334.38, 292.68, 393.9], "submit": [303.5, 286.3, 276.65, 449.68, 583.37, 486.31, 426.15, 550.76]}}, "median_ms": {"base": {"preview": 255.63, "submit": 370.58000000000004}, "candidate": {"preview": 278.54, "submit": 437.91499999999996}}, "ratio": {"preview": 1.09, "submit": 1.182}}
+{"case": "PASS", "utc": "2026-12-27T20:42:30.589938+00:00", "pairs": 8, "warmups": 1, "writes": 0, "duplicates": 0}
