@@ -31,3 +31,9 @@ GRANT SELECT, INSERT (org_id,workspace_id,owner_id,name), UPDATE (version), DELE
 GRANT SELECT (variable_id,org_id,workspace_id,host),
     INSERT (variable_id,org_id,workspace_id,host,ciphertext), DELETE
     ON runtime_variable_grant TO aet_identity;
+
+-- P1-22 personal package publication.
+GRANT SELECT, INSERT (scope_id,name,draft),
+    UPDATE (draft,revision,enabled,removed_at,active_version) ON capability_package TO aet_identity;
+GRANT SELECT, INSERT ON capability_release TO aet_identity;
+GRANT EXECUTE ON FUNCTION publish_capability_source(bigint,bigint,integer,text,bytea) TO aet_identity;

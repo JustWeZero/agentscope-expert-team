@@ -26,3 +26,8 @@ GRANT SELECT, INSERT (scope_id,task_id,call_id,lease_epoch,name,host,variable_id
     UPDATE (redemptions) ON runtime_variable_reference TO aet_runner;
 -- Runtime variable policies also check the organization role of the active member.
 GRANT SELECT (org_id,principal_id,is_owner,is_admin) ON principal TO aet_runner;
+
+-- P1-22 runner can verify sources, record drift and seal a single dispatch result.
+GRANT SELECT ON capability_package, capability_release, capability_tool_source, capability_expert_pin TO aet_runner;
+GRANT UPDATE (drifted) ON capability_release TO aet_runner;
+GRANT SELECT, INSERT, UPDATE (result) ON capability_dispatch TO aet_runner;
