@@ -1,0 +1,7 @@
+{"case": "schema", "utc": "2026-12-27T19:48:13.592126+00:00", "last": "0046_space_execution.sql", "count": 46}
+{"case": "verified", "protocol": "chat", "images": true, "posts": 2}
+{"case": "trial", "utc": "2026-12-27T19:48:30.195286+00:00", "isolated": true, "mode": "live", "shared_skill": true}
+{"case": "publish", "utc": "2026-12-27T19:48:34.858456+00:00", "shared": "1", "supervisor": "2", "stale": 412}
+{"case": "isolated", "utc": "2026-12-27T19:48:47.376694+00:00", "roots": ["2", "3"], "scopes": 2}
+{"case": "disabled", "utc": "2026-12-27T19:48:48.687940+00:00", "candidate": true, "supervisor": true, "personal_private": true}
+{"case": "PASS", "utc": "2026-12-27T19:48:50.333405+00:00"}
