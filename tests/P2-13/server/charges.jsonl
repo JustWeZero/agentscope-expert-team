@@ -1,0 +1,9 @@
+{"case": "protocol", "utc": "2026-12-27T20:03:11.145782+00:00", "responses": true, "rejected": 6}
+{"case": "schema", "utc": "2026-12-27T20:03:20.414444+00:00", "last": "0049_usage.sql", "count": 49}
+{"case": "verified", "protocol": "chat", "images": true, "posts": 2}
+{"case": "intervals", "utc": "2026-12-27T20:03:25.908694+00:00", "sum_ms": 10000, "union_ms": 8000, "uncounted_cache": null}
+{"case": "retry", "utc": "2026-12-27T20:03:42.891927+00:00", "pre_send": 1, "attempts": 2, "additional_http": 1, "tokens": 19, "receipt_replay": true}
+{"case": "reconcile", "utc": "2026-12-27T20:03:49.554755+00:00", "account": "formal", "actor": true, "version": 1, "receipts": 3, "private_fields": false}
+{"case": "reconcile", "utc": "2026-12-27T20:03:50.473546+00:00", "account": "trial", "actor": true, "version": 1, "receipts": 1, "private_fields": false}
+{"case": "security", "utc": "2026-12-27T20:03:50.789030+00:00", "wrong_space": 403, "bad_credential": 401, "table_read": false, "immutable": true}
+{"case": "PASS", "utc": "2026-12-27T20:03:50.795037+00:00", "formal": 3, "trial": 1, "missing": 1, "measured_zero": 1, "duplicates": 0}
