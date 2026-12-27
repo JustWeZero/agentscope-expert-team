@@ -5,19 +5,21 @@ import os
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import psycopg
 from fastapi import FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException
 
 from app import events as subscription
-from app import identity
+from app import identity, members
 from app.identity import Rejected, registration
+from app.members import avatar
+from app.spaces import management
 from app.storage import scoped
 from app.tasks import commands, queries
 from contracts import tasks
@@ -261,6 +263,106 @@ def logout(request: Request, response: Response):
     )
 
 
+def check_workspace(request: Request, scope):
+    for header, actual in (
+        ("x-workspace-id", scope.workspace_id),
+        ("x-expected-principal-id", scope.principal_id),
+    ):
+        expected = request.headers.getlist(header)
+        if expected and expected != [str(actual)]:
+            raise Rejected(403, "forbidden", "账号或空间已变化，请刷新后重试。")
+
+
+@contextmanager
+def space_session(request: Request):
+    with connect() as db, db.transaction():
+        if request.method != "GET":
+            db.execute("SELECT 1 FROM organization FOR NO KEY UPDATE")
+        user = identity.authenticate(db, active_token(request))
+        check_workspace(request, user.scope)
+        yield db, user
+
+
+class NewSpace(tasks.Wire):
+    name: Annotated[str, Field(max_length=40), AfterValidator(tasks.nonblank)]
+
+
+class Archive(tasks.Wire):
+    replacement_id: tasks.Id | None = None
+
+
+class Candidate(tasks.Wire):
+    principal_id: tasks.Id
+
+
+class Membership(tasks.Wire):
+    role: Literal["member", "admin"]
+
+
+class Avatar(tasks.Wire):
+    rgba: str = Field(max_length=49152)
+
+
+@app.post("/api/v1/spaces", status_code=201)
+def create_space(body: NewSpace, request: Request):
+    with space_session(request) as (db, user):
+        return management.create(db, user, body.name.strip())
+
+
+@app.post("/api/v1/spaces/{wid}/archive", status_code=204)
+def archive_space(wid: tasks.Id, body: Archive, request: Request):
+    with space_session(request) as (db, user):
+        replacement = int(body.replacement_id) if body.replacement_id else None
+        management.archive(db, user, int(wid), replacement)
+
+
+@app.delete("/api/v1/spaces/{wid}", status_code=204)
+def delete_space(wid: tasks.Id, request: Request, replacement_id: tasks.Id | None = None):
+    archive_space(wid, Archive(replacement_id=replacement_id), request)
+
+
+@app.get("/api/v1/spaces/{wid}/members")
+def space_members(wid: tasks.Id, request: Request):
+    with space_session(request) as (db, user):
+        return {"members": members.directory(db, user, int(wid))}
+
+
+@app.get("/api/v1/spaces/{wid}/candidates")
+def candidates(wid: tasks.Id, request: Request):
+    with space_session(request) as (db, user):
+        return {"candidates": members.directory(db, user, int(wid), candidates=True)}
+
+
+@app.post("/api/v1/spaces/{wid}/invitations", status_code=201)
+def invite_member(wid: tasks.Id, body: Candidate, request: Request):
+    with space_session(request) as (db, user):
+        return members.invite(db, user, int(wid), int(body.principal_id))
+
+
+@app.delete("/api/v1/spaces/{wid}/invitations/{pid}", status_code=204)
+def withdraw_invitation(wid: tasks.Id, pid: tasks.Id, request: Request):
+    with space_session(request) as (db, user):
+        members.withdraw(db, user, int(wid), int(pid))
+
+
+@app.patch("/api/v1/spaces/{wid}/members/{pid}", status_code=204)
+def member_role(wid: tasks.Id, pid: tasks.Id, body: Membership, request: Request):
+    with space_session(request) as (db, user):
+        members.change(db, user, int(wid), int(pid), body.role)
+
+
+@app.delete("/api/v1/spaces/{wid}/members/{pid}", status_code=204)
+def remove_member(wid: tasks.Id, pid: tasks.Id, request: Request):
+    with space_session(request) as (db, user):
+        members.change(db, user, int(wid), int(pid), None)
+
+
+@app.post("/api/v1/auth/avatar", status_code=204)
+def upload_avatar(body: Avatar, request: Request):
+    with space_session(request) as (db, user):
+        avatar.upload(db, user, body.rgba)
+
+
 CommandKey = Annotated[tasks.Key, Header(alias="Idempotency-Key")]
 
 
@@ -275,6 +377,7 @@ def task_session(request: Request, *allowed_query: str):
         raise Rejected(422, "invalid_input", "请只传一个消息键。")
     with connect() as auth:
         scope = identity.authenticate(auth, active_token(request)).scope
+    check_workspace(request, scope)
     with connect("TASK_DATABASE_URL") as db:
         try:
             with scoped(db, scope):
