@@ -18,3 +18,11 @@ GRANT INSERT ON tool_display TO aet_runner;
 
 -- 0017
 GRANT UPDATE(writer_epoch) ON tool_call TO aet_runner;
+
+-- P1-21 trusted variable redemption. The identity role cannot select ciphertext.
+GRANT SELECT, UPDATE (variable_id) ON runtime_variable TO aet_runner;
+GRANT SELECT ON runtime_variable_grant TO aet_runner;
+GRANT SELECT, INSERT (scope_id,task_id,call_id,lease_epoch,name,host,variable_id,version),
+    UPDATE (redemptions) ON runtime_variable_reference TO aet_runner;
+-- Runtime variable policies also check the organization role of the active member.
+GRANT SELECT (org_id,principal_id,is_owner,is_admin) ON principal TO aet_runner;
