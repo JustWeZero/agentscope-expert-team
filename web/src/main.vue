@@ -1,0 +1,162 @@
+<script setup>
+import { onMounted, ref, watch } from 'vue'
+import { CircleAlert, LoaderCircle, RefreshCw } from 'lucide-vue-next'
+import AccessForm from './setup/AccessForm.vue'
+import Workspace from './login/Workspace.vue'
+
+const page = ref({ view: 'loading' })
+const heading = ref(null)
+const titles = {
+  loading: '正在检查系统状态',
+  setup: '首次设置',
+  login: '登录专家团队',
+  home: '工作空间',
+  recovery: '系统需要恢复',
+  retry: '暂时无法连接服务',
+}
+const recovery = '组织或账号信息不完整。请联系部署方修复数据，修复后再检查系统状态。'
+
+async function request(path, body) {
+  const response = await fetch('/api/v1/' + path, {
+    signal: AbortSignal.timeout(15000),
+    cache: 'no-store',
+    ...(body && {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'aet-web' },
+      body: JSON.stringify(body),
+    }),
+  })
+  if (response.status === 204) return
+  const data = await response.json()
+  if (!response.ok) {
+    if (!data?.error?.code || typeof data.error.message !== 'string') throw new Error()
+    throw data.error
+  }
+  return data
+}
+
+function home(user) {
+  if (!user.workspaces.some(space => space.workspace_id === user.workspace_id)) throw new Error()
+  return { view: 'home', user }
+}
+
+async function check() {
+  const info = await request('system/info')
+  switch (info.setup_state) {
+    case 'required': return { view: 'setup', needsKey: info.setup_key_required }
+    case 'recovery': return { view: 'recovery', error: recovery }
+    case 'ready': return home(await request('auth/me'))
+    default: throw new Error()
+  }
+}
+
+async function submit(action, body) {
+  try {
+    const user = await request('auth/' + action, body)
+    return action === 'logout' ? { view: 'login' } : home(user)
+  } catch (failure) {
+    if (failure.code === 'setup_required') return check()
+    if (failure.code === 'forbidden' && action === 'workspace') {
+      const current = await check()
+      if (current.view === 'home') current.error = failure.message
+      return current
+    }
+    throw failure
+  }
+}
+
+async function run(action, body) {
+  const previous = page.value
+  if (previous.pending) return
+  previous.pending = action
+  previous.error = ''
+  try {
+    page.value = await (action === 'check' ? check() : submit(action, body))
+  } catch (failure) {
+    const error = failure.code === 'internal_error'
+      ? failure.message + ' 请求号 ' + failure.request_id
+      : failure.message
+    switch (failure.code) {
+      case 'unauthenticated':
+        page.value = { view: 'login', error: action === 'check' ? '' : error }
+        break
+      case 'already_setup':
+        page.value = { view: 'login', error: '首次设置已完成。请使用已有账号登录。' }
+        break
+      case 'recovery':
+        page.value = { view: 'recovery', error: recovery }
+        break
+      case 'forbidden':
+        page.value = { view: 'login', error }
+        break
+      default:
+        if (failure.request_id && action !== 'check') {
+          previous.error = error
+        } else {
+          page.value = {
+            view: 'retry',
+            error: failure.request_id ? error : '请检查网络连接，再重新查询系统状态。',
+          }
+        }
+    }
+  } finally {
+    previous.pending = null
+  }
+}
+
+watch(() => page.value.view, view => {
+  document.title = titles[view] + ' · AgentScope 专家团队'
+  heading.value.focus()
+}, { flush: 'post' })
+
+watch(() => page.value.error, error => {
+  if (error) heading.value.scrollIntoView({ block: 'nearest' })
+}, { flush: 'post' })
+
+onMounted(() => run('check'))
+</script>
+
+<template>
+  <div class="shell">
+    <header class="brand">
+      <div class="wordmark">
+        <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <path d="M18 1 35 10 18 19 1 10Z" fill="#9AF6DE" />
+          <path d="M1 14 18 23 35 14V20L18 29 1 20Z" fill="#54D1B9" />
+          <path d="M1 24 18 33 35 24" stroke="#54D1B9" stroke-width="3" />
+        </svg>
+        AgentScope <span>专家团队</span>
+      </div>
+    </header>
+    <main>
+      <section :data-testid="page.view" aria-labelledby="title" :aria-busy="!!page.pending">
+        <h1 id="title" ref="heading" tabindex="-1">
+          <LoaderCircle v-if="page.view === 'loading'" class="spinner" aria-hidden="true" />
+          {{ titles[page.view] }}
+        </h1>
+        <p v-if="page.error" class="error" role="alert" data-testid="error">
+          <CircleAlert :size="18" aria-hidden="true" />{{ page.error }}
+        </p>
+        <AccessForm
+          v-if="page.view === 'setup' || page.view === 'login'"
+          :key="page.view"
+          :setup="page.view === 'setup'"
+          :needs-key="page.needsKey"
+          :pending="!!page.pending"
+          @submit="run(page.view, $event)"
+        />
+        <Workspace
+          v-else-if="page.view === 'home'"
+          :user="page.user"
+          :pending="page.pending"
+          @select="run('workspace', { workspace_id: $event })"
+          @logout="run('logout', {})"
+        />
+        <button v-else-if="page.view !== 'loading'" class="primary" :disabled="!!page.pending" @click="run('check')">
+          <RefreshCw :size="18" :class="{ spinner: page.pending }" aria-hidden="true" />
+          重新检查
+        </button>
+      </section>
+    </main>
+  </div>
+</template>

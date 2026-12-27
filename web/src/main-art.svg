@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 600 620" fill="none">
+  <defs>
+    <pattern id="grid" width="80" height="40" x="20" y="10" patternUnits="userSpaceOnUse">
+      <path d="M0 0 80 40M80 0 0 40" stroke="#A7EFDC" stroke-width=".65" opacity=".34"/>
+      <circle cx="40" cy="20" r="1.5" fill="#D5FFF6" opacity=".6"/>
+    </pattern>
+    <radialGradient id="fade">
+      <stop offset=".38" stop-color="white"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="edge"><ellipse cx="300" cy="310" rx="420" ry="300" fill="url(#fade)"/></mask>
+    <linearGradient id="plate" x2="1" y2="1">
+      <stop stop-color="#BFFFE8" stop-opacity=".55"/>
+      <stop offset=".5" stop-color="#64DFC8" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#A2FBED" stop-opacity=".65"/>
+    </linearGradient>
+    <linearGradient id="rim">
+      <stop stop-color="#BAF9EA"/>
+      <stop offset=".04" stop-color="#277F70"/>
+      <stop offset=".45" stop-color="#52B4A1"/>
+      <stop offset=".5" stop-color="#A0F7DE"/>
+      <stop offset=".55" stop-color="#48BFAB"/>
+      <stop offset=".97" stop-color="#217B71"/>
+      <stop offset="1" stop-color="#93ECD5"/>
+    </linearGradient>
+    <g id="deck" stroke="#ADFFE7" stroke-linejoin="round">
+      <path d="M-168 0v10q0 5 10 10L-20 89q20 10 40 0l138-69q10-5 10-10V0"
+            fill="url(#rim)" fill-opacity=".7" stroke-width=".8"/>
+      <path d="M-158-10-20-79q20-10 40 0l138 69q20 10 0 20L20 79q-20 10-40 0l-138-69q-20-10 0-20Z"
+            fill="url(#plate)" stroke-width="1.6"/>
+    </g>
+    <g id="node">
+      <circle r="17" fill="#B5FFE7" fill-opacity=".18"/>
+      <circle r="10" fill="#155851" stroke="#99FFE4"/>
+      <circle r="5" fill="#E1FFF7"/>
+    </g>
+    <g id="star" stroke="#B9FFEC" stroke-width="1.5"><path d="M0-6V6M-6 0H6"/></g>
+  </defs>
+  <rect width="600" height="620" fill="url(#grid)" mask="url(#edge)"/>
+  <g stroke="#84D2BB" opacity=".75" stroke-dasharray="3 5">
+    <path d="M300 66V538M60 250 300 130 540 250V370L300 490 60 370ZM60 250 300 370 540 250"/>
+    <path d="m60 370 240-120 240 120M132 250V380M468 250V380"/>
+  </g>
+  <g transform="translate(300 374)" opacity=".52"><use xlink:href="#deck"/></g>
+  <g transform="translate(300 312)" opacity=".75"><use xlink:href="#deck"/></g>
+  <g transform="translate(300 250)"><use xlink:href="#deck"/></g>
+  <g stroke="#B9FFE5">
+    <ellipse cx="300" cy="250" rx="84" ry="42" stroke-dasharray="3 5"/>
+    <ellipse cx="300" cy="250" rx="56" ry="28" fill="#BCFFE3" fill-opacity=".28"/>
+    <path d="M60 250v-40l120-60 120 60 120-60 120 60v40M300 210V130M180 150V310M420 150V310"
+          stroke-dasharray="3 5" opacity=".72"/>
+    <path d="m180 150 120 60 120-60M300 210v40l120 60 120-60M300 250l-120 60-120-60" stroke-width="2"/>
+  </g>
+  <g stroke="#DEFFF2" stroke-width="1.5" stroke-linejoin="round">
+    <path d="m300 145 52 26-52 26-52-26Z" fill="#DDFFF2"/>
+    <path d="m300 197 52-26v54l-52 26Z" fill="#3EBFA9"/>
+    <path d="m300 197-52-26v54l52 26Z" fill="#86E7CA"/>
+  </g>
+  <use xlink:href="#node" x="180" y="150"/>
+  <use xlink:href="#node" x="420" y="150"/>
+  <use xlink:href="#node" x="180" y="310"/>
+  <use xlink:href="#node" x="420" y="310"/>
+  <use xlink:href="#node" x="60" y="250"/>
+  <use xlink:href="#node" x="540" y="250"/>
+  <use xlink:href="#star" x="300" y="90"/>
+  <use xlink:href="#star" x="300" y="490"/>
+  <use xlink:href="#star" x="60" y="370"/>
+  <use xlink:href="#star" x="540" y="370"/>
+</svg>
