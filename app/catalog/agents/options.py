@@ -124,6 +124,14 @@ def _grants(db, user):
 
 
 def _packages(db, user, result):
+    active = {
+        (package, version, name, fingerprint): ResourceRef(
+            origin="personal", id=str(source), version=revision
+        )
+        for package, version, name, source, revision, fingerprint in db.execute(
+            "SELECT package_id,version,name,source_id,source_version,fingerprint FROM agent_mcp_operations"
+        )
+    }
     rows = db.execute(
         """SELECT r.package_id,r.version,r.manifest
            FROM capability_package p JOIN capability_release r USING(scope_id,package_id)
@@ -157,16 +165,27 @@ def _packages(db, user, result):
             if destination.host not in grants.get(package.credential_variable, ()):
                 continue
         for tool in package.tools:
+            fingerprint = tool.spec.fingerprint()
+            source = active.get((package_id, version, tool.spec.name, fingerprint))
+            if not source:
+                continue
+            label = f"{package.name} · {tool.spec.name}"
+            targets = [f"MCP · {destination.host}"]
+            result.connections.append(
+                Option[ResourceRef](
+                    ref=source,
+                    label=label,
+                    modalities=["文本"],
+                    external_targets=targets,
+                    recipients=[label],
+                )
+            )
             result.tools.append(
                 Option[NativeRef | ToolRef](
-                    ref=ToolRef(
-                        **fields,
-                        name=tool.spec.name,
-                        fingerprint=tool.spec.fingerprint(),
-                    ),
-                    label=f"{package.name} · {tool.spec.name}",
+                    ref=ToolRef(**fields, name=tool.spec.name, fingerprint=fingerprint),
+                    label=label,
                     modalities=["文本"],
-                    external_targets=[f"MCP · {destination.host}"],
+                    external_targets=targets,
                 )
             )
 

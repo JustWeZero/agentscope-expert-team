@@ -57,3 +57,6 @@ GRANT EXECUTE ON FUNCTION publish_capability_source(bigint,bigint,integer,text,b
 GRANT EXECUTE ON FUNCTION available_presets() TO aet_identity;
 GRANT EXECUTE ON FUNCTION freeze_agent_binding(bigint,bigint,integer,jsonb,bytea,jsonb),
     disable_agent_binding(bigint,bigint,integer) TO aet_identity;
+GRANT SELECT ON agent_mcp_operations,agent_publication_state TO aet_identity;
+GRANT SELECT, INSERT (scope_id,agent_id,version,source_revision,name,resource_id),
+      UPDATE (disabled_at) ON agent_publication TO aet_identity;
