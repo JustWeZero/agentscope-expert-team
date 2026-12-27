@@ -140,7 +140,7 @@ export function useTrials(props, emit) {
       if (!valid()) return
       message.value = ''
       resetPlan()
-      const id = result?.id ?? command.id
+      const id = command.id ?? result?.id
       if (id) await read(id)
       if (valid()) await list()
     })

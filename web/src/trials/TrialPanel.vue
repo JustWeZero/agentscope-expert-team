@@ -2,6 +2,8 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowRight, CircleStop, Eraser, FlaskConical, Plus, RefreshCw, X } from 'lucide-vue-next'
 import Permissions from '../agents/Permissions.vue'
+import Reply from '../questions/Reply.vue'
+import { questionId } from '../questions/key'
 import { useTrials } from './useTrials'
 
 const props = defineProps({ request: Function, draft: Object, disabled: Boolean })
@@ -22,9 +24,15 @@ const titles = {
   'step.completed': '步骤完成', 'expert.intermediate': '中间结果', 'tool.started': '开始调用',
   'tool.delta': '工具进度', 'tool.finished': '调用结束', 'question.waiting': '等待答复', 'question.resumed': '收到答复',
 }
-const steps = computed(() => snapshot.value?.activity.filter(item => item.kind !== 'tool.delta') || [])
 const locked = computed(() => pending.value || !!retry.value)
 const history = computed(() => [...(snapshot.value?.history || []), ...(snapshot.value ? [snapshot.value] : [])])
+const steps = computed(() => history.value.flatMap(turn => turn.activity
+  .filter(item => item.kind !== 'tool.delta').map(step => ({ ...step, root: turn.root_id }))))
+
+function answer(body) {
+  const id = current.value.id
+  send({ path: 'trials/' + id + '/replies', id, key: crypto.randomUUID(), body })
+}
 
 watch(plan, async value => {
   if (value) {
@@ -86,6 +94,8 @@ function open() {
               <div v-if="turn.answer">{{ turn.answer }}</div>
             </div>
             <p v-if="snapshot.progress">{{ snapshot.progress }}</p>
+            <Reply v-for="question in snapshot.questions" :key="questionId(question)"
+              :question="question" :disabled="!!locked" @reply="answer" />
             <h3>执行步骤</h3>
             <ol v-if="steps.length">
               <li v-for="step in steps" :key="step.event_id">
@@ -94,7 +104,7 @@ function open() {
                     <span v-if="step.step_no">第 {{ step.step_no }} 步 · </span>{{ titles[step.kind] || step.kind }}
                     {{ step.tool?.name }}<strong v-if="step.tool?.error"> · {{ step.tool.error }}</strong>
                   </summary>
-                  <small>事件 #{{ step.event_id }} · 任务 #{{ step.task_id }} · 尝试 {{ step.attempt_no }}</small>
+                  <small>根任务 #{{ step.root }} · 事件 #{{ step.event_id }} · 任务 #{{ step.task_id }} · 尝试 {{ step.attempt_no }}</small>
                   <small v-if="step.call_ref">调用 {{ step.call_ref }}</small>
                   <p v-if="step.tool?.detail || step.delta">{{ step.tool?.detail || step.delta }}</p>
                 </details>
