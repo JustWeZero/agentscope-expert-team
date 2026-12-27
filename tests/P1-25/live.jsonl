@@ -1,0 +1,38 @@
+{"utc": "2026-12-27T17:59:39.238064+00:00", "case": "http", "path": "/api/v1/space-models", "method": "GET", "status": 200, "request_id": "e2fff7c2d79f442988ea50224eb93514", "ms": 58.140500041190535}
+{"utc": "2026-12-27T17:59:39.300968+00:00", "case": "http", "path": "/api/v1/space-models", "method": "GET", "status": 200, "request_id": "33edd1cc41ab4edf8409620afd1aff67", "ms": 60.55589998140931}
+{"utc": "2026-12-27T17:59:39.468809+00:00", "case": "http", "path": "/api/v1/space-models", "method": "GET", "status": 200, "request_id": "0aef0c6d1e1247bd871ce7969cee3c7d", "ms": 58.48219996551052}
+{"utc": "2026-12-27T17:59:39.766465+00:00", "case": "http", "path": "/api/v1/space-models", "method": "POST", "status": 201, "request_id": "c0382dd128464b3d9097677a6dda7576", "ms": 72.48699996853247}
+{"utc": "2026-12-27T17:59:39.821396+00:00", "case": "http", "path": "/api/v1/space-models", "method": "GET", "status": 200, "request_id": "db513403398f46629fd348ad1e83313f", "ms": 51.10979999881238}
+{"utc": "2026-12-27T18:00:01.781173+00:00", "case": "http", "path": "/api/v1/space-models/1/verify", "method": "POST", "status": 200, "request_id": "3c52894778244ef286484c0f723328f4", "ms": 21888.448200013954}
+{"utc": "2026-12-27T18:00:02.177519+00:00", "case": "http", "path": "/api/v1/space-models", "method": "GET", "status": 200, "request_id": "a1bce6a10ba3452ab921bb55541db8c9", "ms": 365.9275000100024}
+{"utc": "2026-12-27T18:00:02.798728+00:00", "case": "http", "path": "/api/v1/space-models/1/publish", "method": "POST", "status": 200, "request_id": "8196595745f4426fa1e5462b41b15145", "ms": 506.08920003287494}
+{"utc": "2026-12-27T18:00:03.149723+00:00", "case": "http", "path": "/api/v1/space-models", "method": "GET", "status": 200, "request_id": "ed90c98ffd834ba1a82d35dc216a38ed", "ms": 331.6359999589622}
+{"utc": "2026-12-27T18:00:03.682298+00:00", "case": "http", "path": "/api/v1/space-models/1", "method": "GET", "status": 200, "request_id": "130743fd989f4c82bcfb7c0574823543", "ms": 320.3899000072852}
+{"utc": "2026-12-27T18:00:11.488082+00:00", "case": "http", "path": "/api/v1/space-models", "method": "GET", "status": 200, "request_id": "a90f21dc3c224d50bf4783d540abb1fa", "ms": 451.6781999845989}
+{"utc": "2026-12-27T18:00:11.884396+00:00", "case": "http", "path": "/api/v1/space-models/1/disable", "method": "POST", "status": 403, "request_id": "81183ac9f69f4411b69cd4a3d1b71496", "ms": 381.16879999870434}
+{"utc": "2026-12-27T18:00:12.359012+00:00", "case": "http", "path": "/api/v1/space-models/1/impact", "method": "GET", "status": 403, "request_id": "b3756422898e4f5c9367d7ff20436d5b", "ms": 469.41409999271855}
+{"utc": "2026-12-27T18:00:12.794628+00:00", "case": "http", "path": "/api/v1/space-models/1/verify", "method": "POST", "status": 403, "request_id": "94d7b6d731024337b281c965ef63f547", "ms": 426.93379998672754}
+{"utc": "2026-12-27T18:00:12.797301+00:00", "case": "release", "live": true, "version": 1, "members": 2}
+{"utc": "2026-12-27T18:00:14.183258+00:00", "case": "http", "path": "/api/v1/space-models/1/bind", "method": "POST", "status": 200, "request_id": "75f19f3529824f6ebd993ffa1760ef70", "ms": 1168.7858999939635}
+{"utc": "2026-12-27T18:00:15.208343+00:00", "case": "http", "path": "/api/v1/space-models/1/bind", "method": "POST", "status": 200, "request_id": "06451acd3da344a48e2e65696cfea38a", "ms": 2248.9941000239924}
+{"utc": "2026-12-27T18:00:16.164456+00:00", "case": "http", "path": "/api/v1/space-models/1/bind", "method": "POST", "status": 200, "request_id": "5d79c38c39144d7dbd840698241b4f5c", "ms": 3173.676800040994}
+{"utc": "2026-12-27T18:00:16.955503+00:00", "case": "http", "path": "/api/v1/space-models", "method": "GET", "status": 200, "request_id": "a7a24319690c457696a8542c6e3a5e6f", "ms": 406.89499996369705}
+{"utc": "2026-12-27T18:00:18.573038+00:00", "case": "http", "path": "/api/v1/space-models/1/bind", "method": "POST", "status": 200, "request_id": "70973bea49704c8dbd3955c98a00bf9b", "ms": 1372.5941999582574}
+{"utc": "2026-12-27T18:00:19.094162+00:00", "case": "http", "path": "/api/v1/space-models", "method": "GET", "status": 200, "request_id": "7b3d9bd5ed6f435b8297be47b9bf5f77", "ms": 482.79370000818744}
+{"utc": "2026-12-27T18:00:36.443602+00:00", "case": "turn", "root": "1", "ledger": [["6ad4194cd55a4a30836449c22e5d7dd9", "chatcmpl-ab159401b68269f0", 2611.4586000330746, "completed"]], "resource": "2", "attempts": 1}
+{"utc": "2026-12-27T18:00:37.684292+00:00", "case": "http", "path": "/api/v1/space-models/1/bind", "method": "POST", "status": 200, "request_id": "fe4f9073e7ab420e867ec3bf04d2ae91", "ms": 1198.6976000480354}
+{"utc": "2026-12-27T18:00:38.821892+00:00", "case": "http", "path": "/api/v1/space-models/1/bind", "method": "POST", "status": 200, "request_id": "d8daa48426dd495b80b016c121cc9d57", "ms": 2329.4897999730892}
+{"utc": "2026-12-27T18:00:39.752343+00:00", "case": "http", "path": "/api/v1/space-models/1/bind", "method": "POST", "status": 200, "request_id": "2549cd674a0d4b8cbf03a04b82c39b3a", "ms": 3247.912399994675}
+{"utc": "2026-12-27T18:00:40.534912+00:00", "case": "http", "path": "/api/v1/space-models", "method": "GET", "status": 200, "request_id": "33546ce386f4456b9af59530d25fbe3d", "ms": 411.95219999644905}
+{"utc": "2026-12-27T18:00:41.678982+00:00", "case": "http", "path": "/api/v1/space-models/1/bind", "method": "POST", "status": 200, "request_id": "916ca028a69349a491da14b419f89b69", "ms": 936.5244999644347}
+{"utc": "2026-12-27T18:00:42.250904+00:00", "case": "http", "path": "/api/v1/space-models", "method": "GET", "status": 200, "request_id": "b893726d6b4a4ecca847003e87718a3e", "ms": 540.9712000400759}
+{"utc": "2026-12-27T18:00:50.142293+00:00", "case": "turn", "root": "2", "ledger": [["8adca107e862444189e8c46ff1f1c4c4", "chatcmpl-9669ddb89157ae8e", 646.009000018239, "completed"]], "resource": "4", "attempts": 1}
+{"utc": "2026-12-27T18:00:50.320116+00:00", "case": "http", "path": "/api/v1/space-models/1/impact", "method": "GET", "status": 200, "request_id": "fa0403d26f3441e6b6bb9c843c6be756", "ms": 171.2664000224322}
+{"utc": "2026-12-27T18:00:50.483522+00:00", "case": "http", "path": "/api/v1/space-models/1/disable", "method": "POST", "status": 403, "request_id": "69264ad7e207448f8fc9b7d8ee943b55", "ms": 124.20109997037798}
+{"utc": "2026-12-27T18:00:50.824722+00:00", "case": "http", "path": "/api/v1/space-models/1/bind", "method": "POST", "status": 200, "request_id": "03c8a44c19864b2e9aa731d2896eb722", "ms": 328.30019999528304}
+{"utc": "2026-12-27T18:00:50.954276+00:00", "case": "http", "path": "/api/v1/space-models/1", "method": "GET", "status": 403, "request_id": "0687b2fe8d374de38f88643275a2ef78", "ms": 104.48979999637231}
+{"utc": "2026-12-27T18:00:51.423711+00:00", "case": "http", "path": "/api/v1/space-models/1/impact", "method": "GET", "status": 200, "request_id": "9abbf57008d9433d9d7293ee75360e22", "ms": 151.49179997388273}
+{"utc": "2026-12-27T18:00:51.591525+00:00", "case": "http", "path": "/api/v1/space-models/1/disable", "method": "POST", "status": 200, "request_id": "b2a149bb8f35499189d308dd1a2f8471", "ms": 161.70950001105666}
+{"utc": "2026-12-27T18:00:51.734465+00:00", "case": "http", "path": "/api/v1/space-models/1/bind", "method": "POST", "status": 409, "request_id": "60ff12acc9984ad5b14246a3bbc97c37", "ms": 141.75070001510903}
+{"utc": "2026-12-27T18:00:52.422394+00:00", "case": "disabled", "references": 2, "pending": 1, "revoked": 403, "extra_requests": 0}
+{"utc": "2026-12-27T18:00:54.476420+00:00", "case": "PASS", "shutdown": true}

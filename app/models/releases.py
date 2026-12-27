@@ -291,7 +291,9 @@ def check_connection(session, key, version, *, shared=False):
         else:
             status = "failed"
             reason = "验证未通过，请检查凭据、模型协议和工具调用能力后新建版本。"
-            if exc.code == "configuration_changed":
+            if exc.code in {"authentication", "forbidden"}:
+                reason = "模型服务拒绝访问，请检查凭据和模型访问权限。"
+            elif exc.code == "configuration_changed":
                 reason = (
                     "连接或上下文窗口与服务不一致，请核对部署配置、凭据和 Token 上限。"
                 )

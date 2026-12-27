@@ -1,0 +1,1 @@
+{"case": "PASS", "from": "0025_recovery.sql", "through": "0031_lazy_results.sql", "space_migration": "0026_space_models.sql", "personal_versions_retained": 3, "preset_copies_retained": 1, "shared_references": 1, "cross_scope_denied": true}

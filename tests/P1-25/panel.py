@@ -15,7 +15,9 @@ def center(page):
 
 
 def action(page, panel, label, name, status=200, timeout=15000):
-    with page.expect_response("**/api/v1/space-models/*/" + name, timeout=timeout) as result:
+    with page.expect_response(
+        "**/api/v1/space-models/*/" + name, timeout=timeout
+    ) as result:
         button(panel, label).click()
     assert result.value.status == status, (name, result.value.status)
     return result.value.json()
@@ -53,14 +55,40 @@ def publish(page, model, key):
 
 def bind(page):
     panel = center(page)
-    first = panel.get_by_role("listitem").filter(has=page.get_by_text("已发布", exact=True)).first
+    first = (
+        panel.get_by_role("listitem")
+        .filter(has=page.get_by_text("已发布", exact=True))
+        .first
+    )
     with page.expect_response("**/api/v1/conversations") as catalog:
         binding = action(page, first, "绑定测试专家", "bind")
     assert catalog.value.status == 200
-    assert any(row["resource_id"] == binding["resource_id"] and row["version"] == binding["version"]
-               for row in catalog.value.json()["experts"])
+    assert any(
+        row["resource_id"] == binding["resource_id"]
+        and row["version"] == binding["version"]
+        for row in catalog.value.json()["experts"]
+    )
     expect(panel.get_by_role("status")).to_contain_text("已为你绑定测试专家")
     button(panel, "关闭窗口").click()
     if not page.get_by_test_id("dialogue").count():
-        expect(page.get_by_label("选择预置专家", exact=True)).to_have_value(binding["resource_id"])
+        expect(page.get_by_label("选择预置专家", exact=True)).to_have_value(
+            binding["resource_id"]
+        )
     return binding
+
+
+def disable(page, version, output):
+    panel = center(page)
+    row = panel.get_by_role("listitem").filter(has_text=f"第 {version} 版")
+    with page.expect_response("**/api/v1/space-models/*/impact") as result:
+        button(row, "查看停用影响").click()
+    assert result.value.status == 200
+    info = result.value.json()
+    assert info == {"references": 2, "pending": 1}
+    expect(row).to_contain_text("涉及 2 个成员引用和 1 个未结束的任务")
+    expect(row.get_by_test_id("model-impact").get_by_text("取消")).to_be_focused()
+    expect(button(row, "确认停用")).to_be_in_viewport(ratio=0.95)
+    output.mkdir(parents=True, exist_ok=True)
+    panel.screenshot(path=output / "impact.png")
+    assert action(page, row, "确认停用", "disable")["status"] == "disabled"
+    expect(row.get_by_text("已停用", exact=True)).to_be_visible()

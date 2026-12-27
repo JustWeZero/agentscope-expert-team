@@ -271,6 +271,8 @@ async def prompt_size(broker, route, expert, prompt, limit):
                 headers={"Authorization": "Bearer " + key},
                 json=body,
             )
+            if response.status_code in (401, 403):
+                raise Blocked("authentication" if response.status_code == 401 else "forbidden")
             data = response.raise_for_status().json()
             count = data["count"]
             if type(count) is int and count > 0 and data["max_model_len"] == limit:

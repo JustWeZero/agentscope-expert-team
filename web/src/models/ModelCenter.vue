@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { Boxes, Plus, RefreshCw, X } from 'lucide-vue-next'
 import WorkspaceName from '../login/WorkspaceName.vue'
 import ModelForm from './ModelForm.vue'
@@ -63,6 +63,10 @@ async function run(action, body, model) {
       const endpoint = path + '/' + model.id + '/' + action
       if (action === 'impact') {
         impact.value = { model, ...await props.request(endpoint) }
+        await nextTick()
+        const summary = dialog.value?.querySelector('.impact')
+        summary?.scrollIntoView({ block: 'nearest' })
+        summary?.querySelector('button')?.focus({ preventScroll: true })
         return
       }
       const updated = await props.request(endpoint, { version: model.version })

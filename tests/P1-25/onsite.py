@@ -15,7 +15,9 @@ import psycopg
 from playwright.sync_api import sync_playwright
 from psycopg.conninfo import make_conninfo
 
-from panel import publish, bind
+from panel import publish, bind, disable
+from statistics import median
+from time import perf_counter
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -214,13 +216,46 @@ def exercise(name, service, live):
                 owner, BASE, dict(draft, credential=secrets.token_hex(26)), 201
             )
             bad_path = BASE + "/" + bad["id"]
-            assert (
-                request(owner, bad_path + "/verify", dict(version=2))["status"]
-                == "failed"
-            )
+            rejected = request(owner, bad_path + "/verify", dict(version=2))
+            assert rejected["status"] == "failed"
+            assert "拒绝访问" in rejected["reason"]
             request(owner, bad_path + "/publish", dict(version=2), 409)
             assert request(second, path)["status"] == "published"
             emit("spaces", cross_read=404, cross_bind=404, invalid_publish=409)
+            service.secret = secrets.token_hex(27)
+            rotated = request(owner, BASE, dict(draft, credential=service.secret), 201)
+            target = BASE + "/" + rotated["id"]
+            assert rotated["version"] == 3
+            assert (
+                request(owner, target + "/verify", dict(version=3))["status"]
+                == "verified"
+            )
+            assert (
+                request(owner, target + "/publish", dict(version=3))["status"]
+                == "published"
+            )
+            assert request(first, path + "/bind", version) == bindings[0]
+            credentials = db.execute(
+                """SELECT count(DISTINCT credential_version),count(DISTINCT route_ref)
+                FROM space_release WHERE workspace_id=%s AND status='published'""",
+                (public,),
+            ).fetchone()
+            assert credentials == (2, 2)
+            emit("rotation", published=[1, 3], previous_binding_unchanged=True)
+            timings = {"catalog": [], "bind": []}
+            for _ in range(5):
+                for kind in timings:
+                    start = perf_counter()
+                    if kind == "catalog":
+                        assert len(request(first)["models"]) == 2
+                    else:
+                        assert request(first, path + "/bind", version) == bindings[0]
+                    timings[kind].append(round(1000 * (perf_counter() - start), 2))
+            emit(
+                "timing",
+                samples_ms=timings,
+                median_ms={k: median(v) for k, v in timings.items()},
+            )
         db.execute(
             "UPDATE membership SET is_admin=true WHERE workspace_id=%s AND principal_id=%s",
             (public, later["principal_id"]),
@@ -240,7 +275,8 @@ def exercise(name, service, live):
         queued = submit(second, bindings[1])
         assert request(second, path + "/impact") == dict(references=2, pending=1)
         before = len(service.book)
-        assert request(second, path + "/disable", version)["status"] == "disabled"
+        disable(two, 1, lab.OUT / name)
+        assert request(second, path)["status"] == "disabled"
         request(second, path + "/bind", version, 409)
         offer = queue.scan(worker, holder)
         if offer:

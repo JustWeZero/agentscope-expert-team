@@ -3,6 +3,7 @@
 import json
 import os
 import secrets
+import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -78,12 +79,13 @@ def exercise(service):
     target = dict(id="local-vllm", label="本地升级夹具", base=service.base)
     files = migration_names(migrate.MIGRATIONS)
     assert files[files.index(PREVIOUS) + 1] == SPACE
-    identity_grants = (ROOT / "db/identity_grants.sql").read_text(encoding="utf8")
-    release_marker = "GRANT SELECT,INSERT ON space_resource TO aet_identity;"
-    assert release_marker in identity_grants
-    runner_grants = (ROOT / "db/runner_grants.sql").read_text(encoding="utf8")
-    runner_marker = "GRANT SELECT ON space_reference,space_release TO aet_runner;"
-    assert runner_marker in runner_grants
+
+    def previous_grants(name):
+        revision = "1c11f5b904599bb3f3256d296e585643514af292"
+        return subprocess.check_output(
+            ["git", "show", f"{revision}:db/{name}_grants.sql"], cwd=ROOT, encoding="utf8"
+        )
+
     with (
         patch.dict(os.environ, AET_MASTER_KEY=secrets.token_hex(32),
                    AET_MODEL_TARGETS=json.dumps([target])),
@@ -93,10 +95,10 @@ def exercise(service):
         previous = stage_previous(db, migrate.MIGRATIONS, files)
         db.execute("CREATE ROLE aet_scheduler")
         for name in ("scheduler", "model", "checkpoint"):
-            db.execute((ROOT / f"db/{name}_grants.sql").read_text(encoding="utf8"))
-        auth = login_role(db, dsn, "aet_identity", identity_grants.split(release_marker, 1)[0])
-        tasks = lab.role(db, dsn, "aet_tasks", "task_grants.sql")
-        runner = login_role(db, dsn, "aet_runner", runner_grants.split(runner_marker, 1)[0])
+            db.execute(previous_grants(name))
+        auth = login_role(db, dsn, "aet_identity", previous_grants("identity"))
+        tasks = login_role(db, dsn, "aet_tasks", previous_grants("task"))
+        runner = login_role(db, dsn, "aet_runner", previous_grants("runner"))
         setup_key = secrets.token_urlsafe(24)
         with (
             patch.dict(os.environ, TASK_DATABASE_URL=tasks),
@@ -194,8 +196,8 @@ def exercise(service):
 
             assert migrate.migrate(db) == files[len(previous):]
             assert migrate.migrate(db) == []
-            db.execute(identity_grants)
-            db.execute(runner_grants)
+            for role in ("identity", "runner", "task", "scheduler", "checkpoint", "model"):
+                db.execute((ROOT / f"db/{role}_grants.sql").read_text(encoding="utf8"))
             assert db.execute("SELECT count(*) FROM space_release").fetchone() == (0,)
             assert state(db) == before
             for browser, row, token, expected in personal:
