@@ -29,6 +29,20 @@ lab.OUT = HERE / ".runtime"
 
 def exercise(name, service, live):
     target = dict(id="local-vllm", label="本机验证", base=service.base)
+    verify = releases.verify
+
+    async def record(gateway, route, **kwargs):
+        gateway.audit = lambda *args: emit(
+            "upstream", protocol=route.protocol, trace=args
+        )
+        try:
+            checked = await verify(gateway, route, **kwargs)
+        except Blocked as exc:
+            emit("refused", protocol=route.protocol, code=exc.code)
+            raise
+        emit("feedback", **checked)
+        return checked
+
     with (
         patch.dict(
             os.environ,
@@ -36,6 +50,7 @@ def exercise(name, service, live):
             AET_MODEL_TARGETS=json.dumps([target]),
         ),
         lab.environment(name) as (url, db, key, emit),
+        patch.object(releases, "verify", record),
         lab.client(url) as owner,
         lab.client(url) as other,
         psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as client,
