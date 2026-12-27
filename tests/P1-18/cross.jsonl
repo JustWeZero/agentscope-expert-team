@@ -1,0 +1,6 @@
+{"case": "environment", "postgres": 150020, "migrations": ["0001_initial.sql", "0002_identity.sql", "0003_revision_message.sql", "0004_dispatch.sql", "0005_sandbox.sql", "0006_checkpoints.sql", "0007_models.sql", "0008_expert.sql", "0009_turns.sql", "0010_conversations.sql", "0011_context.sql", "0012_reasoning.sql", "0013_requests.sql", "0014_tools.sql", "0015_tool_display.sql", "0016_registration.sql", "0017_recovery.sql", "0018_activity.sql", "0019_public_signup.sql", "0020_spaces.sql", "0021_personal_keys.sql", "0022_settings.sql"]}
+{"case": "temporary_suspension", "denied": 403, "restored": 200, "role_update_preserved_key": true}
+{"case": "concurrent_removal", "lock_wait_observed": true, "removal": 204, "authentication": 401}
+{"case": "rejoined", "stale_page_before": 403, "stale_session_after": 401, "old_key": 401, "new_key": 200}
+{"case": "archived", "stale_page": 403, "archived_keys": 401, "other_workspace_keys": 200}
+{"case": "PASS"}

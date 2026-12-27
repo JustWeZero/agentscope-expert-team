@@ -1,0 +1,9 @@
+{"run": "t-349fad639553", "utc": "2026-12-27T17:01:38.573835+00:00", "case": "execution", "task": "1", "epoch": "1", "outcome": "done", "elapsed_ms": 8250.0}
+{"run": "t-349fad639553", "utc": "2026-12-27T17:01:48.524719+00:00", "case": "execution", "task": "2", "epoch": "1", "outcome": "done", "elapsed_ms": 7391.00000000326}
+{"run": "t-349fad639553", "utc": "2026-12-27T17:01:50.011394+00:00", "case": "other_expert", "status": 503, "code": "executor_unavailable"}
+{"run": "t-1fe3932b1758", "utc": "2026-12-27T17:06:04.400822+00:00", "case": "execution", "task": "1", "epoch": "1", "outcome": "done", "elapsed_ms": 8421.999999962281}
+{"run": "t-1fe3932b1758", "utc": "2026-12-27T17:06:24.038999+00:00", "case": "execution", "task": "2", "epoch": "1", "outcome": "done", "elapsed_ms": 14812.999999965541}
+{"run": "t-1fe3932b1758", "utc": "2026-12-27T17:06:26.861537+00:00", "case": "other_expert", "status": 404, "code": "not_found"}
+{"run": "t-1fe3932b1758", "utc": "2026-12-27T17:06:29.318763+00:00", "case": "other_expert", "status": 404, "code": "not_found"}
+{"run": "t-1fe3932b1758", "utc": "2026-12-27T17:06:30.299934+00:00", "case": "X03", "roots": ["1", "2"], "objects": 2, "provider_calls": 2, "browser": "161.0.8219.4", "cross_access": "404"}
+{"run": "t-1fe3932b1758", "utc": "2026-12-27T17:06:34.964421+00:00", "case": "PASS", "case_id": "X03", "shutdown": true}

@@ -1,6 +1,6 @@
 # P1-18 会话令牌与个人 API 密钥
 
-2026-12-28 在本机验证 X04。接口、浏览器和性能检查通过。项目负责人对实际交互的审阅单独记录。
+2026-12-28 在本机验证 X04。接口、浏览器和性能检查通过。Agent 已复核集成构建的密钥管理和窄屏页面。
 
 ## X04 现场
 
@@ -20,6 +20,10 @@ Windows 11、Python 3.12.10、Chromium 161.0.8219.4、PostgreSQL 15.20。数据�
 [时间校验](screenshots/invalid.png) · [新建](screenshots/create.png) · [一次性复制](screenshots/issued.png) · [列表](screenshots/list.png) · [窄屏](screenshots/narrow.png) · [确认撤销](screenshots/confirm.png) · [撤销结果](screenshots/revoked.png)
 
 [浏览器脚本](web.py)用内存接收剪贴板写入，截图遮住密钥。未操作系统剪贴板，未验操作系统授权弹窗。[接口脚本](onsite.py)用管理员连接控制成员启停、既有会话到期和行锁。下载由正式路由生成公开给本人的任务快照附件，不读取内部检查点。工作文件版本管理另见 P2-07。
+
+## 空间成员资格变化
+
+[集成脚本](cross_revocation.py)在迁移 0022 上运行。通过 API 移除成员或归档空间时，在同一事务撤销相应密钥。认证等待移除提交后返回 401。重新受邀后，旧密钥仍为 401，新密钥可用，其他空间的密钥不受影响。数据库临时暂停成员资格另验，暂停期间拒绝访问。[脱敏结果](cross.jsonl)。运行 `python -B tests/P1-18/cross_revocation.py` 可复现。
 
 ## 接口
 
