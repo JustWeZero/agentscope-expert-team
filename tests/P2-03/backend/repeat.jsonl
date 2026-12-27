@@ -1,0 +1,10 @@
+{"case": "schema", "utc": "2026-12-27T19:10:18.492662+00:00", "last": "0041_image_inputs.sql", "count": 41}
+{"case": "apply", "utc": "2026-12-27T19:10:31.136731+00:00", "targets": 3, "elapsed_ms": 184.87, "repeated_ms": [74.47, 64.22, 75.22, 60.44, 76.98], "median_repeat_ms": 74.47, "grant_id": "1", "created": true}
+{"case": "invited", "utc": "2026-12-27T19:10:36.439556+00:00", "workspace": "4", "posts": 1, "reopened": true}
+{"case": "copy", "utc": "2026-12-27T19:10:37.034837+00:00", "private": true, "history": 0, "bindings": 0}
+{"case": "apply", "utc": "2026-12-27T19:10:37.566877+00:00", "targets": 1, "elapsed_ms": 153.69, "repeated_ms": [65.1, 64.49, 58.47, 68.35, 70.73], "median_repeat_ms": 65.1, "grant_id": "2", "created": true}
+{"case": "apply", "utc": "2026-12-27T19:10:40.668062+00:00", "targets": 4, "elapsed_ms": 427.9, "repeated_ms": [137.31, 114.44, 101.81, 102.69, 120.66], "median_repeat_ms": 114.44, "grant_id": "3", "created": true}
+{"case": "restrictions", "utc": "2026-12-27T19:10:41.940482+00:00", "duplicates": 0, "retained_after_update": true, "stale": 409, "restored": true}
+{"case": "apply", "utc": "2026-12-27T19:10:43.857166+00:00", "targets": 1, "elapsed_ms": 228.5, "repeated_ms": [82.9, 87.42, 94.71, 91.5, 94.24], "median_repeat_ms": 91.5, "grant_id": "4", "created": true}
+{"case": "disable", "utc": "2026-12-27T19:10:44.743137+00:00", "blocked_supervisor": true, "model_blocked": true}
+{"case": "PASS", "utc": "2026-12-27T19:10:46.360403+00:00"}
