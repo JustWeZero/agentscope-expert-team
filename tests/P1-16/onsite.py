@@ -72,6 +72,39 @@ def timed(page, response, emit, case):
     return ready-start, end-sent
 
 
+def default_signup(browser, url, emit, owner, directory):
+    page = browser.new_page()
+    page.add_init_script(TIMING)
+    page.goto(url)
+    expect(button(page, "注册新账号")).to_be_visible()
+    screenshot(page, directory, "signup")
+    button(page, "注册新账号").click()
+    user = credentials("first")
+    fill(page, user)
+    with page.expect_response("**/api/v1/auth/register") as pending:
+        page.get_by_test_id("submit").click()
+    timed(page, pending.value, emit, "default_signup")
+    signed = pending.value.json()
+    assert signed["email"] == user["email"] and not signed["is_owner"]
+    assert signed["workspace_id"] == owner["workspace_id"]
+    assert signed["workspaces"][0] == owner["workspaces"][0]
+    assert signed["workspaces"][1] != owner["workspaces"][1]
+    expect(button(page, "注册与邀请")).to_have_count(0)
+    page.get_by_test_id("space-personal").click()
+    expect(page.get_by_test_id("current-space")).to_have_text("个人空间")
+    page.get_by_test_id("logout").click()
+    fill(page, user)
+    with page.expect_response("**/api/v1/auth/login") as login:
+        page.get_by_test_id("submit").click()
+    expect(page.get_by_test_id("current-space")).to_have_text("个人空间")
+    assert login.value.json()["workspace_id"] == signed["workspaces"][1]["workspace_id"]
+    emit("remembered", initial=signed, owner_public=owner["workspace_id"],
+         relogin_space=login.value.json()["workspace_id"], login_id=login.value.headers["x-request-id"])
+    page.get_by_test_id("logout").click()
+    expect(page.get_by_test_id("login")).to_be_visible()
+    page.close()
+
+
 def race(url, db, emit, guest, api, user, number, secret):
     fill(guest, user)
     guest.get_by_test_id("invite-token").fill(secret)
@@ -96,7 +129,7 @@ def race(url, db, emit, guest, api, user, number, secret):
     assert "aet_session" not in api.cookies
     ledger(db, emit, number, 1)
     assert counts(db) == dict(
-        organizations=1, principals=2, owners=1, accounts=2, workspaces=3, memberships=4, sessions=2,
+        organizations=1, principals=3, owners=1, accounts=3, workspaces=4, memberships=6, sessions=2,
     )
     assert guest.url == url + "/"
     assert guest.evaluate("localStorage.length + sessionStorage.length") == 0
@@ -122,9 +155,11 @@ def verify(name):
         owner.goto(url)
         fill(owner, credentials("owner"))
         owner.get_by_test_id("setup_key").fill(key)
-        owner.get_by_test_id("submit").click()
+        with owner.expect_response("**/api/v1/auth/setup") as setup:
+            owner.get_by_test_id("submit").click()
+        default_signup(browser, url, emit, setup.value.json(), directory)
         button(owner, "注册与邀请").click()
-        expect(owner.get_by_label("注册方式")).to_have_value("closed")
+        expect(owner.get_by_label("注册方式")).to_have_value("open")
         change(owner, "invite_only")
         user = credentials("invited")
         owner.get_by_label("受邀邮箱").fill(user["email"])
@@ -194,7 +229,7 @@ def verify(name):
             emit("registration_summary", metric=key, n=len(values), minimum=min(values),
                  maximum=max(values), median=median(values))
         ledger(db, emit, number, 1)
-        assert counts(db)["owners"] == 1 and counts(db)["accounts"] == 7
+        assert counts(db)["owners"] == 1 and counts(db)["accounts"] == 8
         browser.close()
 
 
