@@ -26,7 +26,7 @@
 2. 两个窗口各打开同一服务下的 `/spaces.html`。核对登录账号不同，互填对方显示的“公共编号/个人编号”组合。页面只在本机审阅夹具提供，不注册生产路由。
 3. 两边均应提示公共编号相同、所填个人空间未列出、服务器拒绝切换（403），当前空间不变。不存在的编号也会被拒绝，请核实对方确实能进入所填的空间。
 
-[浏览器脚本](spaces.py)在独立空库用两个 Chromium 会话实测。公共空间同为 1，个人空间分别为 2 与 3。所有者切到 3、成员切到 2 均为 403 forbidden，复读身份确认原账号、可见列表与当前空间不变。[请求记录](spaces.jsonl) · [所有者](screenshots/owner-public.png) · [普通成员](screenshots/member-public.png) · [窄屏拒绝结果](screenshots/member-denied-narrow.png)。编号只用于本次样本。人工验收仍待确认。
+[浏览器脚本](spaces.py)在独立空库用两个 Chromium 会话实测。公共空间同为 1，个人空间分别为 2 与 3。所有者切到 3、成员切到 2 均为 403 forbidden，复读身份确认原账号、可见列表与当前空间不变。[请求记录](spaces.jsonl) · [所有者](screenshots/owner-public.png) · [普通成员](screenshots/member-public.png) · [窄屏拒绝结果](screenshots/member-denied-narrow.png)。编号只用于本次样本。2026-12-28 项目负责人确认核验通过。
 
 ## 耗时
 

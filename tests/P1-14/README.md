@@ -34,7 +34,7 @@ uv run --frozen python -X utf8 tests/P1-14/browser.py deterministic --rounds 5
 uv run --frozen python -X utf8 tests/P1-14/browser.py controlled --rounds 5
 ```
 
-已获本机推理授权、vLLM 服务就绪且设置 AET_TEST_VLLM_PORT、AET_TEST_VLLM_KEY_FILE 后，运行 `uv run --frozen python -X utf8 tests/P1-14/browser.py live`。该命令发起一次真实对话和一次生成中取消。项目负责人仍需在合入前审阅实际交互。
+已获本机推理授权、vLLM 服务就绪且设置 AET_TEST_VLLM_PORT、AET_TEST_VLLM_KEY_FILE 后，运行 `uv run --frozen python -X utf8 tests/P1-14/browser.py live`。该命令发起一次真实对话和一次生成中取消。2026-12-28 项目负责人确认基本功能通过，中止复审，细节后续完善。
 
 ## 本机真实模型
 
