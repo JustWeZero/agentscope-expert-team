@@ -1,7 +1,7 @@
 """Controlled failures in the real sandbox, not evidence of live model behavior."""
 
 from contextlib import ExitStack
-from time import sleep
+from time import monotonic, sleep
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -121,7 +121,19 @@ def run():
                     snap = api.get(path).raise_for_status().json()
                     command(path + "/cancel", snap["allowed_actions"][0])
                 elif case == "expired":
-                    sleep(10.2)
+                    turn = args[0]
+                    deadline = monotonic() + 40
+                    while True:
+                        remaining, epoch = admin.execute(
+                            """SELECT extract(epoch FROM due-clock_timestamp()),lease_epoch
+                               FROM task WHERE task_id=%s""",
+                            (turn.key[1],),
+                        ).fetchone()
+                        assert epoch == turn.epoch == 1 and remaining is not None
+                        if remaining <= 0:
+                            break
+                        assert monotonic() < deadline, "lease did not expire"
+                        sleep(min(0.5, float(remaining)))
                 return invoke(*args)
 
             limits = {
@@ -135,7 +147,12 @@ def run():
             ):
                 result = runner.run_once(pool, db, gateway, store, limits=limits)
             if case == "expired":
-                assert result["outcome"] == "lost"
+                emit(
+                    "expired_before_lookup",
+                    outcome=result["outcome"],
+                    epoch=result["epoch"],
+                )
+                assert result["outcome"] == "lost", result
                 assert len(server.book) - start == 1 and len(probe.queries) == reads
                 result = runner.run_once(pool, db, gateway, store)
                 assert int(result["epoch"]) == 2
