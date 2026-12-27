@@ -1,0 +1,61 @@
+<script setup>
+import { ref } from 'vue'
+import { X } from 'lucide-vue-next'
+import { version } from '../agents/definition'
+import { modes } from './session'
+
+defineProps({ target: Object, files: Array, mode: String })
+const dialog = ref()
+const scope = ref()
+let done
+
+function review(value) {
+  if (!value.recipients.length && !value.writable.length && !value.permissions.external_targets.length) return true
+  scope.value = value
+  dialog.value.showModal()
+  return new Promise(resolve => { done = resolve })
+}
+
+function finish(allow = false) {
+  dialog.value.close()
+  scope.value = null
+  done?.(allow)
+  done = null
+}
+
+defineExpose({ review, finish })
+</script>
+
+<template>
+  <Teleport to="body">
+    <dialog ref="dialog" class="chat-dialog" aria-labelledby="confirm-chat-title" @cancel.prevent="finish()">
+      <header>
+        <h2 id="confirm-chat-title">确认发送范围</h2>
+        <button type="button" aria-label="取消发送" @click="finish()"><X /></button>
+      </header>
+      <div class="scope" v-if="scope && target">
+        <h3>{{ target.name }} · {{ version(target) }} · {{ modes[mode] }}</h3>
+        <p>发送后，目标可在以下范围内处理本次消息和附件。</p>
+        <dl>
+          <dt>可写对象</dt><dd>{{ scope.writable.join('、') || '无' }}</dd>
+          <dt>可能接收方</dt><dd>{{ scope.recipients.join('、') || '无' }}</dd>
+          <dt>外发范围</dt><dd>{{ scope.permissions.external_targets.join('、') || '无' }}</dd>
+          <template v-if="files.length">
+            <dt>附件</dt><dd>{{ files.map(file => file.name + ' · ' + version(file)).join('、') }}</dd>
+          </template>
+        </dl>
+      </div>
+      <footer>
+        <button type="button" autofocus @click="finish()">返回编辑</button>
+        <button type="button" class="confirm" :disabled="!target" @click="finish(true)">确认发送</button>
+      </footer>
+    </dialog>
+  </Teleport>
+</template>
+
+<style scoped>
+.scope { overflow: auto; min-height: 0; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 12px 20px; padding: 16px; margin: 18px 0 2px; border-radius: 12px; font-size: 14px; line-height: 1.6; background: #f2f7f5; }
+dt { color: var(--secondary); }
+dd { margin: 0; overflow-wrap: anywhere; }
+</style>

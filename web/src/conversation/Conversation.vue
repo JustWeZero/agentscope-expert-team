@@ -14,6 +14,9 @@ import RegistrationManager from '../registration/RegistrationManager.vue'
 import SettingsPanel from '../settings/SettingsPanel.vue'
 import ModelCenter from '../models/ModelCenter.vue'
 import AgentCenter from '../agents/AgentCenter.vue'
+import ChatTools from '../chat/ChatTools.vue'
+import Review from '../chat/Review.vue'
+import { modes, same, useChat } from '../chat/session'
 import Inbox from '../questions/Inbox.vue'
 import Reply from '../questions/Reply.vue'
 import { pendingFor, questionId } from '../questions/key.js'
@@ -28,12 +31,14 @@ import './conversation.css'
 const props = defineProps({ user: Object, pending: String, request: Function })
 const space = computed(() => props.user.workspaces.find(item => item.workspace_id === props.user.workspace_id))
 const emit = defineEmits(['select', 'logout', 'expired'])
-const experts = ref([])
+const chat = useChat(props.request, failure)
+const { targets, ordinary, mode, selection, target: expert, files, uploading, blocked } = chat
+const selected = computed(() => ordinary.value.find(item => same(item, expert.value))?.key || '')
+const review = ref()
+const preparing = ref(false)
 const recent = ref([])
-const selected = ref('')
 const task = ref(null)
-const expert = computed(() => experts.value.find(e => e.resource_id === selected.value
-  && (!task.value || e.version === task.value.task.version)))
+const single = computed(() => task.value?.mode === 'once')
 const draft = ref('')
 const settings = ref()
 const inbox = ref()
@@ -56,7 +61,9 @@ const canCancel = computed(() => unfinished.value && task.value.allowed_actions.
 const title = computed(() => recent.value.find(r => r.conversation_id === task.value?.conversation_id)?.expert || expert.value?.name || '预置专家')
 const suggestions = ['解释一个概念', '整理一段文字', '帮我拟个计划']
 const prompts = ['请用通俗的语言解释', '请整理下面的文字，提炼要点。\n', '请帮我制定一份计划，目标是']
-const locked = computed(() => props.pending || busy.value)
+const locked = computed(() => props.pending || busy.value || preparing.value || uploading.value)
+const cannotSend = computed(() => !!(locked.value || loading.value || !expert.value || !draft.value.trim()
+  || blocked.value || pendingReceipt.value || unfinished.value || single.value))
 let generation = 0
 let close = () => {}
 let timer
@@ -99,6 +106,7 @@ async function checkAccess() {
 
 function stop() {
   generation++
+  review.value?.finish()
   close()
   clearTimeout(timer)
   offline.value = false
@@ -109,7 +117,8 @@ function clearAccess() {
   inbox.value?.clear()
   task.value = null
   recent.value = []
-  experts.value = []
+  targets.value = []
+  chat.reset()
   draft.value = ''
   remember(null)
   history.replaceState(null, '', '/')
@@ -141,11 +150,13 @@ function failure(e) {
 }
 
 async function list(id) {
-  const data = await props.request('conversations')
+  const [data, available] = await Promise.all([props.request('conversations'), props.request('chat/targets')])
   if (id !== generation) return
   recent.value = data.recent
-  experts.value = data.experts
-  if (!task.value && !expert.value) selected.value = data.experts[0]?.resource_id || ''
+  targets.value = available.items
+  if (!task.value && !selection.value) {
+    chat.reset(ordinary.value.find(item => item.is_default) || ordinary.value.find(item => item.key === item.resource_id))
+  }
   const latest = task.value && data.recent.find(r => r.conversation_id === task.value.conversation_id)
   if (latest && latest.root_id !== task.value.root_id) {
     history.replaceState(null, '', '/?task=' + latest.root_id)
@@ -157,8 +168,10 @@ async function modelChanged(binding) {
   const id = generation
   try {
     await list(id)
-    if (id === generation && !task.value && binding && experts.value.some(e =>
-      e.resource_id === binding.resource_id && e.version === binding.version)) selected.value = binding.resource_id
+    if (id === generation && !task.value && binding && ordinary.value.some(item => same(item, binding))) {
+      if (!files.value.length) chat.reset(binding)
+      else error.value = '新专家已添加。当前附件仍绑定原目标，请在切换后重新添加。'
+    }
   } catch (e) {
     if (id === generation) failure(e)
   }
@@ -173,6 +186,7 @@ function changed(event, publish = true) {
   }
   if (event.removed && task.value?.conversation_id === event.id) {
     draft.value = ''
+    chat.reset()
     remember(null)
     history.replaceState(null, '', '/')
     open(null)
@@ -205,7 +219,7 @@ async function open(root, keep = false, conversation) {
       reload: current(reload),
       lost: current(() => {
         recent.value = []
-        experts.value = []
+        targets.value = []
         changed({ id: task.value.conversation_id, removed: true }, false)
       }),
       connected: current(() => { opened = true; offline.value = false; backoff = 800 }),
@@ -220,11 +234,13 @@ async function open(root, keep = false, conversation) {
       return open(root, keep, snapshot.conversation_id)
     }
     if (snapshot?.state === 'waiting' || waiting.value) inbox.value?.refresh()
+    if (snapshot && (!same(selection.value, snapshot.task) || mode.value !== (snapshot.mode || 'chat'))) {
+      chat.reset(snapshot.task, snapshot.mode || 'chat')
+    }
     task.value = snapshot || null
     if (snapshot && root !== snapshot.root_id) history.replaceState(null, '', '/?task=' + snapshot.root_id)
     if (!keep || (snapshot && root !== snapshot.root_id)) effort.value = snapshot?.effort || 'default'
     loaded = true
-    if (snapshot) selected.value = snapshot.task.resource_id
     loading.value = false
     if (snapshot) connect()
     await list(id)
@@ -234,6 +250,7 @@ async function open(root, keep = false, conversation) {
     if (e.code === 'not_found') {
       task.value = null
       draft.value = ''
+      chat.reset()
       if (keep) remember(null)
       inbox.value?.clear()
       inbox.value?.refresh()
@@ -250,12 +267,18 @@ async function open(root, keep = false, conversation) {
 
 function locationChanged() {
   const root = new URLSearchParams(location.search).get('task')
-  if (root !== (task.value?.root_id || null)) draft.value = ''
+  if (root !== (task.value?.root_id || null)) {
+    draft.value = ''
+    chat.reset()
+  }
   open(/^[1-9]\d{0,18}$/.test(root) ? root : null)
 }
 
 function navigate(root, conversation) {
-  if (root !== task.value?.root_id) draft.value = ''
+  if (root !== task.value?.root_id) {
+    draft.value = ''
+    chat.reset()
+  }
   history.pushState(null, '', root ? '/?task=' + root : '/')
   return open(root, false, conversation)
 }
@@ -343,11 +366,47 @@ function dismissReceipt() {
   }
 }
 
-function send() {
-  if (!expert.value || !draft.value.trim() || unfinished.value || pendingReceipt.value || loading.value) return
-  const { resource_id, version } = task.value?.task || expert.value
-  action({ command: 'submit', message: draft.value, resource_id, version,
-    conversation_id: task.value?.conversation_id, effort: effort.value }, 'tasks')
+function choose(item, next = 'chat') {
+  if (locked.value || !item) return
+  chat.reset(item, next)
+  error.value = ''
+  if (task.value) {
+    history.pushState(null, '', '/')
+    open(null)
+  }
+  nextTick(() => input.value?.focus())
+}
+
+function selectOrdinary(event) {
+  const item = ordinary.value.find(t => t.key === event.target.value)
+  if (files.value.length && !confirm('切换目标后需重新添加附件，确认切换？')) {
+    event.target.value = selected.value
+    return
+  }
+  choose(item)
+}
+
+async function send() {
+  if (cannotSend.value) return
+  const id = generation
+  const message = draft.value
+  const body = chat.payload(task.value?.conversation_id)
+  preparing.value = true
+  error.value = ''
+  try {
+    const preview = await props.request('chat/preview', body)
+    if (id !== generation || !same(body, expert.value)) return
+    if (!preview.fingerprint) throw new Error()
+    if (!await review.value.review(preview)) return
+    if (id !== generation || !same(body, expert.value) || message !== draft.value) return
+    preparing.value = false
+    await action({ command: 'submit', ...body, fingerprint: preview.fingerprint,
+      message, effort: effort.value }, 'tasks')
+  } catch (e) {
+    if (id === generation) failure(e)
+  } finally {
+    preparing.value = false
+  }
 }
 
 async function insertPrompt(body) {
@@ -427,15 +486,16 @@ onBeforeUnmount(() => {
       <button class="compact" aria-label="打开菜单" @click="menu = true"><Menu /></button>
       <div class="conversation-title">
         <WorkspaceName :space="space" data-testid="active-workspace" />
-        <div v-if="experts.length && !task" class="choose">
-          <select aria-label="选择预置专家" v-model="selected" :disabled="locked">
-            <option v-for="item in experts" :key="item.resource_id" :value="item.resource_id">{{ item.name }}</option>
+        <div v-if="ordinary.length && !task && mode === 'chat'" class="choose">
+          <select aria-label="选择预置专家" :value="selected" @change="selectOrdinary" :disabled="!!(locked || pendingReceipt)">
+            <option v-if="!expert" value="" disabled>请选择可用专家</option>
+            <option v-for="item in ordinary" :key="item.key" :value="item.key">{{ item.label }}</option>
           </select>
           <ChevronDown />
         </div>
-        <strong v-else-if="task" :title="title">{{ title }}</strong>
+        <strong v-else-if="task || expert" :title="title">{{ title }}</strong>
       </div>
-      <span class="tag" v-if="task">第 {{ task.task.version }} 版</span>
+      <span class="tag" v-if="task || (expert && mode !== 'chat')">{{ mode !== 'chat' ? modes[mode] + ' · ' : '' }}第 {{ selection?.version }} 版</span>
       <Inbox ref="inbox" :space="space" :request="request" :principal="user.principal_id" :recent="recent"
         :disabled="!!locked" @expired="clearAccess" @select="chooseQuestion" />
       <button class="compact right" aria-label="开始新对话" title="开始新对话" :disabled="locked" @click="navigate(null)"><SquarePen />新对话</button>
@@ -445,14 +505,15 @@ onBeforeUnmount(() => {
       <div v-else-if="!task" class="welcome">
         <div class="orbit"><Orbit /></div>
         <h2>{{ expert ? '今天想聊点什么？' : '暂无可用专家' }}</h2>
-        <p v-if="expert">向{{ expert.name }}提问，可在同一对话中继续追问。</p>
+        <p v-if="expert" class="greeting">向{{ expert.name }}提问，{{ mode === 'once' ? '仅运行一次。' : '可在同一对话中继续追问。' }}</p>
         <template v-else>
           <p v-if="space.kind === 'public'">所有成员共用这个空间，每个人的对话仅自己可见。</p>
           <p v-else-if="space.kind === 'personal'">只有你能进入这个个人空间。</p>
-          <p>请切换空间或联系管理员发布预置专家。</p>
+          <p>请选择对话目标，或在智能体中心发布专家。</p>
         </template>
         <div v-if="expert" class="ideas">
-          <button v-for="(label, i) in suggestions" :key="label" @click="draft = prompts[i]; input.focus()">{{ label }}</button>
+          <button v-for="(label, i) in suggestions" :key="label" :disabled="!!(locked || pendingReceipt)"
+            @click="draft = prompts[i]; input.focus()">{{ label }}</button>
         </div>
       </div>
       <article v-else :data-state="task.state" :data-cursor="task.cursor" data-testid="dialogue">
@@ -515,7 +576,14 @@ onBeforeUnmount(() => {
         <button v-if="canCancel" type="button" class="cancel" data-testid="cancel" :disabled="!!(locked || pendingReceipt)"
           @click="action(canCancel, 'tasks/' + task.root_id + '/cancel')"><CircleStop />取消任务</button>
       </div>
+      <div v-else-if="single && !unfinished" class="controls">
+        <span>单次运行已结束，无法继续追问。</span>
+        <button class="insert" :disabled="!!locked" @click="navigate(null)">开始新对话</button>
+      </div>
       <form v-else @submit.prevent="send">
+        <ChatTools v-if="!loading" :target="expert" :mode="mode" :items="targets" :files="files" :unfinished="unfinished"
+          :ongoing="!!task" :disabled="!!(locked || pendingReceipt)" :blocked="blocked" :uploading="uploading"
+          @choose="choose" @upload="chat.upload" @remove="chat.remove" />
         <textarea ref="input" aria-label="消息" data-testid="message" rows="2" v-model="draft" :readonly="!!locked"
           maxlength="32000" :placeholder="waiting ? '任务暂停，暂时无法追问' : task && !expert ? '专家不可用，请新建对话' : task ? '继续追问…' : '输入你的问题…'" @keydown="keydown" />
         <div class="controls">
@@ -536,15 +604,18 @@ onBeforeUnmount(() => {
           <button v-if="canCancel" type="button" class="cancel" data-testid="cancel" :disabled="locked"
             @click="action(canCancel, 'tasks/' + task.root_id + '/cancel')"><CircleStop />{{ waiting ? '取消任务' : '取消生成' }}</button>
           <button v-else type="submit" class="send" aria-label="发送消息" data-testid="send"
-            :disabled="!!(locked || loading || !expert || !draft.trim() || pendingReceipt || unfinished)"><ArrowUp /></button>
+            :disabled="cannotSend"><ArrowUp /></button>
         </div>
       </form>
+      <Review ref="review" :target="expert" :mode="mode" :files="files" />
     </div>
   </div>
 </template>
 
 <style scoped>
 .toolbar .right { margin-left: 0; }
+.greeting { overflow-wrap: anywhere; }
+.controls > span:first-child { display: inline; }
 .pause-controls { justify-content: end; }
 .insert { flex: none; gap: 4px; font-size: 13px; padding: 6px; color: var(--accent); }
 .insert:hover:enabled { background: #eef7f3; }
