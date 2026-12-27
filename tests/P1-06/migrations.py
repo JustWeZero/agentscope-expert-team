@@ -6,12 +6,16 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
+from app.storage import migrate as migration_module
 from app.storage.migrate import MigrationError, migrate
+from tests.migration_checks import migration_names
 
 ROOT = Path(__file__).resolve().parents[2]
 COMMAND = [sys.executable, "-m", "app.storage.migrate"]
@@ -139,6 +143,56 @@ def check_drift(conn, emit):
     assert history(conn) == original
 
 
+def check_sequence_extension(control, dsn, directory, files, emit):
+    control.execute("CREATE DATABASE p106_sequence TEMPLATE template0")
+    target = make_conninfo(dsn, dbname="p106_sequence")
+    with (
+        TemporaryDirectory() as temp,
+        psycopg.connect(target, autocommit=True) as db,
+    ):
+        staged = Path(temp)
+        for name in files:
+            (staged / name).write_bytes((directory / name).read_bytes())
+        first = f"{len(files) + 1:04d}_sequence_probe.sql"
+        second = f"{len(files) + 2:04d}_sequence_probe.sql"
+        gap = staged / f"{len(files) + 3:04d}_sequence_probe.sql"
+        with patch.object(migration_module, "MIGRATIONS", staged):
+            assert migrate(db) == files
+            before = history(db)
+            (staged / first).write_text(
+                "CREATE TABLE migration_sequence_probe (value integer)", encoding="utf-8"
+            )
+            statement = "INSERT INTO migration_sequence_probe VALUES (1)"
+            gap.write_text(statement, encoding="utf-8")
+            try:
+                migration_names(staged)
+            except AssertionError as exc:
+                assert second[:4] in str(exc) and gap.name in str(exc)
+            else:
+                raise AssertionError("Migration check accepted a gap")
+            try:
+                migrate(db)
+            except MigrationError as exc:
+                assert str(exc) == f"Invalid migration sequence at version {len(files) + 2}."
+            else:
+                raise AssertionError("PostgreSQL migration accepted a gap")
+            assert history(db) == before
+            assert db.execute(
+                "SELECT to_regclass('public.migration_sequence_probe')"
+            ).fetchone() == (None,)
+            gap.rename(staged / second)
+            assert migrate(db) == [first, second]
+            assert migration_names(staged) == [*files, first, second]
+            after = history(db)
+            assert [row[:2] for row in after] == list(
+                enumerate([*files, first, second], 1)
+            )
+            rows = db.execute("SELECT value FROM migration_sequence_probe").fetchall()
+            assert rows == [(1,)]
+            assert migrate(db) == [] and history(db) == after
+    emit("migration_sequence_extension", applied=[first, second], gap_rejected=gap.name)
+
+
 def command(dsn):
     return subprocess.run(
         COMMAND,
@@ -224,8 +278,8 @@ def benchmark(control, dsn, emit):
 
 
 def verify(dsn, emit):
-    paths = sorted((ROOT / "db" / "migrations").glob("*.sql"))
-    files = [path.name for path in paths]
+    directory = ROOT / "db" / "migrations"
+    files = migration_names(directory)
     check_config(dsn, emit)
     with psycopg.connect(dsn, autocommit=True) as control:
         assert tables(control) == []
@@ -233,10 +287,13 @@ def verify(dsn, emit):
         assert [row[:3] for row in history(control)] == [
             (
                 i,
-                path.name,
-                hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
+                name,
+                hashlib.sha256(
+                    (directory / name).read_bytes().replace(b"\r\n", b"\n")
+                ).hexdigest(),
             )
-            for i, path in enumerate(paths, 1)
+            for i, name in enumerate(files, 1)
         ]
         check_drift(control, emit)
+        check_sequence_extension(control, dsn, directory, files, emit)
         benchmark(control, dsn, emit)
