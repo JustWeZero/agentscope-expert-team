@@ -16,6 +16,7 @@ from agentscope.message import TextBlock, ToolCallBlock
 from agentscope.model import ChatResponse
 
 from app.catalog.presets import load
+from app.models import responses
 from app.models.broker import ENDPOINT, Broker
 from app.models.stream import Stream, bounded, events, identifier
 from app.scheduler.queue import execution
@@ -203,6 +204,8 @@ def chat_payload(route, expert, prompt):
     if limit := getattr(route, "max_output_tokens", None):
         payload["max_tokens"] = min(limit, 256) if prompt.compact else limit
     effort = prompt.effort if prompt.effort != "default" else getattr(route, "effort", "default")
+    if getattr(route, "protocol", "chat") == "responses":
+        return responses.payload(payload, effort)
     if route.provider == "local-vllm":
         if prompt.compact and not limit:
             payload["max_tokens"] = 256
@@ -228,6 +231,11 @@ async def prompt_size(broker, route, expert, prompt, limit):
     if prompt.tools or prompt.exchanges:
         prompt = Prompt.model_validate(prompt)
     payload = chat_payload(route, expert, prompt)
+    if "input" in payload:
+        return 8 + len(json.dumps(
+            [payload["input"], payload.get("tools", [])],
+            ensure_ascii=False, separators=(",", ":"),
+        ).encode())
     if route.provider != "local-vllm" or route.mode != "live":
         # No additional endpoint is assumed for general Chat Completions servers.
         size = 8
@@ -422,7 +430,9 @@ class Gateway:
             # Credential loss during later rechecks can follow a billable POST.
             result.retry_safe = exc.code == "credential_unavailable"
             raise
-        stream = Stream(
+        named = getattr(route, "protocol", "chat") == "responses"
+        parser = responses.Responses if named else Stream
+        stream = parser(
             route.model,
             key,
             used_ids=(
@@ -508,16 +518,20 @@ class Gateway:
                         result.generation_id = final.id
                         result.first_ms = received_ms
                         return final
-                    async for line in events(response):
+                    async for event, line in events(response, named=named):
                         seen = perf_counter()
                         if line == "[DONE]":
+                            if named:
+                                raise Blocked("missing_terminal")
                             return stream.complete()
-                        chunk = stream.ingest(line)
+                        chunk = stream.ingest(line, event) if named else stream.ingest(line)
                         if stream.reasoning_delta:
                             reasoning(stream.reasoning_delta)
                         result.generation_id = stream.generation
                         if result.first_ms is None and (stream.text or stream.tools):
                             result.first_ms = elapsed()
+                        if chunk and chunk.is_last:
+                            return chunk
                         if chunk:
                             delta(chunk)
                         local += perf_counter() - seen
