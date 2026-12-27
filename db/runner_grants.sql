@@ -67,3 +67,5 @@ GRANT SELECT ON memory_records TO aet_runner;
 GRANT SELECT ON goal_material,goal_origin TO aet_runner;
 GRANT EXECUTE ON FUNCTION goal_valid(bigint,bigint) TO aet_runner;
 GRANT EXECUTE ON FUNCTION goal_task_valid(bigint,bigint) TO aet_runner;
+GRANT SELECT ON task_tool_policy TO aet_runner;
+GRANT SELECT,INSERT ON delegated_tools TO aet_runner;
