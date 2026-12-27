@@ -64,3 +64,6 @@ GRANT SELECT,INSERT ON guide_finalization TO aet_runner;
 GRANT EXECUTE ON FUNCTION read_space_skill(bigint,integer,text) TO aet_runner;
 
 GRANT SELECT ON memory_records TO aet_runner;
+GRANT SELECT ON goal_material,goal_origin TO aet_runner;
+GRANT EXECUTE ON FUNCTION goal_valid(bigint,bigint) TO aet_runner;
+GRANT EXECUTE ON FUNCTION goal_task_valid(bigint,bigint) TO aet_runner;
