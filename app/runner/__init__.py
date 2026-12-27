@@ -15,14 +15,17 @@ from app.context import prepare
 from app.gateway import ModelRequest, Turn, failure, verified_state
 from app.gateway.candidate import verified_turn
 from app.models.gateway import assistant_message, prompt_size
-from app.tools import Denied, check_prompt
+from app.tools import Denied, authorize, check_prompt
 from contracts.models import Blocked, Prompt
 
 from .budget import Budget, Exhausted
+from .recovery import UnknownOperation, restore, restore_files
 from .tools import feedback, invoke, seal
 
 
-async def generate(pool, turn, gateway, checkpoint, prompt: Prompt, budget, previous):
+async def generate(
+    pool, turn, gateway, checkpoint, prompt: Prompt, budget, previous, sealed=()
+):
     wire = turn.ticket.model_dump(mode="json")
     interval = pool.hello["interval"]
     renew_at = monotonic() + interval
@@ -51,6 +54,16 @@ async def generate(pool, turn, gateway, checkpoint, prompt: Prompt, budget, prev
         return await prompt_size(turn.broker, route, expert, candidate, turn.limit)
 
     async def summarize(chunk):
+        if len(summaries) < len(sealed):
+            saved = sealed[len(summaries)]
+            if (
+                saved.step != chunk.step_no
+                or saved.number != chunk.request_no
+                or saved.input_hash != chunk.input_hash()
+            ):
+                raise Blocked("ledger_conflict")
+            summaries.append(saved.request_id)
+            return checkpoint.summary(saved.request_id, saved.response_hash, saved.step)
         result = await request(chunk)
         if result.outcome != "completed":
             raise Blocked(
@@ -80,13 +93,19 @@ async def generate(pool, turn, gateway, checkpoint, prompt: Prompt, budget, prev
                     "context": {
                         **previous.context,
                         **state.context,
-                        "pending_request_id": previous.context["request_id"],
+                        "pending_request_id": previous.context.get(
+                            "pending_request_id", previous.context["request_id"]
+                        ),
                     }
                 }
             )
         budget.stamp(state)
         if not checkpoint.save(
-            chunk.step_no, {}, state, chunk.call_path, request_id=result.request_id
+            chunk.step_no,
+            turn.files,
+            state,
+            chunk.call_path,
+            request_id=result.request_id,
         ):
             raise Blocked("already_registered")
         summaries.append(result.request_id)
@@ -95,13 +114,15 @@ async def generate(pool, turn, gateway, checkpoint, prompt: Prompt, budget, prev
 
     async def request(candidate):
         renew()
-        if not checkpoint.begin(
+        created = checkpoint.begin(
             candidate.step_no,
             candidate.input_hash(),
             candidate.call_path,
             on_begin=budget.charge,
-        ):
+        )
+        if not created and budget.reserved != candidate.step_no:
             raise Blocked("already_registered")
+        budget.reserved = None
         budget.check()
         try:
             async with asyncio.timeout(budget.deadline - monotonic()):
@@ -110,10 +131,10 @@ async def generate(pool, turn, gateway, checkpoint, prompt: Prompt, budget, prev
             raise Exhausted from None
 
     summaries = []
-    budget.check()
-    if budget.used and budget.used >= budget.max_steps:
-        raise Exhausted
+    budget.check_next()
     prompt, cut = await prepare(prompt, turn.limit, measure, summarize)
+    if len(summaries) < len(sealed):
+        raise Blocked("ledger_conflict")
     if cut:
         turn.compaction = (turn.roots[cut - 1], prompt.summary, summaries[-1])
         del turn.roots[:cut]
@@ -157,7 +178,7 @@ def _save_generation(
 
     return checkpoint.save(
         prompt.step_no,
-        {},
+        turn.files,
         state,
         prompt.call_path,
         request_id=request_id,
@@ -165,7 +186,7 @@ def _save_generation(
     )
 
 
-async def execute(pool, db, gateway, store, ticket, *, limits=None):
+async def execute(pool, db, gateway, store, ticket, *, limits=None, lookup=None):
     turn = Turn(db, pool.holder, ticket, gateway.broker)
     checkpoint = Checkpoints(db, pool.holder, ticket, store)
     wire = ticket.model_dump(mode="json")
@@ -175,25 +196,52 @@ async def execute(pool, db, gateway, store, ticket, *, limits=None):
         budget = Budget(turn, **(limits or {}))
         message = prompt.message
         store.client.head_bucket(Bucket=store.bucket)
+        resume = restore(turn, checkpoint, expert, prompt, budget, lookup)
+        prompt, saved, sealed = resume.prompt, resume.snapshot, resume.summaries
+        previous = saved.state if saved and saved.state.pending else None
         handle, _ = pool.call("open", ticket=wire)
-        request = ModelRequest.model_validate(
-            pool.call(
-                "infer",
-                handle=handle,
-                name=expert.name,
-                instructions=expert.instructions,
-                message=message,
-                **({"tools": list(prompt.tools)} if prompt.tools else {}),
-            )
+        if saved:
+            restore_files(pool, handle, saved)
+        request = pool.call(
+            "infer",
+            handle=handle,
+            name=expert.name,
+            instructions=expert.instructions,
+            message=message,
+            **({"tools": list(prompt.tools)} if prompt.tools else {}),
+            **({"agent_state": previous.agent_state} if previous else {}),
         )
-        if request.message != message:
+        if previous:
+            (pending,) = previous.pending
+            if request != {"reply_id": previous.reply_id, "call_id": pending.id}:
+                return "invalid_candidate"
+        elif ModelRequest.model_validate(request).message != message:
             return "invalid_candidate"
         pool.call("renew", ticket=wire)
-        previous = None
         while True:
+            if previous:
+                (pending,) = previous.pending
+                if not previous.receipts:
+                    previous = invoke(
+                        turn,
+                        checkpoint,
+                        budget,
+                        prompt.step_no - 1,
+                        turn.tools[pending.name],
+                        previous,
+                    )
+                    if previous is None:
+                        return "waiting"
+                budget.check_next()
+                with turn.authorized() as scope:
+                    authorize(turn, scope, turn.tools[pending.name])
+                exchanges = feedback(pool, handle, previous)
+                pool.call("renew", ticket=wire)
+                prompt = prompt.model_copy(update={"exchanges": exchanges})
             prompt, result = await generate(
-                pool, turn, gateway, checkpoint, prompt, budget, previous
+                pool, turn, gateway, checkpoint, prompt, budget, previous, sealed
             )
+            sealed = ()
             response = result.response
             if result.outcome != "completed" or not response or not response.is_last:
                 return failure(result.outcome)
@@ -254,26 +302,18 @@ async def execute(pool, db, gateway, store, ticket, *, limits=None):
             if not state.pending:
                 return "done"
             pool.call("renew", ticket=wire)
-            previous = invoke(
-                turn, checkpoint, budget, prompt.step_no + 1, binding, state
-            )
-            if previous is None:
-                return "waiting"
-            budget.check()
-            if budget.used >= budget.max_steps:
-                raise Exhausted
-            exchanges = feedback(pool, handle, previous)
-            pool.call("renew", ticket=wire)
+            previous = state
             prompt = prompt.model_copy(
                 update={
                     "step_no": prompt.step_no + 2,
                     "request_no": prompt.request_no + 1,
                     "purpose": "continuation",
-                    "exchanges": exchanges,
                 }
             )
     except Exhausted:
         return "budget_exhausted"
+    except UnknownOperation:
+        return "tool_unknown"
     except Denied:
         return "tool_denied"
     except Blocked as exc:
@@ -292,12 +332,14 @@ async def execute(pool, db, gateway, store, ticket, *, limits=None):
                 pool.call("release", handle=handle)
 
 
-def run_once(pool, db, gateway, store, *, limits=None):
+def run_once(pool, db, gateway, store, *, limits=None, lookup=None):
     ticket = pool.claim()
     if ticket is None:
         return None
     started = monotonic()
-    outcome = asyncio.run(execute(pool, db, gateway, store, ticket, limits=limits))
+    outcome = asyncio.run(
+        execute(pool, db, gateway, store, ticket, limits=limits, lookup=lookup)
+    )
     if outcome not in ("done", "waiting"):
         try:
             turn = Turn(db, pool.holder, ticket, gateway.broker)
@@ -316,10 +358,10 @@ def run_once(pool, db, gateway, store, *, limits=None):
     }
 
 
-def serve(pool, db, gateway, store, stop, on_result, *, limits=None):
+def serve(pool, db, gateway, store, stop, on_result, *, limits=None, lookup=None):
     """One trusted driver per slot. Retire a broken pool without replaying a turn."""
     while not stop.is_set():
-        result = run_once(pool, db, gateway, store, limits=limits)
+        result = run_once(pool, db, gateway, store, limits=limits, lookup=lookup)
         if result:
             on_result(**result)
         else:

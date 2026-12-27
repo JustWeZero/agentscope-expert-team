@@ -14,6 +14,38 @@ class Budget:
         self.active_ms = active_ms
         self.deadline = None
         self.used = 0
+        self.reserved = None
+
+    def restore(self, snapshot, steps):
+        now = monotonic()
+        row = self.turn.db.execute(
+            """SELECT max_steps,used,active_ms,
+                      active_ms-extract(epoch FROM clock_timestamp()-started_at)*1000
+               FROM execution_budget WHERE scope_id=%s AND task_id=%s AND stopped_at IS NULL""",
+            self.turn.key[:2],
+        ).fetchone()
+        sealed = snapshot.step if snapshot else 0
+        if not row or row[1] != steps or steps not in (sealed, sealed + 1):
+            raise ValueError("missing or inconsistent budget")
+        self.max_steps, self.used, self.active_ms, ms = row
+        if snapshot:
+            state = snapshot.state
+            if (
+                state.remaining != self.max_steps - sealed
+                or state.remaining_ms is None
+                or state.remaining_ms > self.active_ms
+            ):
+                raise ValueError("inconsistent checkpoint budget")
+            ms = min(ms, state.remaining_ms)
+        self.deadline = now + float(ms) / 1000
+        if steps > sealed:
+            self.reserved = steps
+        self.check_next()
+
+    def check_next(self):
+        self.check()
+        if self.used >= self.max_steps and self.reserved is None:
+            raise Exhausted
 
     def charge(self, scope):
         # The DB clock spans interrupted drivers. Only a newly inserted step
@@ -31,7 +63,10 @@ class Budget:
         if not row:
             raise Exhausted
         self.max_steps, self.used, ms = row
-        self.deadline = now + float(ms) / 1000
+        deadline = now + float(ms) / 1000
+        self.deadline = (
+            min(self.deadline, deadline) if self.deadline is not None else deadline
+        )
 
     def check(self):
         if self.deadline is not None and monotonic() >= self.deadline:

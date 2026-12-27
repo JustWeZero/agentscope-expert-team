@@ -54,6 +54,7 @@ def dispatch(slot: Slot, request: dict):
     if op == "infer" and request.keys() in (
         {"name", "instructions", "message"},
         {"name", "instructions", "message", "tools"},
+        {"name", "instructions", "message", "tools", "agent_state"},
     ):
         return slot.infer(handle, **request)
     if op == "complete" and request.keys() in ({"text"}, {"text", "tool_calls"}):
