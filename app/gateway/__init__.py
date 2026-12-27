@@ -361,6 +361,8 @@ class Turn:
         ):
             raise PermissionError
         self.db.execute(
-            "UPDATE root_task SET state=%s WHERE scope_id=%s AND root_id=%s",
-            (state, self.key[0], int(self.msg.root_id)),
+            """UPDATE root_task r SET state=%s WHERE (r.scope_id,r.root_id)=(%s,%s)
+               AND %s=(SELECT min(t.task_id) FROM task t
+                   WHERE (t.scope_id,t.root_id,t.revision_no)=(r.scope_id,r.root_id,r.revision_no))""",
+            (state, self.key[0], int(self.msg.root_id), self.key[1]),
         )

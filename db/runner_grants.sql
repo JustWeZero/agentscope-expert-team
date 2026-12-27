@@ -69,3 +69,6 @@ GRANT EXECUTE ON FUNCTION goal_valid(bigint,bigint) TO aet_runner;
 GRANT EXECUTE ON FUNCTION goal_task_valid(bigint,bigint) TO aet_runner;
 GRANT SELECT ON task_tool_policy TO aet_runner;
 GRANT SELECT,INSERT ON delegated_tools TO aet_runner;
+GRANT SELECT ON team_budget,task_edge TO aet_runner;
+GRANT SELECT,INSERT ON team_decision_budget TO aet_runner;
+GRANT EXECUTE ON FUNCTION team_pause_dependency(bigint,bigint) TO aet_runner;
