@@ -7,6 +7,7 @@ import os
 import secrets
 import subprocess
 import sys
+from time import perf_counter
 from contextlib import contextmanager
 from hashlib import sha256
 from io import BytesIO
@@ -113,6 +114,7 @@ class Model(Gateway):
         self.lazy = lazy
 
     async def _request(self, route, expert, prompt, result, delta, elapsed, *rest):
+        assert ("Private fixture instructions" in expert.instructions) is (not self.lazy)
         self.inputs.append(prompt)
         result.generation_id = str(result.request_id)
         result.first_ms = elapsed()
@@ -174,11 +176,11 @@ def guarded(token, authentication):
     return wrap
 
 
-def bundle():
+def bundle(load="lazy"):
     data = BytesIO()
     with ZipFile(data, "w") as archive:
         archive.writestr("manifest.json", json.dumps({
-            "name": "notes", "skills": [{"name": "note", "description": "Read note"}],
+            "name": "notes", "skills": [{"name": "note", "description": "Read note", "load": load}],
         }))
         archive.writestr("skills/note.md", "Private fixture instructions")
     return {"content": base64.b64encode(data.getvalue()).decode()}
@@ -225,7 +227,7 @@ def run(*, lazy=False, drift=False):
             fingerprint=published["tools"][0]["fingerprint"],
         )
 
-        offline = bundle()
+        offline = bundle("lazy" if lazy else "preload")
         skill_preview = check(member.post(URL + "/preview/bundle", json=offline), 200).json()
         assert "Private fixture instructions" not in str(skill_preview)
         installed = check(member.post(URL + "/bundle", json=offline | {
@@ -252,9 +254,14 @@ def run(*, lazy=False, drift=False):
         release = publish(db, publisher, broker, route, context_limit=4096)
         with scoped(db, scope):
             capabilities.bind_expert(db, scope, release.resource_id, release.version, (tool,), (skill,))
-            listing = capabilities.catalog(db, scope, (tool,), (skill,))
+            samples = []
+            for _ in range(5):
+                begin = perf_counter()
+                listing = capabilities.catalog(db, scope, (tool,), (skill,))
+                samples.append(round((perf_counter() - begin) * 1000, 2))
+            record("catalog", lazy=lazy, samples_ms=samples)
             assert ("definition" in listing["tools"][0]) == (not lazy)
-            assert "text" not in listing["skills"][0]
+            assert ("text" in listing["skills"][0]) == (not lazy)
             assert capabilities.skill(db, scope, skill).text == "Private fixture instructions"
         with scoped(runner, stranger), pytest.raises(capabilities.CapabilityDenied):
             capabilities.definition(runner, stranger, tool)
@@ -296,6 +303,12 @@ def run(*, lazy=False, drift=False):
             with pytest.raises(capabilities.CapabilityDenied):
                 capabilities.definition(runner, scope, tool)
         assert calls == ["fixture"]
+        check(member.patch(URL + "/" + installed["package_id"],
+                           json={"revision": 2, "enabled": False}), 200)
+        from contracts.models import Blocked
+
+        with scoped(runner, scope), pytest.raises(Blocked, match="binding_revoked"):
+            capabilities.with_preloaded_skills(runner, scope, release)
         record("revoked", additional_calls=0)
     record("PASS")
 

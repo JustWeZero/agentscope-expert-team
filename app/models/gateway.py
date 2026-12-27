@@ -319,7 +319,9 @@ class Gateway:
 
         def recheck():
             with execution(db, holder, ticket) as current:
-                load(db, current, msg, self.broker)
+                active, _ = load(db, current, msg, self.broker)
+                if attached and with_preloaded_skills(db, current, active) != expert:
+                    raise Blocked("binding_revoked")
             check_deadline()
 
         def delta(chunk):
@@ -339,6 +341,13 @@ class Gateway:
             prompt = Prompt.model_validate(prompt)
             with execution(db, holder, ticket) as scope:
                 expert, route = load(db, scope, msg, self.broker)
+                attached = False
+                if not prompt.compact:
+                    from app.tools.capabilities import with_preloaded_skills
+
+                    prepared = with_preloaded_skills(db, scope, expert)
+                    attached = prepared is not expert
+                    expert = prepared
                 if prompt.tools or prompt.exchanges:
                     from app.tools import check_prompt
 
@@ -467,10 +476,9 @@ class Gateway:
             local = 0
             try:
                 url, extensions = await self.resolver(route, headers)
-                if extensions or self.resolver is not destination:
-                    checked = perf_counter()
-                    recheck()
-                    local += perf_counter() - checked
+                checked = perf_counter()
+                recheck()
+                local += perf_counter() - checked
                 async with client.stream(
                     "POST", url, json=payload, headers=headers, extensions=extensions
                 ) as response:

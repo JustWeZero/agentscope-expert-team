@@ -2,6 +2,7 @@
 
 import json
 import runpy
+import subprocess
 import time
 from copy import deepcopy
 from datetime import timedelta
@@ -148,6 +149,15 @@ def takeover(db, turn, cp):
     )
 
 
+def legacy_scheduler(directory):
+    revision = "e40e5ce8948486890d6cec001cabe31137dc8fbf"
+    script = Path(directory) / "queue_before_pools.py"
+    script.write_bytes(subprocess.check_output(
+        ["git", "show", f"{revision}:app/scheduler/queue.py"], cwd=TESTS.parent
+    ))
+    return runpy.run_path(str(script))
+
+
 def test_upgrade_live_pending():
     expected = migration_names(migrate.MIGRATIONS)
     with storage["cluster"](False), storage["db"]() as db, TemporaryDirectory() as tmp:
@@ -156,8 +166,6 @@ def test_upgrade_live_pending():
         with patch.object(migrate, "MIGRATIONS", Path(tmp)):
             assert migrate.migrate(db) == expected[:16]
         expert, broker = seed(db)
-        turn, cp, _, state, rid, _ = prepare(db, expert, broker, duration=3)
-        binding = turn.tools["get"]
 
         def legacy(scope):
             db.execute(
@@ -174,7 +182,17 @@ def test_upgrade_live_pending():
                 ),
             )
 
-        assert cp.save(1, {}, state, request_id=rid, on_publish=legacy)
+        old = legacy_scheduler(tmp)
+        with (
+            patch.multiple(queue, **{fn: old[fn] for fn in ("scan", "claim", "apply")}),
+            patch("app.gateway.execution", old["execution"]),
+            patch("app.checkpoints.execution", old["execution"]),
+            patch("app.checkpoints.checkpoint_query", old["checkpoint_query"]),
+            patch("app.checkpoints.read_checkpoint", old["read_checkpoint"]),
+        ):
+            turn, cp, _, state, rid, _ = prepare(db, expert, broker, duration=3)
+            binding = turn.tools["get"]
+            assert cp.save(1, {}, state, request_id=rid, on_publish=legacy)
         assert migrate.migrate(db) == expected[16:]
         assert migrate.migrate(db) == []
         assert db.execute(

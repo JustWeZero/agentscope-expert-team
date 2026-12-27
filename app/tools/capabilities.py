@@ -1,6 +1,6 @@
 """Personal capability packages, immutable releases and expert pins."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from psycopg import Connection, errors
 from psycopg.types.json import Jsonb
@@ -204,6 +204,24 @@ def skill(db: Connection, scope: Scope, ref: SkillRef) -> Skill:
     if item is None or item.fingerprint() != ref.fingerprint:
         raise CapabilityDenied("capability unavailable")
     return item
+
+
+def with_preloaded_skills(db, scope, expert):
+    """Compose private model instructions only, leaving the expert and guest state unchanged."""
+    if not db.execute("SELECT to_regclass('public.capability_expert_pin')").fetchone()[0]:
+        return expert
+    _, refs = expert_refs(db, scope, expert.resource_id, expert.version)
+    parts = [expert.instructions]
+    for ref in refs:
+        try:
+            entry = skill(db, scope, ref)
+        except CapabilityDenied:
+            from contracts.models import Blocked
+
+            raise Blocked("binding_revoked") from None
+        if entry.load == "preload":
+            parts.append(f"Skill {entry.name}\n{entry.text}")
+    return replace(expert, instructions="\n\n".join(parts)) if len(parts) > 1 else expert
 
 
 def catalog(db: Connection, scope: Scope, tool_refs: tuple[ToolRef, ...], skill_refs: tuple[SkillRef, ...] = ()) -> dict:
