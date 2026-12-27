@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 from app.gateway import variables
 from app.tools import digest
 from app.tools.capabilities import CapabilityDenied, definition, expert_refs
+from app.tools.results import clean
 from contracts.tools.mcp import ToolRef
 
 from .transport import MCPUnavailable, registered, session, tools
@@ -66,12 +67,12 @@ def _project(result, fields: tuple[str, ...], credential: str | None) -> dict:
         if isinstance(value, str):
             if credential and credential in value:
                 continue
-            selected[name] = value[:512]
+            selected[name] = value
         elif type(value) in (bool, int, float) and not (
             isinstance(value, float) and not math.isfinite(value)
         ):
             selected[name] = value
-    return {"value": selected}
+    return {"value": clean(selected)}
 
 
 async def invoke(turn, ref: ToolRef, reply_id: str, call: dict) -> dict:

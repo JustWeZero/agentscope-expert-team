@@ -150,12 +150,37 @@ class TurnStats(Wire):
     output_tokens: int | None
 
 
+class ResultRef(Wire):
+    root_id: Id
+    task_id: Id
+    attempt_no: Version
+    revision_no: Version
+    ref: str
+    version: Version
+
+
+class Segment(Wire):
+    text: str
+    offset: int
+    total: int
+    has_more: bool
+    version: Version
+
+
 class ToolDetail(Wire):
     name: Key
     field: Key | None = None
     value: str | None = Field(default=None, max_length=32000, repr=False)
-    error: Literal["not_found", "invalid_arguments"] | None = None
+    error: (
+        Literal["not_found", "invalid_arguments", "tool_error", "unavailable", "denied"]
+        | None
+    ) = None
     elapsed_ms: int | None = Field(default=None, ge=0)
+    status: Literal["ok", "error"] | None = None
+    detail: str | None = None
+    structured: dict | None = None
+    result_ref: ResultRef | None = None
+    truncated: bool = False
 
 
 class Trace(Wire):

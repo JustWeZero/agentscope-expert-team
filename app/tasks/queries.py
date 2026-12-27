@@ -110,11 +110,15 @@ def _details(db, scope, ids):
     if not ids:
         return {}
     rows = db.execute(
-        """SELECT d.event_id,a.step_no,a.purpose,a.name,a.field_name,a.display_value,a.error,a.elapsed_ms
+        """SELECT d.event_id,coalesce(a.step_no,d.step_no),a.purpose,coalesce(z.name,a.name),
+                  a.field_name,a.display_value,a.error,coalesce(z.elapsed_ms,a.elapsed_ms),z.projection
            FROM event d LEFT JOIN event started ON d.kind='tool.delta' AND started.kind='tool.started'
              AND (d.scope_id,d.task_id,d.call_id)=(started.scope_id,started.task_id,started.call_id)
-           JOIN tool_activity a ON (a.scope_id,a.event_id)=(d.scope_id,coalesce(started.event_id,d.event_id))
-           WHERE d.scope_id=%s AND d.event_id=ANY(%s::bigint[])""",
+           LEFT JOIN tool_activity a ON (a.scope_id,a.event_id)=(d.scope_id,coalesce(started.event_id,d.event_id))
+           LEFT JOIN result_activity z ON d.kind='tool.finished'
+              AND (z.scope_id,z.task_id,z.call_id)=(d.scope_id,d.task_id,d.call_id)
+           WHERE d.scope_id=%s AND d.event_id=ANY(%s::bigint[])
+             AND (a.event_id IS NOT NULL OR z.call_id IS NOT NULL)""",
         (scope, ids),
     )
     return {
@@ -127,11 +131,12 @@ def _details(db, scope, ids):
                 "value": value,
                 "error": error,
                 "elapsed_ms": ms,
+                **(projection or {}),
             }
             if name
             else None,
         }
-        for event_id, step, purpose, name, field, value, error, ms in rows
+        for event_id, step, purpose, name, field, value, error, ms, projection in rows
     }
 
 

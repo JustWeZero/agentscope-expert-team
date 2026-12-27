@@ -20,6 +20,7 @@ from app.models.gateway import assistant_message, prompt_size
 from app.tools import Denied, authorize, capabilities, check_prompt, native
 from contracts.models import Blocked, Prompt
 
+from . import batch
 from .budget import Budget, Exhausted
 from .recovery import UnknownOperation, restore, restore_files
 from .tools import feedback, invoke, invoke_native, invoke_remote, seal
@@ -188,14 +189,16 @@ def _save_generation(
     )
 
 
-async def execute(pool, db, gateway, store, ticket, *, limits=None, lookup=None):
+async def execute(
+    pool, db, gateway, store, ticket, *, limits=None, lookup=None, read_concurrency=1
+):
     turn = Turn(db, pool.holder, ticket, gateway.broker)
     checkpoint = Checkpoints(db, pool.holder, ticket, store)
     wire = ticket.model_dump(mode="json")
     handle = None
     try:
         with turn.authorized() as scope:
-            gateway = for_execution(db,scope,turn.msg,gateway)
+            gateway = for_execution(db, scope, turn.msg, gateway)
             turn.broker = gateway.broker
         expert, prompt = turn.read()
         budget = Budget(turn, **(limits or {}))
@@ -217,29 +220,46 @@ async def execute(pool, db, gateway, store, ticket, *, limits=None, lookup=None)
             **({"agent_state": previous.agent_state} if previous else {}),
         )
         if previous:
-            (pending,) = previous.pending
-            if request != {"reply_id": previous.reply_id, "call_id": pending.id}:
+            ids = [p.id for p in previous.pending]
+            identity = {"call_id": ids[0]} if len(ids) == 1 else {"call_ids": ids}
+            if request != {"reply_id": previous.reply_id, **identity}:
                 return "invalid_candidate"
         elif ModelRequest.model_validate(request).message != message:
             return "invalid_candidate"
         pool.call("renew", ticket=wire)
         while True:
             if previous:
-                (pending,) = previous.pending
-                if not previous.receipts:
-                    binding = turn.tools[pending.name]
-                    args = (turn, checkpoint, budget, prompt.step_no - 1, binding, previous)
+                if not previous.receipts and len(previous.pending) > 1:
+                    previous = await batch.invoke(
+                        turn,
+                        checkpoint,
+                        budget,
+                        prompt.step_no - 1,
+                        previous,
+                        read_concurrency,
+                    )
+                elif not previous.receipts:
+                    binding = turn.tools[previous.pending[0].name]
+                    args = (
+                        turn,
+                        checkpoint,
+                        budget,
+                        prompt.step_no - 1,
+                        binding,
+                        previous,
+                    )
                     if isinstance(binding, capabilities.Binding):
                         previous = await invoke_remote(*args)
-                    elif isinstance(binding,native.Native):
-                        previous = invoke_native(*args,pool=pool,handle=handle)
+                    elif isinstance(binding, native.Native):
+                        previous = invoke_native(*args, pool=pool, handle=handle)
                     else:
                         previous = invoke(*args)
                     if previous is None:
                         return "waiting"
                 budget.check_next()
                 with turn.authorized() as scope:
-                    authorize(turn, scope, turn.tools[pending.name])
+                    for pending in previous.pending:
+                        authorize(turn, scope, turn.tools[pending.name])
                 exchanges = feedback(pool, handle, previous)
                 pool.call("renew", ticket=wire)
                 prompt = prompt.model_copy(update={"exchanges": exchanges})
@@ -255,7 +275,7 @@ async def execute(pool, db, gateway, store, ticket, *, limits=None, lookup=None)
             text = assistant["content"] or ""
             binding = None
             if calls:
-                if len(calls) != 1 or calls[0]["function"]["name"] not in turn.tools:
+                if any(c["function"]["name"] not in turn.tools for c in calls):
                     return "tool_denied"
                 binding = turn.tools[calls[0]["function"]["name"]]
             if (not calls and not text.strip()) or len(text) > 32000:
@@ -274,7 +294,7 @@ async def execute(pool, db, gateway, store, ticket, *, limits=None, lookup=None)
                     message,
                     [*prompt.exchanges, assistant],
                     int(turn.msg.event_id),
-                    binding.source if binding else None,
+                    {c["id"]: turn.tools[c["function"]["name"]].source for c in calls},
                     previous,
                 )
             else:
@@ -337,13 +357,22 @@ async def execute(pool, db, gateway, store, ticket, *, limits=None, lookup=None)
                 pool.call("release", handle=handle)
 
 
-def run_once(pool, db, gateway, store, *, limits=None, lookup=None):
+def run_once(pool, db, gateway, store, *, limits=None, lookup=None, read_concurrency=1):
     ticket = pool.claim()
     if ticket is None:
         return None
     started = monotonic()
     outcome = asyncio.run(
-        execute(pool, db, gateway, store, ticket, limits=limits, lookup=lookup)
+        execute(
+            pool,
+            db,
+            gateway,
+            store,
+            ticket,
+            limits=limits,
+            lookup=lookup,
+            read_concurrency=read_concurrency,
+        )
     )
     if outcome not in ("done", "waiting"):
         try:
@@ -363,11 +392,30 @@ def run_once(pool, db, gateway, store, *, limits=None, lookup=None):
     }
 
 
-def serve(pool, db, gateway, store, stop, on_result, *, limits=None, lookup=None):
+def serve(
+    pool,
+    db,
+    gateway,
+    store,
+    stop,
+    on_result,
+    *,
+    limits=None,
+    lookup=None,
+    read_concurrency=1,
+):
     """One trusted driver per slot. Retire a broken pool without replaying a turn."""
     next_collection = 0
     while not stop.is_set():
-        result = run_once(pool, db, gateway, store, limits=limits, lookup=lookup)
+        result = run_once(
+            pool,
+            db,
+            gateway,
+            store,
+            limits=limits,
+            lookup=lookup,
+            read_concurrency=read_concurrency,
+        )
         if result:
             on_result(**result)
         else:

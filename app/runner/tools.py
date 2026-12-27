@@ -1,4 +1,4 @@
-"""One synchronous tool per generation. The next inference consumes its receipt."""
+"""Record pending calls and consume each exact receipt at the next inference."""
 
 from dataclasses import dataclass
 from hashlib import sha256
@@ -6,10 +6,11 @@ from hashlib import sha256
 import psycopg
 
 from app import tools
-from app.checkpoints.payload import Pending, Snapshot, State, encode
-from app.gateway.candidate import last_assistant, verify_feedback
+from app.checkpoints.payload import Pending, Snapshot, State
 from app.gateway import mcp, variables
-from app.tools import capabilities
+from app.gateway.candidate import last_assistant, verify_feedback
+from app.tools import capabilities, native
+from app.tools.results import disclose, native_result, persist
 
 
 def require_one(cursor):
@@ -19,48 +20,60 @@ def require_one(cursor):
 
 def seal(turn, scope, state, step, request_id, previous, binding):
     if previous:
-        (prior,) = previous.pending
-        tools.authorize(turn, scope, turn.tools[prior.name])
-        require_one(
-            turn.db.execute(
-                """UPDATE tool_call SET writer_epoch=%s,consumed_by=%s WHERE scope_id=%s AND task_id=%s AND attempt_no=%s
-                AND reply_id=%s AND call_id=%s AND result_hash=%s AND consumed_by IS NULL""",
-                (
-                    turn.epoch,
-                    request_id,
-                    *turn.key,
-                    previous.reply_id,
-                    prior.id,
-                    sha256(previous.receipts[prior.id].encode()).digest(),
-                ),
-            )
-        )
+        for prior in previous.pending:
+            _consume(turn, scope, previous, request_id, prior)
     if state.pending:
-        (p,) = state.pending
         message = last_assistant(state)
-        call = message["tool_calls"][0]
-        require_one(
-            turn.db.execute(
-                """INSERT INTO tool_call(scope_id,task_id,attempt_no,call_path,step_no,request_id,reply_id,
-                   call_id,source_id,source_version,input_hash,writer_epoch)
-               VALUES(%s,%s,%s,'root',%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
-                (
-                    *turn.key,
-                    step,
-                    request_id,
-                    state.reply_id,
-                    p.id,
-                    binding.id,
-                    binding.version,
-                    tools.digest(p.source, call),
-                    turn.epoch,
-                ),
+        for ordinal, (p, call) in enumerate(
+            zip(state.pending, message["tool_calls"], strict=True)
+        ):
+            source = binding if len(state.pending) == 1 else turn.tools[p.name]
+            if source.source != p.source:
+                raise tools.Denied
+            require_one(
+                turn.db.execute(
+                    """INSERT INTO tool_call(scope_id,task_id,attempt_no,call_path,step_no,request_id,reply_id,
+                   call_id,ordinal,source_id,source_version,input_hash,writer_epoch)
+               VALUES(%s,%s,%s,'root',%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+                    (
+                        *turn.key,
+                        step,
+                        request_id,
+                        state.reply_id,
+                        p.id,
+                        ordinal,
+                        source.id,
+                        source.version,
+                        tools.digest(p.source, call),
+                        turn.epoch,
+                    ),
+                )
             )
-        )
         if message["content"] and message["content"].strip():
             turn._record(
-                "expert.intermediate", message["content"], step=step, call_id=p.id
+                "expert.intermediate",
+                message["content"],
+                step=step,
+                call_id=state.pending[0].id,
             )
+
+
+def _consume(turn, scope, previous, request_id, prior):
+    tools.authorize(turn, scope, turn.tools[prior.name])
+    require_one(
+        turn.db.execute(
+            """UPDATE tool_call SET writer_epoch=%s,consumed_by=%s WHERE scope_id=%s AND task_id=%s AND attempt_no=%s
+                AND reply_id=%s AND call_id=%s AND result_hash=%s AND consumed_by IS NULL""",
+            (
+                turn.epoch,
+                request_id,
+                *turn.key,
+                previous.reply_id,
+                prior.id,
+                sha256(previous.receipts[prior.id].encode()).digest(),
+            ),
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -161,7 +174,7 @@ def invoke(turn, checkpoint, budget, step, binding, expected):
 
 
 def invoke_native(turn, checkpoint, budget, step, binding, expected, *, pool, handle):
-    from app.tools import native, work_files
+    from app.tools import work_files
 
     saved = checkpoint.restore()
     if (
@@ -228,13 +241,21 @@ async def invoke_remote(turn, checkpoint, budget, step, binding, expected):
 
 
 def _publish(turn, checkpoint, budget, step, binding, prepared, data, query=None):
-    saved, state, pending, ident = (
-        prepared.snapshot,
+    state, pending, ident = (
         prepared.state,
         prepared.pending,
         prepared.ident,
     )
-    output = encode(data).decode()
+    remote = isinstance(binding, (capabilities.Binding, native.Native))
+    field = (
+        query.field if query and query.field in binding.tool.display_fields else None
+    )
+    outcome = (
+        native_result(binding.name, data)
+        if isinstance(binding, native.Native)
+        else disclose(data, public=remote or field is not None)
+    )
+    output = outcome.model
     state.receipts = {pending.id: output}
     budget.stamp(state)
     result_hash = sha256(output.encode()).digest()
@@ -250,12 +271,9 @@ def _publish(turn, checkpoint, budget, step, binding, prepared, data, query=None
         )
         # Publish only a typed preview from the trusted adapter in the
         # receipt transaction. Do not echo an arbitrary model argument or JSON.
-        field = (
-            query.field
-            if query and query.field in binding.tool.display_fields
-            else None
-        )
-        if field or data.get("error") == "invalid_arguments":
+        if field or remote or outcome.error:
+            persist(turn, pending, outcome)
+        if not remote and (field or data.get("error") == "invalid_arguments"):
             turn.db.execute(
                 """INSERT INTO tool_display(scope_id,task_id,call_id,field_name,display_value,error)
                    VALUES(%s,%s,%s,%s,%s,%s)""",
@@ -263,8 +281,8 @@ def _publish(turn, checkpoint, budget, step, binding, prepared, data, query=None
                     *turn.key[:2],
                     pending.id,
                     field,
-                    data.get("value") if field else None,
-                    data.get("error"),
+                    outcome.detail if field and not outcome.error else None,
+                    outcome.error,
                 ),
             )
         turn._record("tool.finished", step=step, call_id=pending.id)
@@ -285,15 +303,15 @@ def _publish(turn, checkpoint, budget, step, binding, prepared, data, query=None
 
 
 def feedback(pool, handle, state):
-    (pending,) = state.pending
-    item = {
-        "role": "tool",
-        "tool_call_id": pending.id,
-        "content": state.receipts[pending.id],
-    }
-    transcript = [*state.context["transcript"], item]
-    reply = pool.call(
-        "feedback", handle=handle, reply_id=state.reply_id, results=[item]
-    )
+    items = [
+        {
+            "role": "tool",
+            "tool_call_id": pending.id,
+            "content": state.receipts[pending.id],
+        }
+        for pending in state.pending
+    ]
+    transcript = [*state.context["transcript"], *items]
+    reply = pool.call("feedback", handle=handle, reply_id=state.reply_id, results=items)
     verify_feedback(reply, state, transcript)
     return tuple(transcript)
