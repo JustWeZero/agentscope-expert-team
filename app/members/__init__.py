@@ -4,7 +4,7 @@ import base64
 
 from psycopg import Connection
 
-from app.identity import Identity, Rejected
+from app.identity import Identity, Rejected, tokens
 from app.spaces.management import require_admin
 
 
@@ -89,6 +89,8 @@ def change(db: Connection, user: Identity, wid: int, person: int, role: str | No
     )
     if not changed.rowcount:
         raise Rejected(403, "space_forbidden", "无法修改此成员，请核对成员列表和权限。")
+    if role is None:
+        tokens.revoke_workspace(db, *target)
     if role != "admin":
         db.execute(
             "DELETE FROM space_invitation WHERE org_id=%s AND workspace_id=%s AND issued_by=%s",

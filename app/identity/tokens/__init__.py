@@ -67,8 +67,23 @@ def revoke(db: Connection, scope: Scope, key_id: int) -> None:
         )
 
 
+def revoke_workspace(
+    db: Connection, org: int, workspace: int, principal: int | None = None
+) -> None:
+    db.execute(
+        """
+        UPDATE personal_api_key SET revoked_at=clock_timestamp()
+        WHERE org_id=%s AND workspace_id=%s AND revoked_at IS NULL
+          AND principal_id=coalesce(%s, principal_id)
+        """,
+        (org, workspace, principal),
+    )
+
+
 def authenticate(db: Connection, token: str) -> identity.Identity:
     with db.transaction():
+        # Space mutations lock the organization before touching memberships or keys.
+        db.execute("SELECT 1 FROM organization FOR SHARE")
         row = db.execute(
             """
             WITH locked AS MATERIALIZED (

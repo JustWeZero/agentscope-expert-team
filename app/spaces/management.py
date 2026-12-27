@@ -1,6 +1,6 @@
 from psycopg import Connection
 
-from app.identity import Identity, Rejected
+from app.identity import Identity, Rejected, tokens
 
 
 def require_admin(user: Identity, wid: int) -> None:
@@ -90,3 +90,4 @@ def archive(db: Connection, user: Identity, wid: int, replacement: int | None) -
         """,
         (org, wid),
     )
+    tokens.revoke_workspace(db, org, wid)
