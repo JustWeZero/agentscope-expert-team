@@ -6,9 +6,9 @@ from hashlib import sha256
 from uuid import UUID
 
 from app import operations, tools
-from app.gateway.mcp import sealed_dispatch
 from app.checkpoints import Blocked, Snapshot
 from app.gateway.candidate import last_assistant
+from app.gateway.mcp import sealed_dispatch
 from app.models.gateway import assistant_hash
 from contracts.models import Blocked as ModelBlocked
 from contracts.models import Prompt
@@ -126,7 +126,7 @@ def _tools(turn, expert, prompt, state, generations):
         result = (state.receipts if current else state.results).get(call["id"])
         if row[7] and row[8] is None:
             if (
-                current and result is None and isinstance(binding, tools.capabilities.Binding)
+                current and result is None and tools.uses_gateway(binding)
                 and sealed_dispatch(turn, call["id"], row[6])
             ):
                 continue

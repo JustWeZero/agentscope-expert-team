@@ -9,7 +9,7 @@ from app import tools
 from app.checkpoints.payload import Pending, Snapshot, State
 from app.gateway import mcp, variables
 from app.gateway.candidate import last_assistant, verify_feedback
-from app.tools import capabilities, native
+from app.tools import capabilities, discovery, native
 from app.tools.results import disclose, native_result, persist
 
 
@@ -124,7 +124,7 @@ def _prepare(turn, checkpoint, budget, step, binding, expected):
         turn._record("tool.started", step=step, call_id=pending.id)
 
     if not checkpoint.begin(step, digest, on_begin=start):
-        if not isinstance(binding, capabilities.Binding):
+        if not tools.uses_gateway(binding):
             raise ValueError("already dispatched")
         with turn.authorized() as scope:
             tools.authorize(turn, scope, binding)
@@ -231,9 +231,14 @@ async def invoke_remote(turn, checkpoint, budget, step, binding, expected):
     prepared = _prepare(turn, checkpoint, budget, step, binding, expected)
     budget.check()
     try:
-        result = await mcp.invoke(
-            turn, binding.ref, prepared.state.reply_id, prepared.call
-        )
+        if isinstance(binding, discovery.Binding):
+            result = await discovery.invoke(
+                turn, binding, prepared.state.reply_id, prepared.call
+            )
+        else:
+            result = await mcp.invoke(
+                turn, binding.ref, prepared.state.reply_id, prepared.call
+            )
     except (capabilities.CapabilityDenied, variables.VariableDenied) as exc:
         raise tools.Denied from exc
     budget.check()
@@ -246,14 +251,17 @@ def _publish(turn, checkpoint, budget, step, binding, prepared, data, query=None
         prepared.pending,
         prepared.ident,
     )
-    remote = isinstance(binding, (capabilities.Binding, native.Native))
+    remote = tools.uses_gateway(binding) or isinstance(binding, native.Native)
+    control = isinstance(binding, discovery.Binding)
     field = (
         query.field if query and query.field in binding.tool.display_fields else None
     )
     outcome = (
         native_result(binding.name, data)
         if isinstance(binding, native.Native)
-        else disclose(data, public=remote or field is not None)
+        else disclose(
+            data, public=(remote and not control) or field is not None, control=control
+        )
     )
     output = outcome.model
     state.receipts = {pending.id: output}
@@ -271,7 +279,7 @@ def _publish(turn, checkpoint, budget, step, binding, prepared, data, query=None
         )
         # Publish only a typed preview from the trusted adapter in the
         # receipt transaction. Do not echo an arbitrary model argument or JSON.
-        if field or remote or outcome.error:
+        if not control and (field or remote or outcome.error):
             persist(turn, pending, outcome)
         if not remote and (field or data.get("error") == "invalid_arguments"):
             turn.db.execute(
