@@ -3,8 +3,10 @@
 import asyncio
 import json
 import runpy
+import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -35,6 +37,7 @@ from tests.migration_checks import migration_names
 
 cluster = runpy.run_path(str(ROOT / "tests/P1-04/cluster.py"))["cluster"]
 TARGET = "0019_public_signup.sql"
+TARGET_RELEASE = "f86c3771c376e924c80c09714c8487ac78bd6a31"
 UNRESOLVED = ("sending", "transport_unknown")
 
 
@@ -45,15 +48,21 @@ def emit(case, **data):
     )
 
 
+@cache
+def release_grants(name):
+    return subprocess.check_output(
+        ["git", "show", f"{TARGET_RELEASE}:db/{name}_grants.sql"],
+        cwd=ROOT,
+        encoding="utf8",
+    )
+
+
 def grants(db, *, legacy=False):
     for name in ("task", "scheduler", "checkpoint", "model", "runner"):
         if legacy and name == "task":
-            admin_sql = (ROOT / "db/task_grants.sql").read_text("utf8")
-            db.execute(admin_sql.split("-- 0015")[0])
+            db.execute(release_grants(name).split("-- 0015")[0])
         elif legacy and name == "runner":
-            db.execute(
-                (ROOT / "db/runner_grants.sql").read_text("utf8").split("-- 0014")[0]
-            )
+            db.execute(release_grants(name).split("-- 0014")[0])
         elif legacy and name == "model":
             db.execute("""
                 GRANT SELECT, UPDATE(scope_id) ON model_binding TO aet_scheduler;
@@ -62,7 +71,7 @@ def grants(db, *, legacy=False):
                     ON model_call TO aet_scheduler
             """)
         else:
-            db.execute((ROOT / f"db/{name}_grants.sql").read_text("utf8"))
+            db.execute(release_grants(name))
 
 
 def claim(db, holder, seconds=120):
