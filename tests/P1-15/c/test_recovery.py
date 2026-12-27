@@ -1,6 +1,8 @@
 """PostgreSQL migration, lease fencing and receipt validation on synthetic data."""
 
 import runpy
+from copy import deepcopy
+from types import SimpleNamespace
 import time
 from datetime import timedelta
 from hashlib import sha256
@@ -13,15 +15,19 @@ import psycopg
 import pytest
 
 from app.catalog.presets import publish
-from app.checkpoints import Checkpoints
+from app import operations, tools
+from app.checkpoints import Blocked, Checkpoints, State
 from app.gateway import Turn
-from app.gateway.candidate import verified_turn
+from app.gateway.candidate import verified_turn, verify_feedback
 from app.models.broker import Broker, Connection
 from app.models.gateway import assistant_hash, register
-from app.runner.budget import Budget
+from app.runner.budget import Budget, Exhausted
+from app.runner.recovery import UnknownOperation, restore
+from app.runner.tools import invoke, seal
 from app.scheduler import queue
 from app.storage import migrate
 from app.tools import digest
+from contracts.models import Blocked as ModelBlocked
 from contracts.tools import ReadTool
 from deploy.runner import guest
 
@@ -179,3 +185,252 @@ def test_upgrade_live_pending():
             db.execute(sql, (turn.epoch,))
         with current.authorized():
             assert db.execute(sql, (current.epoch,)).rowcount == 1
+
+
+def test_new_agent_resumes_one_external_result():
+    request = dict(
+        op="infer",
+        name="test",
+        instructions="Only test.",
+        message="Read",
+        tools=[TOOL.declaration()],
+    )
+    saved = {}
+
+    def before(dispatch):
+        dispatch(request)
+        saved.update(dispatch(dict(op="complete", text="", tool_calls=[CALL])))
+
+    run_guest(before)
+    state = verified_turn(
+        saved, SimpleNamespace(name="test"), uuid4(), "Read", [MESSAGE], 1, "source"
+    )
+    state.receipts = {"call-a": "123"}
+    item = dict(role="tool", tool_call_id="call-a", content="123")
+
+    def after(dispatch):
+        resumed = dict(request, agent_state=state.agent_state)
+        with pytest.raises(ValueError):
+            dispatch(dict(resumed, message="other"))
+        assert dispatch(resumed) == {"reply_id": state.reply_id, "call_id": "call-a"}
+        with pytest.raises(ValueError):
+            dispatch(resumed)
+        with pytest.raises(ValueError):
+            dispatch(dict(op="feedback", reply_id="other", results=[item]))
+        event = dict(op="feedback", reply_id=state.reply_id, results=[item])
+        verify_feedback(dispatch(event), state, [MESSAGE, item])
+        with pytest.raises(ValueError):
+            dispatch(event)
+        result = dispatch(dict(op="complete", text="123", tool_calls=[]))
+        assert result["reply_id"] == state.reply_id
+
+    run_guest(after)
+
+
+@pytest.fixture(scope="module")
+def lab():
+    with storage["cluster"](False), storage["db"]() as db:
+        migrate.migrate(db)
+        yield db, *seed(db)
+
+
+@pytest.fixture(scope="module")
+def receipt(lab):
+    db, expert, broker = lab
+    turn, cp, prompt, state, rid, budget = prepare(db, expert, broker, duration=2)
+    binding = turn.tools["get"]
+    assert cp.save(
+        1,
+        {"dir/map": b"first"},
+        state,
+        request_id=rid,
+        on_publish=lambda scope: seal(turn, scope, state, 1, rid, None, binding),
+    )
+    before = cp.restore()
+    result = invoke(turn, cp, budget, 2, binding, state)
+    current, vault = takeover(db, turn, cp)
+    original, loaded = current.read()
+    assert loaded == prompt and original == expert
+    return current, vault, expert, prompt, before, result
+
+
+def test_exact_receipt_replay_and_durable_limits(receipt):
+    turn, cp, expert, prompt, _, result = receipt
+    budget = Budget(turn, max_steps=100, active_ms=500000)
+    resumed = restore(turn, cp, expert, prompt, budget)
+    assert resumed.snapshot.state == result
+    assert resumed.snapshot.files == {"dir/map": b"first"}
+    assert resumed.prompt.step_no == 3 and resumed.prompt.request_no == 2
+    assert budget.used == 2 and budget.max_steps == 12 and budget.active_ms == 180000
+    assert 0 < (budget.deadline - time.monotonic()) * 1000 < result.remaining_ms
+    assert not cp.save(2, resumed.snapshot.files, result)
+    different = deepcopy(result)
+    different.receipts["call-a"] = "changed"
+    with pytest.raises(Blocked):
+        cp.save(2, resumed.snapshot.files, different)
+    assert turn.db.execute(
+        "SELECT count(*) FROM tool_call WHERE task_id=%s", (turn.key[1],)
+    ).fetchone() == (1,)
+    assert turn.db.execute(
+        "SELECT count(*) FROM event WHERE task_id=%s AND kind='tool.finished'",
+        (turn.key[1],),
+    ).fetchone() == (1,)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "old-head",
+        "wrong-source",
+        "old-reply",
+        "wrong-request",
+        "receipt",
+        "no-receipt",
+        "watermark",
+        "remaining",
+        "time",
+        "wait",
+        "wrong-message",
+        "wrong-agent",
+        "pending-input",
+    ],
+)
+def test_reject_changed_recovery_state(receipt, case):
+    turn, cp, expert, prompt, before, _ = receipt
+    altered = cp.restore()
+    state = altered.state
+    if case == "old-head":
+        altered = before
+    elif case == "wrong-source":
+        state.pending[0].source += "x"
+    elif case == "old-reply":
+        old = state.reply_id
+        state.reply_id = "other"
+        import json
+
+        state.agent_state = json.loads(
+            json.dumps(state.agent_state).replace(old, "other")
+        )
+        State.model_validate_json(state.model_dump_json())
+    elif case == "wrong-request":
+        state.context["request_id"] = str(uuid4())
+    elif case == "receipt":
+        state.receipts["call-a"] = "different"
+    elif case == "no-receipt":
+        state.receipts.clear()
+    elif case == "watermark":
+        state.watermark += 1
+    elif case == "remaining":
+        state.remaining += 1
+    elif case == "time":
+        state.remaining_ms = 0
+    elif case == "wait":
+        state.wait_version = 1
+    elif case == "wrong-message":
+        state.agent_state["context"][0]["content"][0]["text"] = "other"
+    elif case == "wrong-agent":
+        state.agent_name = "other"
+    elif case == "pending-input":
+        state.pending[0].input = "{}"
+    with (
+        patch.object(cp, "restore", return_value=altered),
+        pytest.raises(Exhausted if case == "time" else (Blocked, ValueError)),
+    ):
+        restore(turn, cp, expert, prompt, Budget(turn))
+
+
+@pytest.mark.parametrize(
+    "field", ["attempt_no", "revision_no", "version", "scope_id", "task_id"]
+)
+def test_wrong_dispatch_refused_before_object_read(receipt, field):
+    turn, cp, *_ = receipt
+    ticket = turn.ticket.model_copy(deep=True)
+    value = getattr(ticket.offer.message, field)
+    setattr(
+        ticket.offer.message,
+        field,
+        str(int(value) + 1) if isinstance(value, str) else value + 1,
+    )
+    with (
+        patch.object(cp.store, "get", side_effect=AssertionError("cross-scope access")),
+        pytest.raises(PermissionError),
+    ):
+        Checkpoints(turn.db, turn.holder, ticket, cp.store).restore()
+
+
+def test_private_path_and_version(receipt):
+    turn, cp, *_ = receipt
+    assert cp.restore("other") is None
+    with pytest.raises(ValueError):
+        cp.restore("../root")
+    with pytest.raises(PermissionError):
+        Checkpoints(turn.db, uuid4(), turn.ticket, cp.store).restore()
+    with pytest.raises(Blocked):
+        cp.save(2, {}, cp.restore().state, path="other")
+    with (
+        patch.object(cp.store, "get", side_effect=Blocked("missing object")),
+        pytest.raises(Blocked),
+    ):
+        cp.restore()
+
+
+def test_completed_model_requires_sealed_body(lab):
+    db, expert, broker = lab
+    first, cp, *_ = prepare(db, expert, broker, duration=1)
+    turn, second = takeover(db, first, cp)
+    with pytest.raises(ModelBlocked):
+        restore(turn, second, *turn.read(), Budget(turn))
+    assert db.execute(
+        "SELECT count(*) FROM model_call WHERE task_id=%s", (turn.key[1],)
+    ).fetchone() == (1,)
+
+
+def test_unresolved_operation_uses_original_number(lab):
+    db, expert, broker = lab
+    first, cp, *_ = prepare(db, expert, broker, duration=1)
+    resource = db.execute(
+        "INSERT INTO resource(scope_id,kind,name) VALUES(1,'connection','original') RETURNING resource_id"
+    ).fetchone()[0]
+    db.execute(
+        "INSERT INTO resource_version VALUES(1,%s,1,sha256('v1'),gen_random_uuid(),NULL)",
+        (resource,),
+    )
+    pin = operations.Binding(resource, 1, uuid4(), uuid4(), uuid4())
+    op = operations.issue(db, ADMIN, first.key[1], uuid4(), b"write", pin)
+    operations.prepare(db, first.holder, first.ticket, op.business_key, 1)
+    sent = []
+
+    def send(original, body):
+        sent.append((original, body))
+        raise OSError
+
+    operations.send(db, first.holder, first.ticket, op, 1, b"write", send)
+    turn, second = takeover(db, first, cp)
+    seen = []
+
+    def check(original):
+        seen.append(original.operation_id)
+        return operations.Evidence(original, "unknown")
+
+    with pytest.raises(UnknownOperation):
+        restore(turn, second, *turn.read(), Budget(turn), check)
+    token = uuid4()
+    with pytest.raises(ModelBlocked):
+        restore(
+            turn,
+            second,
+            *turn.read(),
+            Budget(turn),
+            lambda key: operations.Evidence(key, "succeeded", token),
+        )
+    assert operations.read(db, ADMIN, op.operation_id).receipt_ref == token
+    assert sent == [(op, b"write")] and seen == [op.operation_id]
+    with pytest.raises(ValueError):
+        operations.observe(db, op, operations.Evidence(op, "succeeded", uuid4()))
+
+
+def test_revoked_tool_no_delivery(receipt):
+    turn, cp, *_ = receipt
+    turn.db.execute("UPDATE preset_tool SET revoked_at=clock_timestamp()")
+    with pytest.raises(tools.Denied):
+        restore(turn, cp, *turn.read(), Budget(turn))

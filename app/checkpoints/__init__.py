@@ -235,10 +235,14 @@ class Checkpoints:
                 on_begin(scope)
             return True
 
-    def _verified(self, path) -> tuple[_Head | None, Snapshot | None]:
+    def _verified(
+        self, path, *, summary_id=None
+    ) -> tuple[_Head | None, Snapshot | None]:
         if not re.fullmatch("[a-zA-Z0-9_-]{1,64}", path):
             raise ValueError("invalid call path")
-        scope, row = read_checkpoint(self.db, self.holder, self.ticket, path)
+        scope, row = read_checkpoint(
+            self.db, self.holder, self.ticket, path, summary_id=summary_id
+        )
         head = self._parse(row)
         if head is None:
             return None, None
@@ -269,6 +273,23 @@ class Checkpoints:
         if head != self._parse(row):
             raise Blocked("concurrent checkpoint")
         return result
+
+    def summary(self, request_id: UUID, response_hash: bytes, step: int) -> str:
+        """Read a sealed summary by its original request, never an older recovery head."""
+        head, saved = self._verified("root", summary_id=request_id)
+        _, row = read_checkpoint(
+            self.db, self.holder, self.ticket, "root", summary_id=request_id
+        )
+        if not saved or head != self._parse(row) or saved.step != step:
+            raise Blocked("missing summary checkpoint")
+        value = saved.state.context.get("summary")
+        if (
+            saved.state.context.get("request_id") != str(request_id)
+            or not isinstance(value, str)
+            or sha256(value.encode()).digest() != response_hash
+        ):
+            raise Blocked("unverified summary")
+        return value
 
     def save(
         self,

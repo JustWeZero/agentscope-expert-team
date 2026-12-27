@@ -136,6 +136,7 @@ def run():
                 result = runner.run_once(pool, db, gateway, store, limits=limits)
             if case == "expired":
                 assert result["outcome"] == "lost"
+                assert len(server.book) - start == 1 and len(probe.queries) == reads
                 result = runner.run_once(pool, db, gateway, store)
                 assert int(result["epoch"]) == 2
             snap = api.get(path).raise_for_status().json()
@@ -232,7 +233,7 @@ def run():
         trial("unknown", "waiting", 1)
         older = trial("history", "done")
         trial("summary_failed", "context_full", 1, 2, older["conversation_id"])
-        trial("expired", "model_unknown")
+        trial("expired", "done", 1, 2)
         trial("revoke", "tool_denied")
         redacted = api.get("tasks/" + second["root_id"]).raise_for_status().json()
         for turn in (*redacted["history"], redacted):

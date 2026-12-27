@@ -66,6 +66,7 @@ def invoke(turn, checkpoint, budget, step, binding, expected):
     if not saved or saved.step != step - 1 or saved.state != expected:
         raise ValueError("pending checkpoint mismatch")
     state = saved.state
+    turn.files = saved.files
     (pending,) = state.pending
     (call,) = last_assistant(state)["tool_calls"]
     if pending.source != binding.source or state.receipts:
