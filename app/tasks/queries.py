@@ -584,10 +584,13 @@ def conversations(db: Connection, scope: int):
                WHERE scope_id=%s GROUP BY scope_id,conversation_id,title
                ORDER BY max(root_id) DESC LIMIT 40
            )
-           SELECT r.conversation_id,r.root_id,r.state,coalesce(recent.title,left(rev.message,80)),a.name
+           SELECT r.conversation_id,r.root_id,r.state,coalesce(recent.title,left(rev.message,80)),
+                  CASE WHEN coalesce(b.name,a.name) LIKE 'catalog/%%' THEN '已停用的智能体'
+                       ELSE coalesce(b.name,a.name) END
            FROM recent JOIN root_task r USING(scope_id,conversation_id,root_id)
            JOIN task t USING(scope_id,root_id,revision_no)
            JOIN resource a USING(scope_id,resource_id)
+           LEFT JOIN preset_release b USING(scope_id,resource_id,version)
            JOIN root_task first_turn ON (first_turn.scope_id,first_turn.root_id)=
                (r.scope_id,recent.first_root)
            JOIN revision rev ON (rev.scope_id,rev.root_id,rev.revision_no)=
