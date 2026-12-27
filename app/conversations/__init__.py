@@ -13,6 +13,15 @@ from contracts.tasks import Selection
 from . import files
 
 
+def fingerprint(selection, permissions, images):
+    encoded = json.dumps(
+        [selection.model_dump(mode="json"), permissions, images],
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode()
+    return sha256(encoded).hexdigest()
+
+
 def targets(auth, user, selected=None):
     sid = user.scope.scope_id
     where, params = "", [sid]
@@ -56,6 +65,11 @@ def targets(auth, user, selected=None):
                 permissions=summary.model_dump(mode="json"),
             )
         )
+        if selected is None and kind == "native" and not (
+            summary.writable_objects or summary.recipients or summary.external_targets
+        ):
+            selection = Selection(resource_id=str(rid), version=version, mode="chat")
+            items[-1]["fingerprint"] = fingerprint(selection, items[-1]["permissions"], images)
     return items
 
 
@@ -95,13 +109,8 @@ def preview(db, auth, user, body):
     if selected.attachments:
         files.check(db, sid, selected, target["images"])
     permissions = target["permissions"]
-    encoded = json.dumps(
-        [selected.model_dump(mode="json"), permissions, target["images"]],
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode()
     return dict(
-        fingerprint=sha256(encoded).hexdigest(),
+        fingerprint=fingerprint(selected, permissions, target["images"]),
         permissions=permissions,
         recipients=permissions["recipients"],
         writable=permissions["writable_objects"],

@@ -276,14 +276,17 @@ def submit(state, rounds, ttl=120):
     model.sent, model.rounds = [], rounds
     state.numbers.clear()
     holder = dual.slot(state.admin)
+    target = dict(resource_id=str(state.expert.resource_id), version=state.expert.version)
+    if state.admin.execute("SELECT to_regclass('chat_target') IS NOT NULL").fetchone()[0]:
+        target["mode"] = "chat"
+        target["fingerprint"] = post(state.user, "chat/preview", target)["fingerprint"]
     result = post(
         state.user,
         "tasks",
         {
             "command": "submit",
             "message": "查询指定记录并只返回最后一次的八位编号。",
-            "resource_id": str(state.expert.resource_id),
-            "version": state.expert.version,
+            **target,
         },
         headers={"Idempotency-Key": uuid4().hex},
     )
