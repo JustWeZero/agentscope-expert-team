@@ -336,6 +336,7 @@ def switch_version(page, path, db, emit, out):
     expect(page.get_by_role("alert")).to_contain_text("停用")
     expect(page.get_by_test_id("send")).to_be_disabled()
     expect(page.get_by_test_id("message")).to_have_value("确认期间停用")
+    picture(page, out, "revoked")
     assert db.execute("SELECT count(*) FROM root_task").fetchone()[0] == count
     emit("withdrawn", status=409, job_count_delta=0, retained=True, send_disabled=True)
 
@@ -431,6 +432,8 @@ def verify(page, db, emit, url, out):
     page.reload()
     expect(page.get_by_text("单次运行已结束，无法继续追问。")).to_be_visible()
     expect(page.get_by_test_id("message")).to_have_count(0)
+    expect(page.locator(".toolbar strong")).to_have_text("简答专家")
+    expect(button(page, "只做一次")).to_have_attribute("aria-current", "page")
     picture(page, out, "once")
     calls = db.execute("SELECT count(*) FROM model_call").fetchone()[0]
     assert calls == 0
