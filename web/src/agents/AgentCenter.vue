@@ -6,6 +6,7 @@ import Directory from './Directory.vue'
 import Editor from './Editor.vue'
 import Permissions from './Permissions.vue'
 import Distribution from '../presets/Distribution.vue'
+import TrialPanel from '../trials/TrialPanel.vue'
 import { emptyDraft, findOption, kinds, origins, version } from './definition'
 import './agents.css'
 
@@ -144,6 +145,8 @@ function save() {
             <span v-if="draft">仅本人可见</span><span v-else-if="item">{{ origins[item.origin] }} · 只读</span>
           </div>
         </div>
+        <TrialPanel v-if="draft?.id && draft.kind === 'native'" :key="draft.id" :request="request"
+          :draft="draft" :disabled="!!pending || dirty || conflict" @expired="emit('expired')" />
         <Distribution v-if="!draft && !item" :request="request" :disabled="!!pending || !catalog"
           :space="space" @expired="emit('expired')" @changed="perform('load', load)" />
         <button v-if="!draft && !item" aria-label="刷新目录" :disabled="!!pending" @click="perform('load', load)">

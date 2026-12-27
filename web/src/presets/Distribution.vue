@@ -219,7 +219,7 @@ fieldset h3 { margin: 22px 0 6px; }
 .preset-content label { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-weight: 500; }
 .targets { display: grid; gap: 0 12px; grid-template-columns: repeat(auto-fit,minmax(170px, 1fr)); max-height: 225px; overflow-y: auto; }
 form button { margin-top: 20px; }
-section { margin-top: 22px; padding: 16px; border-radius: 12px; background: #eef7f4; }
+section { max-width: none; margin-top: 22px; padding: 16px; border-radius: 12px; background: #eef7f4; }
 section p { margin: 6px 0; }
 @media (max-width: 630px) { .preset-caption { display: none; } nav button { padding-inline: 6px; } }
 </style>
