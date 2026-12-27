@@ -7,13 +7,13 @@ from uuid import UUID
 from psycopg import Connection
 
 from app.identity import Rejected
-from contracts.tasks import Cancel, Receipt, Reply, Submit
+from contracts.tasks import Cancel, Receipt, Reply, Retry, ReviseInput, Submit
 
 _RECEIPT = """
     SELECT command, receipt_id, conversation_id, root_id, input_hash
     FROM receipt JOIN root_task USING (scope_id, root_id)
     JOIN conversation USING (scope_id, conversation_id)
-    WHERE scope_id=%s AND command IN ('submit','cancel','reply')
+    WHERE scope_id=%s AND command IN ('submit','cancel','reply','retry','revise')
       AND (command<>'reply' OR state<>'cancelled')
 """
 
@@ -49,9 +49,17 @@ def receipt_by_id(db: Connection, s: int, receipt_id: UUID) -> Receipt:
 
 
 def submit(
-    db: Connection, s: int, body: Submit, key: str, admission_open: bool, *, authorize=None
+    db: Connection,
+    s: int,
+    body: Submit,
+    key: str,
+    admission_open: bool,
+    *,
+    authorize=None,
 ) -> Receipt:
-    return _execute(db, s, body, key, admission_open=admission_open, authorize=authorize)
+    return _execute(
+        db, s, body, key, admission_open=admission_open, authorize=authorize
+    )
 
 
 def cancel(db: Connection, s: int, root_id: int, body: Cancel, key: str) -> Receipt:
@@ -62,6 +70,17 @@ def reply(db: Connection, s: int, root_id: int, body: Reply, key: str) -> Receip
     if int(body.root_id) != root_id:
         raise Rejected(409, "stale_action", "请回到原问题回答。")
     return _execute(db, s, body, key, root_id=root_id)
+
+
+def change_attempt(
+    db: Connection,
+    s: int,
+    root_id: int,
+    body: Retry | ReviseInput,
+    key: str,
+    admission_open: bool,
+) -> Receipt:
+    return _execute(db, s, body, key, root_id=root_id, admission_open=admission_open)
 
 
 def rename_conversation(
@@ -86,7 +105,7 @@ def delete_conversation(db: Connection, s: int, conversation_id: int) -> None:
 def _execute(
     db: Connection,
     s: int,
-    body: Submit | Cancel | Reply,
+    body: Submit | Cancel | Reply | Retry | ReviseInput,
     key: str,
     *,
     admission_open: bool = False,
@@ -96,7 +115,7 @@ def _execute(
     index = s, body.command, sha256(key.encode("ascii")).digest()
     command = body.model_dump(mode="json")
     if isinstance(body, Submit):
-        for field in ("mode", "draft_id", "fingerprint", "attachments"):
+        for field in ("mode", "draft_id", "fingerprint", "attachments", "instance"):
             if not command[field]:
                 del command[field]
     # Preserve existing receipt digests when the provider default is requested.
@@ -123,21 +142,37 @@ def _execute(
                     if not visible:
                         raise Rejected(404, "not_found", "找不到会话，请检查当前空间。")
                     if visible[0] == "once" or visible[0] != (body.mode or "chat"):
-                        raise Rejected(409, "conversation_mismatch", "此入口需要另开会话并重新选择附件。")
+                        raise Rejected(
+                            409,
+                            "conversation_mismatch",
+                            "此入口需要另开会话并重新选择附件。",
+                        )
                 if not admission_open:
                     raise Rejected(
                         409, "admission_closed", "任务准入已关闭，请联系部署方。"
                     )
                 if authorize is not None:
                     authorize()
-                elif body.mode or body.attachments or body.fingerprint:
+                elif body.mode or body.attachments or body.fingerprint or body.instance:
                     raise Rejected(409, "preview_required", "请先核对本次权限。")
                 root_id, conversation_id = _create(db, s, body, digest)
                 if body.attachments:
                     from app.conversations.files import bind
+
                     bind(db, s, body, root_id)
             elif isinstance(body, Reply):
                 conversation_id = _answer(db, s, body)
+            elif isinstance(body, (Retry, ReviseInput)):
+                from app.instances import control
+
+                if not admission_open:
+                    raise Rejected(
+                        409, "admission_closed", "任务准入已关闭，请联系部署方。"
+                    )
+                if isinstance(body, Retry):
+                    conversation_id = control.retry(db, s, root_id, body)
+                else:
+                    conversation_id = control.revise(db, s, root_id, body, digest)
             else:
                 assert root_id is not None
                 conversation_id = _stop(db, s, root_id, body)
@@ -261,7 +296,7 @@ def _create(db: Connection, s: int, body: Submit, digest: bytes) -> tuple[int, i
     if body.conversation_id is None and body.mode:
         conversation_id = db.execute(
             "INSERT INTO conversation(scope_id,entry_mode) VALUES (%s,%s) RETURNING conversation_id",
-            (s,body.mode),
+            (s, body.mode),
         ).fetchone()[0]
     elif body.conversation_id is None:
         conversation_id = db.execute(
@@ -270,6 +305,15 @@ def _create(db: Connection, s: int, body: Submit, digest: bytes) -> tuple[int, i
         ).fetchone()[0]
     else:
         conversation_id = int(body.conversation_id)
+
+    instance = None
+    if body.instance or body.mode or body.fingerprint:
+        from app import instances
+
+        if instances.enabled(db, s, conversation_id):
+            instance = instances.select(
+                db, s, conversation_id, resource_id, body.version, body.instance
+            )
 
     if body.conversation_id is not None:
         # A new READ COMMITTED statement after locking sees the preceding submit.
@@ -287,13 +331,19 @@ def _create(db: Connection, s: int, body: Submit, digest: bytes) -> tuple[int, i
         ).fetchone()
         if mismatch:
             raise Rejected(409, "conversation_mismatch", "切换专家或版本请新建会话。")
-        if busy:
+        if busy and instance is None:
             raise Rejected(409, "conversation_busy", "上一轮尚未结束，请稍后再试。")
 
-    root_id = db.execute(
-        "INSERT INTO root_task(scope_id, conversation_id) VALUES (%s,%s) RETURNING root_id",
-        (s, conversation_id),
-    ).fetchone()[0]
+    if instance is not None:
+        root_id = db.execute(
+            "INSERT INTO root_task(scope_id,conversation_id,instance_id) VALUES (%s,%s,%s) RETURNING root_id",
+            (s, conversation_id, instance),
+        ).fetchone()[0]
+    else:
+        root_id = db.execute(
+            "INSERT INTO root_task(scope_id,conversation_id) VALUES (%s,%s) RETURNING root_id",
+            (s, conversation_id),
+        ).fetchone()[0]
     db.execute(
         """
         INSERT INTO revision(scope_id, root_id, revision_no, input_hash, message, effort)

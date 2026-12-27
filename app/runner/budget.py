@@ -19,19 +19,22 @@ class Budget:
     def restore(self, snapshot, steps):
         now = monotonic()
         row = self.turn.db.execute(
-            """SELECT max_steps,used,active_ms,
-                      active_ms-extract(epoch FROM clock_timestamp()-started_at)*1000
-               FROM execution_budget WHERE scope_id=%s AND task_id=%s AND stopped_at IS NULL""",
-            self.turn.key[:2],
+            """SELECT b.max_steps,b.used,b.active_ms,
+                      b.active_ms-extract(epoch FROM clock_timestamp()-b.started_at)*1000,
+                      coalesce((to_jsonb(b)->>'carried_steps')::integer,0) +
+                        (SELECT count(*) FROM step s WHERE (s.scope_id,s.task_id)=(b.scope_id,b.task_id)
+                          AND s.attempt_no<%s)
+               FROM execution_budget b WHERE (b.scope_id,b.task_id)=(%s,%s) AND b.stopped_at IS NULL""",
+            (self.turn.key[2], *self.turn.key[:2]),
         ).fetchone()
         sealed = snapshot.step if snapshot else 0
-        if not row or row[1] != steps or steps not in (sealed, sealed + 1):
+        if not row or row[1] != steps + row[4] or steps not in (sealed, sealed + 1):
             raise ValueError("missing or inconsistent budget")
-        self.max_steps, self.used, self.active_ms, ms = row
+        self.max_steps, self.used, self.active_ms, ms, carried = row
         if snapshot:
             state = snapshot.state
             if (
-                state.remaining != self.max_steps - sealed
+                state.remaining != self.max_steps - sealed - carried
                 or state.remaining_ms is None
                 or state.remaining_ms > self.active_ms
             ):

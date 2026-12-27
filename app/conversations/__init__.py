@@ -14,8 +14,11 @@ from . import files
 
 
 def fingerprint(selection, permissions, images):
+    reference = selection.model_dump(mode="json")
+    if selection.instance is None:
+        reference.pop("instance")
     encoded = json.dumps(
-        [selection.model_dump(mode="json"), permissions, images],
+        [reference, permissions, images],
         sort_keys=True,
         separators=(",", ":"),
     ).encode()
@@ -118,7 +121,7 @@ def preview(db, auth, user, body):
 
 
 def authorize(db, auth, user, body):
-    if not (body.mode or body.fingerprint or body.attachments):
+    if not (body.mode or body.fingerprint or body.attachments or body.instance):
         if not auth.execute("SELECT to_regclass('chat_target') IS NOT NULL").fetchone()[
             0
         ]:

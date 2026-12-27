@@ -201,11 +201,15 @@ def references(db, msg):
     return db.execute(
         """SELECT name,mime,object_key,digest,size_bytes FROM input_file f
         JOIN input_draft d USING(scope_id,draft_id)
-        WHERE scope_id=%s AND root_id=%s AND revision_no=%s AND resource_id=%s AND d.version=%s
+        WHERE scope_id=%s AND root_id=%s AND revision_no=coalesce((
+            SELECT source_revision FROM revision_input_source r
+            WHERE (r.scope_id,r.root_id,r.revision_no)=(d.scope_id,d.root_id,%s)
+        ),%s) AND resource_id=%s AND d.version=%s
           AND ordinal IS NOT NULL ORDER BY ordinal""",
         (
             int(msg.scope_id),
             int(msg.root_id),
+            msg.revision_no,
             msg.revision_no,
             int(msg.resource_id),
             msg.version,

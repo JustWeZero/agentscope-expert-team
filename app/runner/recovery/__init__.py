@@ -169,6 +169,14 @@ def restore(turn, checkpoint, expert, prompt, budget, lookup=None):
     saved = checkpoint.restore()
     with turn.authorized():
         requests = _requests(turn)
+        guides = {}
+        if turn.instance_id is not None:
+            from app.instances.guidance import sealed
+
+            guides = {
+                request.request_id: sealed(turn.db, request.request_id)
+                for request in requests
+            }
         steps = turn.db.execute(
             """SELECT step_no FROM step WHERE scope_id=%s AND task_id=%s
                AND attempt_no=%s AND call_path='root' ORDER BY step_no""",
@@ -205,13 +213,17 @@ def restore(turn, checkpoint, expert, prompt, budget, lookup=None):
     step = 1
     exchanges = []
     summaries = []
-    for number, request in enumerate(requests, 1):
+    first_number = prompt.request_no
+    for number, request in enumerate(requests, first_number):
         if request.number != number or request.step != step:
             raise Blocked("model sequence changed")
         step += 1
         if request.purpose == "summary":
             summaries.append(request)
             continue
+        prompt = prompt.model_copy(
+            update={"guides": guides.get(request.request_id, ())}
+        )
         if summaries:
             prompt = _history(turn, checkpoint, prompt, summaries[-1], request)
             summaries.clear()
@@ -226,7 +238,12 @@ def restore(turn, checkpoint, expert, prompt, budget, lookup=None):
         if exchanges[-1]["role"] == "tool" or state.receipts:
             step += 1
         prompt = prompt.model_copy(
-            update={"purpose": "continuation", "exchanges": tuple(exchanges)}
+            update={
+                "purpose": "continuation",
+                "exchanges": tuple(exchanges),
+                "retry_of": None,
+                "guides": (),
+            }
         )
     if saved.step != step - 1:
         raise Blocked("unexpected recovery head")
@@ -241,7 +258,10 @@ def restore(turn, checkpoint, expert, prompt, budget, lookup=None):
         step += 1
     return Resume(
         prompt.model_copy(
-            update={"step_no": step, "request_no": len(requests) + 1 - len(summaries)}
+            update={
+                "step_no": step,
+                "request_no": first_number + len(requests) - len(summaries),
+            }
         ),
         saved,
         tuple(summaries),
