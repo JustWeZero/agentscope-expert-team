@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { Check, Layers, LoaderCircle, Plus, X } from 'lucide-vue-next'
 
 const props = defineProps({
-  target: Object, conversation: String, request: Function, disabled: Boolean, current: String,
+  target: Object, conversation: String, request: Function, disabled: Boolean, current: String, running: Boolean,
 })
 const choice = defineModel()
 const emit = defineEmits(['expired'])
@@ -11,8 +11,10 @@ const dialog = ref()
 const items = ref([])
 const error = ref('')
 const loading = ref(false)
+const automatic = computed(() => choice.value ? choice.value.mode === 'auto' : !props.running)
 const label = computed(() => choice.value?.mode === 'new' ? '新建实例'
-  : choice.value?.mode === 'reuse' ? '实例 #' + choice.value.id : '自动匹配')
+  : choice.value?.mode === 'reuse' ? '实例 #' + choice.value.id : props.running && !choice.value ? '并行提问' : '自动匹配')
+const usable = item => item.compatible && item.status === 'idle'
 let requestId = 0
 
 async function open() {
@@ -54,9 +56,10 @@ function select(mode, id) {
       <div class="instance-list">
         <h3>{{ target.name }} · 第 {{ target.version }} 版</h3>
         <p>仅在当前对话复用同一发布版的实例。可用实例按你的空间和账号筛选。</p>
-        <button type="button" :aria-pressed="!choice || choice.mode === 'auto'" @click="select('auto')">
-          <Layers /><span>自动匹配<small>选择兼容的实例，首次对话会新建实例。</small></span>
-          <Check v-if="!choice || choice.mode === 'auto'" />
+        <p v-if="running">选择实例即可并行提问，原任务会继续运行。</p>
+        <button type="button" :aria-pressed="automatic" @click="select('auto')">
+          <Layers /><span>自动匹配<small>选择空闲的兼容实例，没有时新建实例。</small></span>
+          <Check v-if="automatic" />
         </button>
         <button type="button" :aria-pressed="choice?.mode === 'new'" @click="select('new')">
           <Plus /><span>新建实例<small>本次使用独立实例处理。</small></span><Check v-if="choice?.mode === 'new'" />
@@ -66,13 +69,13 @@ function select(mode, id) {
           <p v-if="error" role="alert">{{ error }}</p>
           <p v-else-if="loading" role="status"><LoaderCircle class="spinner" />正在读取实例…</p>
           <p v-else-if="!items.length">还没有可复用的实例。</p>
-          <p v-else-if="choice?.id && !items.some(row => row.id === choice.id && row.compatible)" role="alert">
+          <p v-else-if="choice?.id && !items.some(row => row.id === choice.id && usable(row))" role="alert">
             实例 #{{ choice.id }} 已不能复用，请重新选择。
           </p>
-          <button v-for="item of items" :key="item.id" type="button" :disabled="!item.compatible"
+          <button v-for="item of items" :key="item.id" type="button" :disabled="!usable(item)"
             :aria-pressed="choice?.id === item.id" @click="select('reuse', item.id)">
             <span>实例 #{{ item.id }}{{ item.id === current ? ' · 当前' : '' }}
-              <small>{{ item.compatible ? '可复用' : '不兼容或已失效' }}</small>
+              <small>{{ item.status === 'busy' ? '任务进行中，暂不能复用' : usable(item) ? '可复用' : '不兼容或已失效' }}</small>
             </span>
             <Check v-if="choice?.id === item.id" />
           </button>
