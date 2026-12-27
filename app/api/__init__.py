@@ -33,7 +33,7 @@ from app.storage import scoped
 from app.tasks import commands, queries
 from contracts import tasks
 
-from . import variables
+from . import capabilities, variables
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 COOKIE = os.getenv("AET_SESSION_COOKIE", "aet_session")
@@ -641,6 +641,7 @@ def receipt(receipt_id: uuid.UUID, request: Request) -> tasks.Receipt:
 
 app.include_router(models.routes(connect, current_identity))
 app.include_router(variables.routes(connect, current_identity))
+app.include_router(capabilities.routes(connect, current_identity))
 
 
 if DIST.is_dir():
