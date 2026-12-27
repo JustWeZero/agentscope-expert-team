@@ -67,6 +67,7 @@ def create_app(
                 with connect() as db:
                     while not stop.is_set():
                         queue.consume_cancels(db)
+                        queue.expire_budgets(db)
                         db.execute(
                             "DELETE FROM executor WHERE expires_at<=clock_timestamp()"
                         )

@@ -505,6 +505,19 @@ def apply(
         return False
 
 
+def expire_budgets(db: Connection) -> int:
+    candidates = db.execute("""SELECT scope_id,org_id,workspace_id,principal_id,task_id FROM team_expiry_candidates
+         ORDER BY eligible_at,task_id LIMIT 64""").fetchall()
+    expired = 0
+    for sid, org, workspace, principal, task in candidates:
+        try:
+            with scoped(db, Scope(sid, org, workspace, principal)):
+                expired += budget.expire(db, sid, task)
+        except PermissionError:
+            continue
+    return expired
+
+
 def consume_cancels(db: Connection) -> int:
     rows = db.execute(
         """SELECT scope_id,org_id,workspace_id,principal_id,task_id

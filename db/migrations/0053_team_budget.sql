@@ -93,7 +93,7 @@ BEGIN
     IF NOT EXISTS (SELECT FROM public.team_budget b WHERE (b.scope_id,b.root_id)=(NEW.scope_id,NEW.root_id)) THEN
         RETURN NULL;
     END IF;
-    instant := public.team_now();
+    instant := CASE WHEN NEW.state='running' THEN NEW.claimed_at ELSE public.team_now() END;
     IF TG_OP='UPDATE' THEN
         UPDATE public.team_interval SET ended_at=greatest(began_at,
             CASE WHEN phase='active' THEN least(instant,OLD.due) ELSE instant END)
@@ -194,7 +194,7 @@ BEGIN
     IF budget.reason IS NOT NULL THEN
         RAISE EXCEPTION 'team budget prevents dispatch' USING ERRCODE='23514',CONSTRAINT='team_dispatch_budget';
     END IF;
-    NEW.due := least(NEW.due,clock_timestamp()+
+    NEW.due := least(NEW.due,(CASE WHEN NEW.lease_epoch<>OLD.lease_epoch THEN NEW.claimed_at ELSE clock_timestamp() END)+
         least(budget.goal_remaining_ms,budget.attempt_remaining_ms)*interval '1 millisecond');
     RETURN NEW;
 END $$;
@@ -212,7 +212,7 @@ DECLARE
     notice bigint;
 BEGIN
     IF sid IS DISTINCT FROM nullif(current_setting('app.scope_id',true),'')::bigint THEN RETURN false; END IF;
-    SELECT * INTO job FROM public.task WHERE (scope_id,task_id)=(sid,tid) FOR UPDATE;
+    SELECT * INTO job FROM public.task WHERE (scope_id,task_id)=(sid,tid) FOR UPDATE SKIP LOCKED;
     IF NOT FOUND OR job.state NOT IN ('ready','running') THEN RETURN false; END IF;
     SELECT * INTO root FROM public.root_task WHERE (scope_id,root_id)=(sid,job.root_id) FOR UPDATE;
     IF root.state<>'active' OR (root.revision_no,root.stop_epoch) IS DISTINCT FROM (job.revision_no,job.stop_epoch) THEN
@@ -232,8 +232,10 @@ BEGIN
         VALUES(sid,tid,job.attempt_no,notice,'budget_exhausted');
     -- The coordinator owns completion of a live tree. A root without siblings can stop here.
     IF NOT EXISTS (SELECT FROM public.task t WHERE (t.scope_id,t.root_id,t.revision_no)=(sid,root.root_id,root.revision_no)
-        AND t.task_id<>tid AND t.state IN ('ready','running','waiting')) AND NOT EXISTS (
-            SELECT FROM public.task_edge d WHERE (d.scope_id,d.target_id,d.kind)=(sid,tid,'delegate')
+        AND t.state IN ('ready','running','waiting')) AND EXISTS (
+            SELECT FROM public.task t JOIN public.team_budget_stop b USING(scope_id,root_id,task_id,attempt_no)
+            WHERE (t.scope_id,t.root_id,t.revision_no,t.state)=(sid,root.root_id,root.revision_no,'failed')
+              AND NOT EXISTS (SELECT FROM public.task_edge d WHERE (d.scope_id,d.target_id,d.kind)=(sid,t.task_id,'delegate'))
     ) THEN
         UPDATE public.root_task SET state='failed' WHERE (scope_id,root_id)=(sid,root.root_id);
     END IF;
@@ -241,20 +243,7 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION team_expire(bigint,bigint) FROM PUBLIC;
 
-CREATE FUNCTION team_clock_snapshot(sid bigint,rid bigint)
-RETURNS TABLE(queue_ms bigint,active_ms bigint,user_ms bigint,external_ms bigint)
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
-    SELECT public.team_elapsed(range_agg(p.span) FILTER (WHERE p.phase='queue')),
-           public.team_elapsed(range_agg(p.span) FILTER (WHERE p.phase='active')),
-           public.team_elapsed(range_agg(p.span) FILTER (WHERE p.phase='user')),
-           public.team_elapsed(range_agg(p.span) FILTER (WHERE p.phase='external'))
-    FROM public.team_periods(sid,rid,public.team_now()) p
-    WHERE sid=nullif(current_setting('app.scope_id',true),'')::bigint AND EXISTS
-       (SELECT FROM public.membership WHERE scope_id=sid AND enabled)
-$$;
-REVOKE ALL ON FUNCTION team_clock_snapshot(bigint,bigint) FROM PUBLIC;
-
-CREATE FUNCTION team_task_clocks(sid bigint,rid bigint)
+CREATE FUNCTION team_clock_read(sid bigint,rid bigint)
 RETURNS TABLE(task_id bigint,attempt_no integer,queue_ms bigint,active_ms bigint,user_ms bigint,external_ms bigint)
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
     SELECT p.task_id,p.attempt_no,public.team_elapsed(range_agg(p.span) FILTER (WHERE p.phase='queue')),
@@ -264,6 +253,14 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
     FROM public.team_periods(sid,rid,public.team_now()) p
     WHERE sid=nullif(current_setting('app.scope_id',true),'')::bigint AND EXISTS
        (SELECT FROM public.membership WHERE scope_id=sid AND enabled)
-    GROUP BY p.task_id,p.attempt_no ORDER BY p.task_id,p.attempt_no
+    GROUP BY GROUPING SETS ((),(p.task_id,p.attempt_no)) ORDER BY p.task_id NULLS FIRST,p.attempt_no
 $$;
-REVOKE ALL ON FUNCTION team_task_clocks(bigint,bigint) FROM PUBLIC;
+REVOKE ALL ON FUNCTION team_clock_read(bigint,bigint) FROM PUBLIC;
+
+CREATE VIEW team_expiry_candidates WITH (security_barrier=true) AS
+    SELECT c.scope_id,c.org_id,c.workspace_id,c.principal_id,c.task_id,c.eligible_at
+    FROM scheduler_candidates c JOIN task t USING(scope_id,task_id)
+    JOIN team_budget b ON (b.scope_id,b.root_id)=(t.scope_id,t.root_id)
+    LEFT JOIN team_interval p ON (p.scope_id,p.task_id,p.phase)=(t.scope_id,t.task_id,'queue') AND p.ended_at IS NULL
+    WHERE c.action='dispatch' AND (c.recovering OR p.began_at+b.queue_seconds*interval '1 second'<=statement_timestamp());
+REVOKE ALL ON team_expiry_candidates FROM PUBLIC;
