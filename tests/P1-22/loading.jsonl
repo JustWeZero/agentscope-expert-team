@@ -1,0 +1,11 @@
+{"mode": "preload", "case": "catalog", "lazy": false, "samples_ms": [10.09, 12.74, 9.58, 9.71, 11.12]}
+{"mode": "preload", "case": "runner", "actual_mcp_calls": 1, "corrected_input": true, "discovery": false, "private_fields_hidden": true}
+{"mode": "preload", "case": "revoked", "additional_calls": 0}
+{"mode": "preload", "case": "PASS"}
+{"mode": "lazy", "case": "catalog", "lazy": true, "samples_ms": [5.43, 6.02, 4.96, 4.79, 5.82]}
+{"mode": "lazy", "case": "runner", "actual_mcp_calls": 1, "corrected_input": false, "discovery": true, "private_fields_hidden": true}
+{"mode": "lazy", "case": "revoked", "additional_calls": 0}
+{"mode": "lazy", "case": "PASS"}
+{"mode": "drift", "case": "catalog", "lazy": false, "samples_ms": [7.97, 8.37, 6.21, 6.56, 7.36]}
+{"mode": "drift", "case": "drift", "result": "tool_denied", "restarted": "denied", "same_name": "isolated", "calls": 0}
+{"mode": "drift", "case": "PASS"}

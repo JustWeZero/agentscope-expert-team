@@ -49,9 +49,13 @@ async def generate(
         renew()
 
     async def measure(candidate):
+        from app.tools.capabilities import with_preloaded_skills
+
         renew()
         with turn.authorized() as scope:
             expert, route = load(turn.db, scope, turn.msg, turn.broker)
+            if not candidate.compact:
+                expert = with_preloaded_skills(turn.db, scope, expert)
             if candidate.tools:
                 check_prompt(turn.db, scope, expert, candidate, turn.msg)
         return await prompt_size(turn.broker, route, expert, candidate, turn.limit)
