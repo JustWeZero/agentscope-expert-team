@@ -11,6 +11,7 @@ from app.identity import Identity, Rejected
 from contracts.agents import (
     AgentContent,
     AgentItem,
+    AgentKind,
     AgentOptions,
     CreateAgent,
     DraftView,
@@ -35,40 +36,68 @@ def draft_etag(agent_id: str, revision: int) -> str:
     return f'"draft:{agent_id}:{revision}"'
 
 
-def _items(db: Connection, scope_id: int) -> list[AgentItem]:
+def _items(db: Connection, scope_id: int) -> list[tuple[AgentItem, dict]]:
     result = db.execute(
-        """SELECT d.agent_id,d.kind,d.revision,r.name FROM agent_draft d
+        """SELECT d.agent_id,d.kind,d.revision,r.name,r.content FROM agent_draft d
            JOIN agent_draft_revision r USING(scope_id,agent_id,revision)
            WHERE d.scope_id=%s ORDER BY d.agent_id DESC""",
         (scope_id,),
     )
     return [
-        AgentItem(
-            id=str(agent_id),
-            name=name,
-            kind=kind,
-            revision=revision,
-            origin="personal",
-            status="draft",
-            can_edit=True,
+        (
+            AgentItem(
+                id=str(agent_id),
+                name=name,
+                kind=kind,
+                revision=revision,
+                origin="personal",
+                status="draft",
+                can_edit=True,
+            ),
+            content,
         )
-        for agent_id, kind, revision, name in result
+        for agent_id, kind, revision, name, content in result
     ]
 
 
 def _with_draft_candidates(
-    options: AgentOptions, items: list[AgentItem]
+    options: AgentOptions, items: list[tuple[AgentItem, dict]]
 ) -> AgentOptions:
-    own = [
-        Option[ResourceRef](
-            ref=ResourceRef(origin="personal", id=item.id, version=None),
-            label=item.name,
-            kind=item.kind,
+    own = []
+    for item, raw in items:
+        if item.kind == "supervisor":
+            continue
+        own.append(
+            candidate_option(
+                ResourceRef(origin="personal", id=item.id, version=None),
+                item.name,
+                item.kind,
+                AgentContent.model_validate(raw),
+                options,
+            )
         )
-        for item in items
-        if item.kind in ("native", "external")
-    ]
     return options.model_copy(update={"candidates": own + options.candidates})
+
+
+def candidate_option(
+    ref: ResourceRef,
+    name: str,
+    kind: AgentKind,
+    content: AgentContent,
+    options: AgentOptions,
+) -> Option[ResourceRef]:
+    visible, unavailable = _visible(_selected(content), options)
+    summary = _summarize(visible, unavailable)
+    return Option[ResourceRef](
+        ref=ref,
+        label=name,
+        kind=kind,
+        capabilities=list(dict.fromkeys(option.label for option in visible)),
+        modalities=summary.modalities,
+        writable_objects=summary.writable_objects,
+        recipients=list(dict.fromkeys([name, *summary.recipients])),
+        external_targets=summary.external_targets,
+    )
 
 
 def available_options(
@@ -87,7 +116,7 @@ def catalog(
 ):
     own = _items(db, user.scope.scope_id)
     return {
-        "items": own + load_published(db, user),
+        "items": [item for item, _ in own] + load_published(db, user),
         "options": _with_draft_candidates(load_options(db, user), own),
     }
 
@@ -113,6 +142,10 @@ def _project(
     if not any(selected.values()):
         return PermissionSummary()
     options = available_options(db, user, load_options)
+    return _summarize(*_visible(selected, options, previous))
+
+
+def _visible(selected: dict, options: AgentOptions, previous: dict | None = None):
     visible: list[Option] = []
     unavailable = 0
     for category, refs in selected.items():
@@ -129,7 +162,10 @@ def _project(
                     "reference_unavailable",
                     "所选依赖已不可用，请刷新目录后重新选择。",
                 )
+    return visible, unavailable
 
+
+def _summarize(visible: list[Option], unavailable: int) -> PermissionSummary:
     def summary(field):
         return list(
             dict.fromkeys(value for item in visible for value in getattr(item, field))
