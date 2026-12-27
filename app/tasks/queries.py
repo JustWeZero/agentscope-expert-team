@@ -337,7 +337,7 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
                          ('step.completed','expert.intermediate','tool.started','tool.delta','tool.finished')))
             ) output ON true
             WHERE r.scope_id=%s AND r.root_id=%s
-            FOR SHARE OF c
+            ORDER BY t.task_id LIMIT 1 FOR SHARE OF c
             """,
             (s, root_id),
         ).fetchone()
