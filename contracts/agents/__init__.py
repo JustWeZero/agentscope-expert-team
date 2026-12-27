@@ -169,7 +169,7 @@ class AgentItem(Wire):
     def consistent_state(self) -> Self:
         if self.status == "draft":
             valid = (
-                self.origin == "personal"
+                self.origin in ("personal","shared")
                 and self.can_edit
                 and self.revision is not None
                 and self.version is None

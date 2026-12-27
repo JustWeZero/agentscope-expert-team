@@ -31,9 +31,15 @@ def routes(connect, current_identity):
 
     @router.get("/targets")
     def targets(request: Request):
+        from app.catalog import shared
+
         user = member(request)
         with identity(connect, user) as auth:
-            return dict(items=conversations.targets(auth, user))
+            items = conversations.targets(auth, user)
+            return {
+                "items": items,
+                "default_unavailable": shared.unavailable_default(auth, user, items),
+            }
 
     @router.post("/preview")
     def preview(request: Request, body: Selection):

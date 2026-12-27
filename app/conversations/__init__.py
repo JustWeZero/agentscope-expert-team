@@ -1,7 +1,7 @@
 """Resolve the published target and its current effective permissions."""
 
-from hashlib import sha256
 import json
+from hashlib import sha256
 
 from app.catalog import agents
 from app.catalog.agents.options import list_options
@@ -26,21 +26,36 @@ def fingerprint(selection, permissions, images):
 
 
 def targets(auth, user, selected=None):
+    from app.catalog import shared
+
+    if selected is None:
+        shared.activate(auth, user)
     sid = user.scope.scope_id
     where, params = "", [sid]
     if selected is not None:
         where = " AND resource_id=%s AND version=%s"
         params.extend((int(selected.resource_id), selected.version))
     rows = auth.execute(
-        """SELECT resource_id,version,name,kind,preferred,context_limit,content,builtins
+        """SELECT resource_id,version,name,kind,preferred,context_limit,content,builtins,origin,agent_id
            FROM chat_target WHERE scope_id=%s"""
         + where
-        + " ORDER BY resource_id,version DESC",
+        + " ORDER BY origin='personal' DESC,resource_id,version DESC",
         params,
     ).fetchall()
     options = None
     items = []
-    for rid, version, name, kind, preferred, limit, raw, builtins in rows:
+    for (
+        rid,
+        version,
+        name,
+        kind,
+        preferred,
+        limit,
+        raw,
+        builtins,
+        origin,
+        agent_id,
+    ) in rows:
         summary = PermissionSummary(modalities=["文本"])
         if raw or builtins:
             content = AgentContent.model_validate(
@@ -57,16 +72,19 @@ def targets(auth, user, selected=None):
         if images:
             summary.modalities.append("图像")
         items.append(
-            dict(
-                resource_id=str(rid),
-                version=version,
-                name=name,
-                kind=kind,
-                is_default=preferred and not any(item["is_default"] for item in items),
-                context_limit=limit,
-                images=images,
-                permissions=summary.model_dump(mode="json"),
-            )
+            {
+                "resource_id": str(rid),
+                "origin": origin,
+                "agent_id": str(agent_id) if agent_id else None,
+                "version": version,
+                "name": name,
+                "kind": kind,
+                "is_default": preferred
+                and not any(item["is_default"] for item in items),
+                "context_limit": limit,
+                "images": images,
+                "permissions": summary.model_dump(mode="json"),
+            }
         )
         if (
             selected is None
@@ -120,12 +138,12 @@ def preview(db, auth, user, body):
     if selected.attachments:
         files.check(db, sid, selected, target["images"])
     permissions = target["permissions"]
-    return dict(
-        fingerprint=fingerprint(selected, permissions, target["images"]),
-        permissions=permissions,
-        recipients=permissions["recipients"],
-        writable=permissions["writable_objects"],
-    )
+    return {
+        "fingerprint": fingerprint(selected, permissions, target["images"]),
+        "permissions": permissions,
+        "recipients": permissions["recipients"],
+        "writable": permissions["writable_objects"],
+    }
 
 
 def authorize(db, auth, user, body):
