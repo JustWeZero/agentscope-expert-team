@@ -37,3 +37,6 @@ GRANT EXECUTE ON FUNCTION bound_image_target(bigint,bigint,integer) TO aet_tasks
 GRANT SELECT,INSERT(scope_id,resource_id,version),UPDATE(root_id,revision_no),DELETE ON input_draft TO aet_tasks;
 GRANT SELECT,INSERT(scope_id,draft_id,name,mime,object_key,digest,size_bytes),UPDATE(ordinal),DELETE ON input_file TO aet_tasks;
 GRANT SELECT,DELETE ON input_disposal TO aet_tasks;
+GRANT SELECT,INSERT,UPDATE (version,updated_at,deleted_at) ON work_file TO aet_tasks;
+GRANT SELECT,INSERT,UPDATE (merged_into) ON work_version TO aet_tasks;
+GRANT SELECT ON work_authors,work_recipients TO aet_tasks;
