@@ -1,15 +1,19 @@
-const snapshotEvents = new Set(['task.done', 'task.failed', 'task.cancelled', 'task.waiting'])
-const toolEvents = new Set(['tool.started', 'tool.finished'])
+const snapshotEvents = new Set([
+  'task.done', 'task.failed', 'task.cancelled', 'task.waiting', 'question.waiting', 'question.resumed',
+])
+const toolEvents = new Set(['tool.started', 'tool.delta', 'tool.finished'])
 
 // IDs can exceed Number.MAX_SAFE_INTEGER. Only compare canonical decimal strings.
 export function applyEvent(task, event) {
+  if (event.v !== 1 || typeof event.event_id !== 'string' || !/^[1-9]\d*$/.test(event.event_id)) return 'reload'
+  const seen = BigInt(event.event_id) <= BigInt(task.cursor)
+  if (event.root_id !== task.root_id) return seen ? 'ignore' : 'reload'
   if (task.state !== 'active' && task.state !== 'waiting') return 'ignore'
-  if (event.v !== 1 || event.root_id !== task.root_id || event.task_id !== task.task.task_id
-    || event.attempt_no !== task.task.attempt_no || !/^[1-9]\d*$/.test(event.event_id)) return 'reload'
-  if (BigInt(event.event_id) <= BigInt(task.cursor)) return 'ignore'
+  if (event.task_id !== task.task.task_id || event.attempt_no !== task.task.attempt_no) return 'reload'
+  if (seen) return 'ignore'
   if (task.cursor !== event.previous || snapshotEvents.has(event.kind) || task.state === 'waiting') return 'reload'
   if (event.kind === 'task.started') {
-    if (task.task.state === 'running') return 'reload'
+    if (task.task.state === 'running' || task.activity?.some(a => a.kind === 'question.resumed')) return 'reload'
     task.task.state = 'running'
     task.progress = ''
     task.reasoning = ''
@@ -29,10 +33,12 @@ export function applyEvent(task, event) {
     const { kind, event_id, step_no, delta } = event
     if (!Array.isArray(task.activity)) return 'reload'
     if (modelStep && !['initial', 'summary', 'continuation'].includes(event.purpose)) return 'reload'
-    if (toolEvents.has(kind) || modelStep) {
-      if (!Number.isSafeInteger(step_no) || step_no < 1 || delta != null) return 'reload'
-    } else if (typeof delta !== 'string') return 'reload'
-    const item = { kind, event_id, step_no, delta }
+    if ((toolEvents.has(kind) || modelStep) && (!Number.isSafeInteger(step_no) || step_no < 1)) return 'reload'
+    if (kind === 'expert.intermediate' || kind === 'tool.delta') {
+      if (typeof delta !== 'string') return 'reload'
+    } else if (delta != null) return 'reload'
+    const { task_id, attempt_no, call_id, call_path, call_no, ordinal, wait_version } = event
+    const item = { kind, event_id, step_no, delta, task_id, attempt_no, call_id, call_path, call_no, ordinal, wait_version }
     if (modelStep) item.purpose = event.purpose
     if (event.tool) item.tool = event.tool
     task.activity.push(item)
@@ -41,8 +47,8 @@ export function applyEvent(task, event) {
   return 'applied'
 }
 
-export function subscribe(task, { reload, lost, connected, disconnected }) {
-  const source = new EventSource('/api/v1/tasks/' + task.root_id + '/stream?after=' + task.cursor)
+export function subscribe(task, path, { reload, lost, connected, disconnected }) {
+  const source = new EventSource('/api/v1/' + path + '/stream?after=' + task.cursor)
   const close = () => source.close()
   source.onopen = connected
   source.addEventListener('task', frame => {
@@ -55,8 +61,10 @@ export function subscribe(task, { reload, lost, connected, disconnected }) {
   })
   source.addEventListener('reset', frame => {
     close()
-    if (JSON.parse(frame.data).code === 'access_lost') lost()
-    else reload()
+    try {
+      if (JSON.parse(frame.data)?.code === 'access_lost') return lost()
+    } catch { /* Unknown reset frames also require a fresh snapshot. */ }
+    reload()
   })
   source.onerror = () => {
     close()
