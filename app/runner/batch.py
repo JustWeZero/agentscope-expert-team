@@ -110,7 +110,7 @@ async def invoke(turn, checkpoint, budget, step, expected, limit):
                     )
             except (CapabilityDenied, variables.VariableDenied) as exc:
                 raise tools.Denied from exc
-            public = not control
+            public = True
         else:
             with turn.authorized() as scope:
                 tools.authorize(turn, scope, binding)
@@ -174,7 +174,10 @@ async def invoke(turn, checkpoint, budget, step, expected, limit):
                     ),
                 )
             )
-            if not isinstance(bindings[i], discovery.Binding):
+            if (
+                not isinstance(bindings[i], discovery.Binding)
+                or outcomes[i].detail is not None
+            ):
                 persist(turn, pending, outcomes[i])
             turn._record("tool.finished", step=step, call_id=pending.id)
 

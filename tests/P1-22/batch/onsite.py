@@ -5,6 +5,8 @@ import json
 import os
 import sys
 from pathlib import Path
+from statistics import median
+from time import perf_counter
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
@@ -77,10 +79,10 @@ async def advertised(address):
         return (await transport.tools(peer))["lookup"]
 
 
-def configure(admin, expert, address):
+def configure(admin, expert, address, lazy):
     tool = Tool(
         spec=asyncio.run(advertised(address)),
-        load="preload",
+        load="lazy" if lazy else "preload",
         fields=("status", "value", "end"),
     )
     manifest = Manifest(name="read-only", endpoint=address, tools=(tool,))
@@ -104,26 +106,47 @@ def reply(self):
     assert self.authorized()
     model = self.server
     body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-    assert "lookup" in [t["function"]["name"] for t in body["tools"]]
+    name = "discover_capability" if model.lazy else "lookup"
+    declared = [t["function"]["name"] for t in body["tools"]]
+    assert name in declared and ("lookup" in declared) != model.lazy
     assert PRIVATE not in str(body)
     model.book.append(body)
     self.send_response(200)
     self.send_header("Content-Type", "text/event-stream")
     self.end_headers()
     generation = "gen_" + uuid4().hex
+    actions = {
+        1: {"action": "list"},
+        2: {"action": "inspect", "kind": "tool", "name": "lookup"},
+    }
+    gate = actions.get(len(model.book)) if model.lazy else None
+
+    def arguments(item):
+        if gate:
+            return gate
+        params = {"record_id": item}
+        if model.lazy:
+            return {
+                "action": "call",
+                "kind": "tool",
+                "name": "lookup",
+                "arguments": params,
+            }
+        return params
+
     calls = [
         {
             "index": i,
             "id": "call_" + item,
             "type": "function",
             "function": {
-                "name": "lookup",
-                "arguments": json.dumps({"record_id": item}),
+                "name": name,
+                "arguments": json.dumps(arguments(item)),
             },
         }
-        for i, item in enumerate(model.batch)
+        for i, item in enumerate([gate["action"]] if gate else model.batch)
     ]
-    final = body["messages"][-1]["role"] == "tool"
+    final = len(model.book) == (4 if model.lazy else 2)
 
     def frame(delta, reason):
         self.send(
@@ -189,15 +212,23 @@ def exercise(user, db, model, run, log, letters, parallel=False, cancel=False):
         assert len(model.book) == 1
         dual.emit("cancelled", started=log.entered, model_posts=1)
         return
-    assert len(model.book) == 2 and snapshot["state"] == "done"
+    assert (
+        len(model.book) == (4 if model.lazy else 2) and snapshot["state"] == "done"
+    ), snapshot["state"]
     results = [m for m in model.book[-1]["messages"] if m["role"] == "tool"]
+    if model.lazy:
+        assert [json.loads(m["content"])["operation"] for m in results[:2]] == [
+            "list",
+            "inspect",
+        ]
+        results = results[2:]
     ids = [m["tool_call_id"] for m in results]
     assert ids == ["call_" + letter for letter in letters]
     assert log.peak == (2 if parallel else 1), (log.entered, log.done, log.peak)
     assert log.done == (list("BA") if parallel else list(letters))
     receipts = db.execute(
         """SELECT ordinal,call_id,consumed_by IS NOT NULL FROM tool_call JOIN task USING(scope_id,task_id)
-           WHERE root_id=%s ORDER BY ordinal""",
+           WHERE root_id=%s AND call_id NOT IN ('call_list','call_inspect') ORDER BY ordinal""",
         (root,),
     ).fetchall()
     assert receipts == [(i, item, True) for i, item in enumerate(ids)]
@@ -205,6 +236,9 @@ def exercise(user, db, model, run, log, letters, parallel=False, cancel=False):
         PRIVATE not in str(snapshot) and PRIVATE not in user.get(path + "/events").text
     )
     items = [a["tool"] for a in snapshot["activity"] if a["kind"] == "tool.finished"]
+    if model.lazy:
+        assert all(not (item or {}).get("detail") for item in items[:2])
+        items = items[2:]
     if "E" in letters:
         assert (
             "error" in json.loads(results[0]["content"])
@@ -231,7 +265,23 @@ def exercise(user, db, model, run, log, letters, parallel=False, cancel=False):
     return items[-1]["result_ref"]
 
 
-def check():
+def timing(user, target, ref):
+    for offset in (0, -4096):
+        samples = []
+        for _ in range(5):
+            start = perf_counter()
+            segment = user.get(target, params=ref | {"offset": offset, "limit": 4096})
+            samples.append(round(1000 * (perf_counter() - start), 2))
+            assert segment.status_code == 200 and len(segment.json()["text"]) == 4096
+            assert (TAIL in segment.text) == (
+                offset < 0
+            ) and PRIVATE not in segment.text
+        dual.emit(
+            "timing", offset=offset, samples_ms=samples, median_ms=median(samples)
+        )
+
+
+def check(lazy=False):
     log = SimpleNamespace()
     with (
         patch.object(protocol, "application", application),
@@ -240,9 +290,11 @@ def check():
         dual.session() as (_, _, user, admin, _, _, model, run),
         patch.object(dual.Handler, "reply", reply),
     ):
-        pid = configure(admin, model.expert, address)
-        exercise(user, admin, model, run, log, "AB")
-        exercise(user, admin, model, run, log, "AB", parallel=True)
+        model.lazy = lazy
+        pid = configure(admin, model.expert, address, lazy)
+        if not lazy:
+            exercise(user, admin, model, run, log, "AB")
+            exercise(user, admin, model, run, log, "AB", parallel=True)
         ref = exercise(user, admin, model, run, log, "EL")
         root = ref.pop("root_id")
         target = f"tasks/{root}/results/{ref.pop('ref')}"
@@ -252,12 +304,15 @@ def check():
             and TAIL in result.text
             and PRIVATE not in result.text
         )
-        exercise(user, admin, model, run, log, "AB", cancel=True)
+        timing(user, target, ref)
+        if not lazy:
+            exercise(user, admin, model, run, log, "AB", cancel=True)
         with scoped(admin, dual.SCOPE):
             capabilities.enable(admin, dual.SCOPE, pid, 2, False)
         assert user.get(target, params=ref).status_code == 404
         dual.emit(
             "PASS",
+            lazy=lazy,
             tail=TAIL,
             after_revoke=404,
             total=result.json()["total"],
@@ -268,4 +323,4 @@ def check():
 
 
 if __name__ == "__main__":
-    check()
+    check("--lazy" in sys.argv)

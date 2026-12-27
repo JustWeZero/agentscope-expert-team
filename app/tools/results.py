@@ -50,7 +50,7 @@ class Outcome:
 
 def disclose(data, *, public, chars=512, control=False):
     """Keep short, successful responses wire-compatible with the read adapter."""
-    if control and (data.get("operation") in ("list", "inspect") or "error" in data):
+    if control and data.get("operation") != "call":
         # A discovery response belongs only to the authorized model context.
         private = encode(data)
         if len(private) > 32000:
@@ -74,7 +74,9 @@ def disclose(data, *, public, chars=512, control=False):
             "value": full[:chars],
             "truncated": True,
             "total": len(full),
-            "hint": "已截断，请按任务内结果版本分段读取。",
+            "hint": "已截断，请按任务内结果版本分段读取。"
+            if public
+            else "结果已截断。",
         }
     structured = value if isinstance(value, dict) else {"value": value}
     if not public or len(encode(structured).encode()) > 4096:
