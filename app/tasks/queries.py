@@ -214,6 +214,8 @@ def prior_turns(
             LEFT JOIN expert_output o ON (o.scope_id,o.task_id,o.attempt_no,o.event_id)=
                 (e.scope_id,e.task_id,e.attempt_no,e.event_id)
             WHERE r.scope_id=%s AND r.conversation_id=%s AND r.root_id<%s
+              AND t.task_id=(SELECT min(a.task_id) FROM task a WHERE
+                   (a.scope_id,a.root_id,a.revision_no)=(r.scope_id,r.root_id,r.revision_no))
               AND t.resource_id=%s AND t.version=%s AND r.root_id>%s
               AND (%s::bigint IS NULL OR (to_jsonb(r)->>'instance_id')::bigint=%s)
             ORDER BY r.root_id
@@ -654,6 +656,8 @@ def conversations(db: Connection, scope: int):
                (r.scope_id,recent.first_root)
            JOIN revision rev ON (rev.scope_id,rev.root_id,rev.revision_no)=
                (first_turn.scope_id,first_turn.root_id,first_turn.revision_no)
+           WHERE t.task_id=(SELECT min(a.task_id) FROM task a WHERE
+                 (a.scope_id,a.root_id,a.revision_no)=(r.scope_id,r.root_id,r.revision_no))
            ORDER BY r.root_id DESC""",
         (scope,),
     ).fetchall()

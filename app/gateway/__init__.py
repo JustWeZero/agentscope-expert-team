@@ -134,6 +134,8 @@ class Turn:
                    JOIN task t USING(scope_id,root_id,revision_no)
                    WHERE cs.scope_id=%s AND r.conversation_id=%s AND cs.root_id<%s
                      AND r.state='done' AND t.resource_id=%s AND t.version=%s
+                     AND t.task_id=(SELECT min(a.task_id) FROM task a WHERE
+                          (a.scope_id,a.root_id,a.revision_no)=(r.scope_id,r.root_id,r.revision_no))
                      AND (%s::bigint IS NULL OR (to_jsonb(r)->>'instance_id')::bigint=%s)
                    ORDER BY cs.root_id DESC LIMIT 1""",
                 (

@@ -334,6 +334,8 @@ def _create(db: Connection, s: int, body: Submit, digest: bytes) -> tuple[int, i
             FROM root_task r JOIN task t USING(scope_id,root_id,revision_no)
             LEFT JOIN preset_release b USING(scope_id,resource_id,version)
             WHERE r.scope_id=%s AND r.conversation_id=%s
+              AND t.task_id=(SELECT min(a.task_id) FROM task a WHERE
+                   (a.scope_id,a.root_id,a.revision_no)=(r.scope_id,r.root_id,r.revision_no))
               AND (%s OR b.resource_id IS NOT NULL)
             """,
             (resource_id, body.version, s, conversation_id, release[1] is not None),
