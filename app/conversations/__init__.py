@@ -17,6 +17,8 @@ def fingerprint(selection, permissions, images):
     reference = selection.model_dump(mode="json")
     if selection.instance is None:
         reference.pop("instance")
+    if not selection.read_only:
+        reference.pop("read_only")
     encoded = json.dumps(
         [reference, permissions, images],
         sort_keys=True,
@@ -65,9 +67,13 @@ def targets(auth, user, selected=None):
             has_tools = bool(content.tools)
             if options is None:
                 options = list_options(auth, user)
-            summary = agents._summarize(
-                *agents._visible(agents._selected(content), options)
-            )
+            visible, unavailable = agents._visible(agents._selected(content), options)
+            if getattr(selected, "read_only", False):
+                from app.gateway.policy import preview_options
+
+                visible = preview_options(visible)
+                has_tools = any(item.ref in content.tools for item in visible)
+            summary = agents._summarize(visible, unavailable)
             if summary.unavailable:
                 continue
         images = supports_images(auth, sid, rid, version)
@@ -155,6 +161,7 @@ def preview(db, auth, user, body):
             fields.append("authorized_mcp_arguments")
     return {
         "fingerprint": fingerprint(selected, permissions, target["images"]),
+        "read_only": selected.read_only,
         "permissions": permissions,
         "recipients": permissions["recipients"],
         "writable": permissions["writable_objects"],
@@ -163,7 +170,13 @@ def preview(db, auth, user, body):
 
 
 def authorize(db, auth, user, body):
-    if not (body.mode or body.fingerprint or body.attachments or body.instance):
+    if not (
+        body.mode
+        or body.fingerprint
+        or body.attachments
+        or body.instance
+        or body.read_only
+    ):
         if not auth.execute("SELECT to_regclass('chat_target') IS NOT NULL").fetchone()[
             0
         ]:

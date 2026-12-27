@@ -56,10 +56,12 @@ def needs_discovery(db, scope, refs, skills) -> bool:
 
 
 def _verified(turn, scope, binding, reply_id, call):
+    from app.gateway.policy import current_plan, effective
     from app.tools import digest
 
     if (
-        bound(turn.db, scope, int(turn.msg.resource_id), turn.msg.version) != binding
+        not current_plan(turn)
+        or bound(turn.db, scope, int(turn.msg.resource_id), turn.msg.version) != binding
         or call["function"]["name"] != NAME
     ):
         raise capabilities.CapabilityDenied("discovery tool unavailable")
@@ -84,7 +86,7 @@ def _verified(turn, scope, binding, reply_id, call):
     refs = capabilities.expert_refs(
         turn.db, scope, int(turn.msg.resource_id), turn.msg.version
     )
-    return refs, signature
+    return effective(turn.db, turn.msg).discovery(*refs), signature
 
 
 def _earlier(turn, action, kind=None, name=None, fingerprint=None) -> bool:

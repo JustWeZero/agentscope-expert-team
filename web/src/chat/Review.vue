@@ -39,6 +39,7 @@ defineExpose({ review, finish })
       </header>
       <div class="scope" v-if="scope && target">
         <h3>{{ target.name }} · {{ version(target) }} · {{ modes[mode] }}</h3>
+        <p v-if="scope.read_only">本次只读，所有委派步骤都受此限制。</p>
         <p>发送后，目标可在以下范围内处理本次消息和附件。</p>
         <dl>
           <dt>可写对象</dt><dd>{{ scope.writable.join('、') || '无' }}</dd>

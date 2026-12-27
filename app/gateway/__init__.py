@@ -174,7 +174,7 @@ class Turn:
             )
             from app.tools import declarations, visible
 
-            self.tools = visible(self.db, scope, expert)
+            self.tools = visible(self.db, scope, expert, self.msg)
             if self.tools:
                 prompt = prompt.model_copy(update={"tools": declarations(self.tools)})
             if self.instance_id is not None and self.msg.attempt_no > 1:

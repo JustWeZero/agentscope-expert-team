@@ -13,7 +13,7 @@ export function supports(mode, target) {
 }
 
 export function initialFingerprint(body, target) {
-  if (body.mode !== 'chat' || body.conversation_id || body.attachments || body.draft_id
+  if (body.read_only || body.mode !== 'chat' || body.conversation_id || body.attachments || body.draft_id
     || !same(target, body) || target.kind !== 'native') return
   const scope = target.permissions
   if (!scope.writable_objects.length && !scope.recipients.length && !scope.external_targets.length) {
@@ -63,6 +63,7 @@ async function textTooLong(file) {
 export function useChat(request, failure) {
   const targets = ref([])
   const mode = ref('chat')
+  const readOnly = ref(false)
   const selection = ref()
   const target = computed(() => targets.value.find(item => same(item, selection.value)))
   const ordinary = computed(() => ordinaryOptions(targets.value))
@@ -134,6 +135,7 @@ export function useChat(request, failure) {
   function payload(conversation) {
     return {
       ...selection.value, mode: mode.value, conversation_id: conversation,
+      ...(readOnly.value && { read_only: true }),
       ...(files.value.length && {
         draft_id: draftId,
         attachments: files.value.map(({ file_id, version }) => ({ file_id, version })),
@@ -141,5 +143,5 @@ export function useChat(request, failure) {
     }
   }
 
-  return { targets, ordinary, mode, target, selection, files, uploading, blocked, reset, remove, upload, payload }
+  return { targets, ordinary, mode, readOnly, target, selection, files, uploading, blocked, reset, remove, upload, payload }
 }
