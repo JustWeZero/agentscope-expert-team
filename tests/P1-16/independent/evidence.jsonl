@@ -1,0 +1,5 @@
+{"head":"d74b778","case":"shared_browser","register":201,"close":503,"close_code":"unavailable","close_request_id":"dfc535b2408d41759c9361164b9f08f5","database_sqlstate":"40P01","result":"FAIL"}
+{"head":"87d5afa","fix":"03d46af","case":"shared_browser","register":201,"close":401,"close_code":"unauthenticated","close_request_id":"f21466d5a9c148a2a87afa6f775b7c2f","result":"PASS"}
+{"head":"87d5afa","case":"policy_first","close":200,"register":403,"register_code":"registration_closed","register_request_id":"28bd4d83897d4e7c84fc5b073cf6e23a","invitation_redeemed":false,"existing_member_login":200,"result":"PASS"}
+{"head":"87d5afa","case":"single_token","register":[201,403],"loser_code":"invalid_invite","loser_request_id":"a3881e70d4e44b30a2e764650cb0ab88","new_accounts":1,"new_personal_workspaces":1,"result":"PASS"}
+{"head":"87d5afa","case":"two_tokens_same_address","register":[201,409],"loser_code":"account_exists","loser_request_id":"e690c201826841e9ae6d330b88d70eda","new_accounts":1,"new_personal_workspaces":1,"result":"PASS"}
