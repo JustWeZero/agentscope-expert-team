@@ -1,6 +1,7 @@
 """X14. Issue two authenticated trials, hide one, and stop each by its exact receipt."""
 
 import os
+import runpy
 import secrets
 import sys
 from pathlib import Path
@@ -8,6 +9,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
+from pydantic import SecretStr
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "P2-01/web"))
@@ -20,10 +22,14 @@ from verify import (
     register,
     response,
     save,
-    seed,
+    Broker,
+    Connection,
+    publish,
+    scope,
 )
 
 lab.OUT = HERE / ".runtime"
+peer = runpy.run_path(str(HERE.parents[1] / "P1-20/protocol/peer.py"))["peer"]
 
 
 def run(tag):
@@ -33,13 +39,36 @@ def run(tag):
         patch.dict(os.environ, TASK_ADMISSION_OPEN="1"),
         lab.environment(tag) as (url, db, key, emit),
         lab.client(url) as owner,
+        peer() as model,
         sync_playwright() as pw,
         pw.chromium.launch() as browser,
     ):
         admin = owner.post("auth/setup", json=credentials("owner") | {"setup_key": key})
         assert admin.status_code == 201
         page, member = register(browser, url, "tester")
-        seed(db, admin.json(), member)
+        route = Connection(
+            scope(db, member),
+            uuid4(),
+            "fixture",
+            model.model,
+            "controlled",
+            model.base + "/chat/completions",
+            uuid4(),
+            True,
+            False,
+        )
+        publish(
+            db,
+            scope(db, admin.json()),
+            Broker("controlled", [(route, SecretStr(model.secret))]),
+            route,
+            name="试跑测试模型",
+            context_limit=2048,
+        )
+        db.execute(
+            "INSERT INTO queue_policy VALUES(1,%s,true,20,20,'sandbox')",
+            (member["workspace_id"],),
+        )
         db.execute(
             """INSERT INTO executor VALUES(%s,sha256(%s),1,'direct','sandbox',
                clock_timestamp()+interval '5 minutes',gen_random_uuid(),gen_random_uuid(),true)""",
@@ -67,18 +96,16 @@ def run(tag):
             dialog.get_by_label("试跑输入").fill(text)
             with response(page, "POST", "/trials/plan") as plan:
                 button(dialog, "核对本次权限").click()
-            assert plan.value.status == 200
+            assert plan.value.status == 201, plan.value.text()
             result = plan.value.json()
-            assert (
-                result["mode"] == "simulate" and result["revision"] == draft["revision"]
-            )
+            assert result["mode"] == "simulate" and result["revision"] == 1
             assert result["external_fields"]
             expect(dialog.get_by_text("外发字段", exact=False)).to_be_visible()
             assert text not in str(read("conversations"))
             dialog.screenshot(path=out / "plan.png")
             with response(page, "POST", "/trials") as created:
                 button(dialog, "开始模拟试跑").click()
-            assert created.value.status in (200, 201)
+            assert created.value.status == 201, created.value.text()
             item = created.value.json()
             assert item["agent_id"] == draft["id"]
             expect(button(dialog, "停止试跑")).to_be_enabled()
@@ -112,6 +139,7 @@ def run(tag):
         dialog.screenshot(path=out / "separate.png")
         stop(first)
         assert not errors, errors
+        assert not model.book
         assert "只用于试跑" not in str(read("conversations"))
         assert db.execute("select count(*) from model_call").fetchone() == (0,)
         emit("isolated", trials=2, hidden_kept_running=True, stopped=2, model_calls=0)

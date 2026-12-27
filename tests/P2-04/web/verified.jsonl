@@ -1,0 +1,27 @@
+{"utc": "2026-12-27T19:16:23.392863+00:00", "case": "http", "path": "/api/v1/trials", "method": "GET", "status": 200, "request_id": "1969dfed6e4f482383115b020d87bb75", "ms": 98.61810004804283}
+{"utc": "2026-12-27T19:16:23.641181+00:00", "case": "http", "path": "/api/v1/trials/plan", "method": "POST", "status": 201, "request_id": "40b1aedf5ddf4dd69cdd0f174319447a", "ms": 152.34239998972043}
+{"utc": "2026-12-27T19:16:24.286611+00:00", "case": "http", "path": "/api/v1/trials", "method": "POST", "status": 201, "request_id": "cc0b97cac9cd4962a8bd7020757d9733", "ms": 346.5742999687791}
+{"utc": "2026-12-27T19:16:24.541790+00:00", "case": "http", "path": "/api/v1/trials/1", "method": "GET", "status": 200, "request_id": "a0f84e5fc3964f14b3a2acbad7f9cc19", "ms": 250.5411999882199}
+{"utc": "2026-12-27T19:16:24.638636+00:00", "case": "http", "path": "/api/v1/trials", "method": "GET", "status": 200, "request_id": "6cc0a5d068b649e68ade7805034616ee", "ms": 93.38269999716431}
+{"utc": "2026-12-27T19:16:25.266952+00:00", "case": "http", "path": "/api/v1/trials/1/clear", "method": "POST", "status": 204, "request_id": "252b9b02ac174c25909872e555778d6a", "ms": 95.80830001505092}
+{"utc": "2026-12-27T19:16:25.324757+00:00", "case": "http", "path": "/api/v1/trials", "method": "GET", "status": 200, "request_id": "6cc290016971458f837f7dd506036c2f", "ms": 56.76319997292012}
+{"utc": "2026-12-27T19:16:25.524195+00:00", "case": "http", "path": "/api/v1/trials/1", "method": "GET", "status": 200, "request_id": "89b1c0e84b4b4b34b81edae43227f6a1", "ms": 140.84680000087246}
+{"utc": "2026-12-27T19:16:25.587714+00:00", "case": "http", "path": "/api/v1/trials", "method": "GET", "status": 200, "request_id": "af6b3c77ddcc4daab2e9258785fdad6f", "ms": 59.61820000084117}
+{"utc": "2026-12-27T19:16:25.737751+00:00", "case": "http", "path": "/api/v1/trials/plan", "method": "POST", "status": 201, "request_id": "53be293ad4f646b889c0de4a49155566", "ms": 116.87050003092736}
+{"utc": "2026-12-27T19:16:26.211523+00:00", "case": "http", "path": "/api/v1/trials", "method": "POST", "status": 201, "request_id": "f647ee8fe56c4907a8191b1e1a5dff22", "ms": 223.7141999648884}
+{"utc": "2026-12-27T19:16:26.382455+00:00", "case": "http", "path": "/api/v1/trials/2", "method": "GET", "status": 200, "request_id": "7f8875a78b9447ed8ddf52e2ff972e99", "ms": 168.82310004439205}
+{"utc": "2026-12-27T19:16:26.453147+00:00", "case": "http", "path": "/api/v1/trials", "method": "GET", "status": 200, "request_id": "4a7a3a41688d4e35b7c7322d6fa1d854", "ms": 68.13660002080724}
+{"utc": "2026-12-27T19:16:26.668546+00:00", "case": "http", "path": "/api/v1/trials/2/stop", "method": "POST", "status": 200, "request_id": "f4c7e8ea9fb64b479095468434a15904", "ms": 97.04230003990233}
+{"utc": "2026-12-27T19:16:26.824705+00:00", "case": "http", "path": "/api/v1/trials/2", "method": "GET", "status": 200, "request_id": "0e329ccea98248b58fd4b212bbad0d66", "ms": 154.33410002151504}
+{"utc": "2026-12-27T19:16:26.906080+00:00", "case": "http", "path": "/api/v1/trials", "method": "GET", "status": 200, "request_id": "ec8af71acefd4855b6982e8b0433c7fa", "ms": 78.91009998274967}
+{"utc": "2026-12-27T19:16:27.024027+00:00", "case": "http", "path": "/api/v1/trials/2", "method": "GET", "status": 200, "request_id": "7639d792d9484a879ddf4836353276ff", "ms": 141.4076999644749}
+{"utc": "2026-12-27T19:16:27.173883+00:00", "case": "http", "path": "/api/v1/trials/1", "method": "GET", "status": 200, "request_id": "99703aa265b1444583bf34999ea9fca9", "ms": 144.54409998143092}
+{"utc": "2026-12-27T19:16:27.274083+00:00", "case": "http", "path": "/api/v1/trials", "method": "GET", "status": 200, "request_id": "8c848313ac214b9b96e3f466ce9dc51b", "ms": 86.90890000434592}
+{"utc": "2026-12-27T19:16:27.424877+00:00", "case": "http", "path": "/api/v1/trials/2", "method": "GET", "status": 200, "request_id": "aaacdd14ecca4de6a6a0fc68afaa5086", "ms": 147.80909998808056}
+{"utc": "2026-12-27T19:16:27.611601+00:00", "case": "http", "path": "/api/v1/trials/1", "method": "GET", "status": 200, "request_id": "5b46c482012a4703a98669a1858af98b", "ms": 172.4337000050582}
+{"utc": "2026-12-27T19:16:27.888537+00:00", "case": "http", "path": "/api/v1/trials/1/stop", "method": "POST", "status": 200, "request_id": "170110e55ad04306a5d733e07b38ffed", "ms": 100.19290004856884}
+{"utc": "2026-12-27T19:16:28.058046+00:00", "case": "http", "path": "/api/v1/trials/1", "method": "GET", "status": 200, "request_id": "4653859692e24759bf61da9311d2e5a7", "ms": 167.25339996628463}
+{"utc": "2026-12-27T19:16:28.140763+00:00", "case": "http", "path": "/api/v1/trials", "method": "GET", "status": 200, "request_id": "0f7f44fb948f474fbe64385245846ead", "ms": 81.05750003596768}
+{"utc": "2026-12-27T19:16:28.270316+00:00", "case": "http", "path": "/api/v1/trials/1", "method": "GET", "status": 200, "request_id": "2f3d83c10c6947dc9168cfec41d18590", "ms": 151.55119996052235}
+{"utc": "2026-12-27T19:16:28.398986+00:00", "case": "isolated", "trials": 2, "hidden_kept_running": true, "stopped": 2, "model_calls": 0}
+{"utc": "2026-12-27T19:16:29.573244+00:00", "case": "PASS", "shutdown": true}

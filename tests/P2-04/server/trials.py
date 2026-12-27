@@ -1,6 +1,5 @@
 """Run draft trials through the real task ledger, runner and loopback provider."""
 
-import asyncio
 import json
 import os
 import runpy
@@ -10,6 +9,7 @@ from contextlib import nullcontext
 from datetime import timedelta
 from pathlib import Path
 from time import monotonic, sleep
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
@@ -155,11 +155,15 @@ def execution(
         def __init__(self):
             self.holder = holder
             self.hello = {"interval": 10}
+            self.proc = SimpleNamespace(poll=lambda: None)
+
+        def claim(self):
+            return ticket
 
         def call(self, action, **args):
             if action == "open":
                 return 1, None
-            if action == "release":
+            if action in ("release", "detach"):
                 return None
             if action == "renew":
                 assert queue.apply(db, holder, ticket, "renew")
@@ -171,8 +175,8 @@ def execution(
         nonlocal dispatch
         dispatch = delegate
         assert report["agentscope"] == "2.0.13"
-        result = asyncio.run(runner.execute(Slot(), db, gateway, store, ticket))
-        assert result == outcome, result
+        result = runner.run_once(Slot(), db, gateway, store)
+        assert result["outcome"] == outcome, result
 
     dispatch = None
     with (
@@ -399,9 +403,20 @@ def flow(browser, other, owner, db, gateway, store, peer_server, draft):
     assert owner.execute("SELECT count(*) FROM formal_model_usage").fetchone() == (0,)
 
     current = browser.get(f"/api/v1/agents/{draft}/draft")
+    assert owner.execute(
+        "SELECT state FROM root_task WHERE root_id=%s", (int(late["root_id"]),)
+    ).fetchone() == ("failed",)
+    released = browser.post(
+        f"/api/v1/agents/{draft}/releases",
+        headers={"If-Match": current.headers["ETag"]},
+        json={"name": "试跑失败后发布"},
+    )
+    assert released.status_code == 200, released.text
+    assert released.json()["revision"] == 2
+    emit("publish_after_failure", version=1, draft_revision=2)
     updated = browser.put(
         f"/api/v1/agents/{draft}/draft",
-        headers={"If-Match": current.headers["ETag"]},
+        headers={"If-Match": released.headers["ETag"]},
         json={**current.json()["content"], "instructions": "新稿。"},
     )
     assert updated.status_code == 200, updated.text
@@ -424,7 +439,7 @@ def flow(browser, other, owner, db, gateway, store, peer_server, draft):
         "POST",
         f"{PATH}/plan",
         status=201,
-        body={"agent_id": draft, "revision": 2, "mode": "live", "message": "改稿后"},
+        body={"agent_id": draft, "revision": 3, "mode": "live", "message": "改稿后"},
     )
     model_ref = updated.json()["content"]["model"]
     owner.execute(
