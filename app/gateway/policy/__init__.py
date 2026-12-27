@@ -73,6 +73,24 @@ def effective(db, msg) -> Policy:
     if row is None:
         raise Blocked("forbidden")
     read_only, names, parent = row
+    if (
+        parent is not None
+        and db.execute("SELECT to_regclass('task_barrier')").fetchone()[0]
+    ):
+        from app.tasks.edges import status
+
+        gate = status(db, (int(msg.scope_id), int(msg.task_id), msg.attempt_no))
+        if gate == "blocked":
+            raise Blocked("forbidden")
+        if gate == "waiting":
+            # Preparation can use local reads. No remote capability or mutation
+            # is advertised until every pinned prerequisite has succeeded.
+            read_only = True
+            names = (
+                READ_ONLY_NATIVE
+                if names is None
+                else READ_ONLY_NATIVE.intersection(names)
+            )
     return Policy(
         read_only, None if names is None else frozenset(names), parent is not None
     )

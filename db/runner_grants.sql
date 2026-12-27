@@ -69,3 +69,12 @@ GRANT EXECUTE ON FUNCTION goal_valid(bigint,bigint) TO aet_runner;
 GRANT EXECUTE ON FUNCTION goal_task_valid(bigint,bigint) TO aet_runner;
 GRANT SELECT ON task_tool_policy TO aet_runner;
 GRANT SELECT,INSERT ON delegated_tools TO aet_runner;
+
+-- Trusted batch admission only. A guest process never receives this role.
+GRANT SELECT, INSERT ON delegation_batch,delegation_step,task_barrier,delegation_wait TO aet_runner;
+GRANT EXECUTE ON FUNCTION barrier_status(bigint,bigint,integer,text) TO aet_runner;
+GRANT INSERT(scope_id,root_id,revision_no,stop_epoch,resource_id,version) ON task TO aet_runner;
+GRANT INSERT(scope_id,task_id,attempt_no) ON attempt TO aet_runner;
+GRANT SELECT, INSERT ON task_edge,task_instance TO aet_runner;
+GRANT SELECT, INSERT(scope_id,conversation_id,resource_id,version) ON chat_instance TO aet_runner;
+GRANT INSERT(scope_id,task_id,attempt_no,event_id,action,action_version) ON outbox TO aet_runner;
