@@ -17,3 +17,10 @@ GRANT SELECT, INSERT (org_id,workspace_id,principal_id,issued_by), DELETE
 GRANT SELECT, INSERT, UPDATE (png) ON member_avatar TO aet_identity;
 GRANT SELECT, INSERT (token_hash, org_id, principal_id, workspace_id, name, expires_at),
     UPDATE (revoked_at) ON personal_api_key TO aet_identity;
+
+GRANT UPDATE (is_admin) ON principal TO aet_identity;
+GRANT SELECT, INSERT, UPDATE (send_mode) ON account_preference TO aet_identity;
+GRANT SELECT, INSERT (org_id,owner_id,name,body), UPDATE (name,body,version), DELETE
+    ON prompt_template TO aet_identity;
+GRANT INSERT (scope_id,channel,operation,resource_id,version,outcome)
+    ON management_event TO aet_identity;

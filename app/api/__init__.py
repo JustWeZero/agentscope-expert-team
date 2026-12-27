@@ -17,7 +17,7 @@ from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException
 
 from app import events as subscription
-from app import identity, members
+from app import identity, members, preferences
 from app.identity import Rejected, registration, tokens
 from app.members import avatar
 from app.spaces import management
@@ -279,6 +279,37 @@ def login(body: Login, request: Request, response: Response):
 def me(request: Request):
     with connect() as db:
         return current_identity(db, request).public()
+
+
+@app.get("/api/v1/settings")
+def settings(request: Request):
+    with connect() as db, db.transaction():
+        return preferences.read(db, current_identity(db, request))
+
+
+@app.patch("/api/v1/settings")
+def update_settings(body: preferences.Preferences, request: Request):
+    with connect() as db:
+        return preferences.write(db, lambda: current_identity(db, request), body)
+
+
+@app.post("/api/v1/settings/prompts", status_code=201)
+def create_prompt(body: preferences.CreatePrompt, request: Request):
+    with connect() as db:
+        return preferences.write(db, lambda: current_identity(db, request), body)
+
+
+@app.patch("/api/v1/settings/prompts/{prompt_id}")
+def edit_prompt(prompt_id: tasks.Id, body: preferences.Prompt, request: Request):
+    with connect() as db:
+        return preferences.write(db, lambda: current_identity(db, request), body, int(prompt_id))
+
+
+@app.delete("/api/v1/settings/prompts/{prompt_id}", status_code=204)
+def delete_prompt(prompt_id: tasks.Id, request: Request):
+    with connect() as db:
+        preferences.write(db, lambda: current_identity(db, request), None, int(prompt_id))
+    return Response(status_code=204)
 
 
 @contextmanager

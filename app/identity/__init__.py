@@ -138,7 +138,7 @@ def resolve(
         JOIN local_account a USING(org_id, principal_id)
         WHERE m.org_id=%s AND m.principal_id=%s AND m.enabled AND w.archived_at IS NULL
         ORDER BY w.kind='public' DESC, w.workspace_id
-        FOR SHARE OF m
+        FOR SHARE OF m,p
     """,
         (org, person),
     ).fetchall()

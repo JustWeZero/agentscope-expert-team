@@ -3,12 +3,15 @@
 from dataclasses import dataclass
 from typing import Literal
 
+from psycopg import Connection
+
 from app.identity import Identity
 
 Kind = Literal[
     "connection", "credential", "model", "preference", "prompt", "tool", "variable"
 ]
 Action = Literal["read", "edit", "delete"]
+Channel = Literal["api", "tool"]
 
 
 @dataclass(frozen=True)
@@ -48,4 +51,27 @@ def allowed(user: Identity, action: Action, target: Personal | Preset | Shared) 
         space.kind != "personal"
         and target.workspace_id == scope.workspace_id
         and (space.is_admin or (action == "read" and target.published))
+    )
+
+
+def audit(
+    db: Connection,
+    user: Identity,
+    channel: Channel,
+    operation: str,
+    permitted: bool,
+    resource_id: int | None = None,
+    version: int | None = None,
+) -> None:
+    db.execute(
+        """INSERT INTO management_event(scope_id,channel,operation,resource_id,version,outcome)
+           VALUES (%s,%s,%s,%s,%s,%s)""",
+        (
+            user.scope.scope_id,
+            channel,
+            operation,
+            resource_id,
+            version,
+            "allowed" if permitted else "denied",
+        ),
     )

@@ -5,6 +5,7 @@ from typing import Literal
 
 from psycopg import Connection
 
+from app.access import Preset, allowed, audit
 from app.identity import (
     Identity,
     Rejected,
@@ -28,7 +29,7 @@ def mode(db: Connection) -> Mode:
 
 def manager(db: Connection, session: str) -> Identity:
     user = authenticate(db, session)
-    if user.role not in ("owner", "admin"):
+    if not allowed(user, "edit", Preset(user.scope.org_id, False)):
         raise Rejected(403, "registration_forbidden", "仅组织管理员可管理注册和邀请。")
     return user
 
@@ -41,6 +42,7 @@ def change_mode(db: Connection, session: str, value: Mode) -> Mode:
             "UPDATE organization SET registration_mode=%s WHERE org_id=%s",
             (value, user.scope.org_id),
         )
+        audit(db, user, "api", "registration.update", True)
         return value
 
 
@@ -74,6 +76,7 @@ def invite(db: Connection, session: str, email: str, role: Role) -> dict:
             """,
             (token_hash(token), org, user.scope.principal_id, email, role),
         ).fetchone()
+        audit(db, user, "api", "registration.invite", True, invitation)
         return {
             "invitation_id": str(invitation),
             "invite_token": token,
