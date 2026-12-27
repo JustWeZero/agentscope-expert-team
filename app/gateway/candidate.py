@@ -60,11 +60,11 @@ def _verify(raw, reply_id, name, message, transcript):
     _require(bool(transcript))
     results = {}
     pending = []
+    expected = []
     blocks = iter(assistant.content)
     for i, item in enumerate(transcript):
-        # A P1-15b generation may request exactly one external operation.
-        if i % 2:
-            (call,) = transcript[i - 1]["tool_calls"]
+        if expected:
+            call = expected.pop()
             block = next(blocks, None)
             _require(
                 item["role"] == "tool"
@@ -88,47 +88,53 @@ def _verify(raw, reply_id, name, message, transcript):
                 and item["content"].strip()
             )
             continue
-        (call,) = item["tool_calls"]
-        fn = call["function"]
-        args = parse_json(fn["arguments"])
-        block = next(blocks, None)
         awaiting = i == len(transcript) - 1
-        # AgentScope emits a new JSON string, including its own whitespace.
-        # Never substitute it for the vendor's original wire arguments.
-        _require(
-            isinstance(args, dict)
-            and call["type"] == "function"
-            and isinstance(block, ToolCallBlock)
-            and block.id == call["id"]
-            and block.id not in results
-            and block.name == fn["name"]
-            and block.input == json.dumps(args, ensure_ascii=False, allow_nan=False)
-            and block.state == ("submitted" if awaiting else "finished")
-            and not block.suggested_rules
-        )
-        if awaiting:
-            pending.append(block)
+        calls = item["tool_calls"]
+        _require(len({call["id"] for call in calls}) == len(calls))
+        for call in calls:
+            fn = call["function"]
+            args = parse_json(fn["arguments"])
+            block = next(blocks, None)
+            _require(
+                isinstance(args, dict)
+                and call["type"] == "function"
+                and isinstance(block, ToolCallBlock)
+                and block.id == call["id"]
+                and block.id not in results
+                and block.name == fn["name"]
+                and block.input == json.dumps(args, ensure_ascii=False, allow_nan=False)
+                and block.state == ("submitted" if awaiting else "finished")
+                and not block.suggested_rules
+            )
+            if awaiting:
+                pending.append(block)
+        if not awaiting:
+            expected = list(reversed(calls))
     generations = sum(item["role"] == "assistant" for item in transcript)
     _require(
-        next(blocks, None) is None
+        not expected
+        and next(blocks, None) is None
         and agent.get_unfinished_tool_calls(name) == pending
         and agent.get_awaiting_tool_calls(name) == pending
-        and agent.cur_iter == generations - len(pending)
+        and agent.cur_iter == generations - bool(pending)
     )
     return agent, pending, results
 
 
 def _continuity(agent, previous, exchanges):
     """Only a saved receipt for this exact pending call can advance the reply."""
-    (call,) = previous.pending
+    ids = [call.id for call in previous.pending]
+    tail = exchanges[-len(ids) :]
     before = AgentState.model_validate(previous.agent_state)
     _require(
         agent.session_id == before.session_id
         and agent.reply_id == previous.reply_id == before.reply_id
         and agent.context[0] == before.context[0]
-        and list(exchanges[:-1]) == previous.context["transcript"]
-        and exchanges[-1]["tool_call_id"] == call.id
-        and previous.receipts == {call.id: exchanges[-1]["content"]}
+        and ids
+        and list(exchanges[: -len(ids)]) == previous.context["transcript"]
+        and [item["tool_call_id"] for item in tail] == ids
+        and previous.receipts
+        == {item["tool_call_id"]: item["content"] for item in tail}
     )
 
 
@@ -145,7 +151,7 @@ def verify_feedback(reply, previous, transcript):
     _continuity(agent, previous, transcript)
     _require(
         not pending
-        and feedback.consumed == list(previous.receipts)
+        and feedback.consumed == [p.id for p in previous.pending]
         and results == previous.results | previous.receipts
     )
 
@@ -186,7 +192,13 @@ def verified_turn(
         context={"request_id": str(request_id), "transcript": list(transcript)},
         results=results,
         pending=[
-            Pending(id=c.id, name=c.name, input=c.input, source=source) for c in pending
+            Pending(
+                id=c.id,
+                name=c.name,
+                input=c.input,
+                source=source[c.id] if isinstance(source, dict) else source,
+            )
+            for c in pending
         ],
         watermark=watermark,
     )

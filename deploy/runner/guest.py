@@ -266,7 +266,9 @@ def agent_session(report):
 
         is_read_only = True
         is_external_tool = True
-        is_concurrency_safe = False
+        # Only collect external decisions together. Actual execution policy
+        # and every downstream call stay in the trusted driver.
+        is_concurrency_safe = True
 
         def __init__(self, definition):
             super().__init__()
@@ -328,6 +330,20 @@ def agent_session(report):
                 consumed.append(event.tool_call_id)
             elif isinstance(event, (RequireExternalExecutionEvent, ReplyEndEvent)):
                 events.append(event.model_dump(mode="json"))
+        if len(events) > 1:
+            require(
+                all(
+                    e["type"] == "REQUIRE_EXTERNAL_EXECUTION"
+                    and e["reply_id"] == agent.state.reply_id
+                    for e in events
+                )
+            )
+            submitted = [call for e in events for call in e["tool_calls"]]
+            pending = agent.state.get_awaiting_tool_calls(agent.name)
+            order = {call.id: i for i, call in enumerate(pending)}
+            submitted.sort(key=lambda c: order[c["id"]])
+            require(submitted == [c.model_dump(mode="json") for c in pending])
+            events = [{**events[0], "tool_calls": submitted}]
         (event,) = events
         require(event["reply_id"] == agent.state.reply_id)
         if event["type"] == "REPLY_END":
@@ -368,8 +384,10 @@ def agent_session(report):
                 else None
             )
             if state is not None:
-                (pending,) = state.get_awaiting_tool_calls(request["name"])
-                require(pending.name in names and state.reply_id)
+                pending = state.get_awaiting_tool_calls(request["name"])
+                require(
+                    pending and all(p.name in names for p in pending) and state.reply_id
+                )
                 user, _ = state.context
                 (question,) = user.content
                 require(
@@ -386,7 +404,9 @@ def agent_session(report):
                 state=state,
             )
             if state is not None:
-                return {"reply_id": state.reply_id, "call_id": pending.id}
+                if len(pending) == 1:
+                    return {"reply_id": state.reply_id, "call_id": pending[0].id}
+                return {"reply_id": state.reply_id, "call_ids": [p.id for p in pending]}
             prompt, consumed = await begin(message)
             require(not consumed)
             return prompt
@@ -394,11 +414,13 @@ def agent_session(report):
             require(request.keys() == {"op", "reply_id", "results"})
             require(agent is not None and (task is None or task.done()))
             require(request["reply_id"] == agent.state.reply_id)
-            (call,) = agent.state.get_awaiting_tool_calls(agent.name)
-            (result,) = request["results"]
-            require(isinstance(result, dict))
-            require(result.keys() == {"role", "tool_call_id", "content"})
-            require(result["role"] == "tool" and result["tool_call_id"] == call.id)
+            calls = agent.state.get_awaiting_tool_calls(agent.name)
+            results = request["results"]
+            require(calls and isinstance(results, list) and len(calls) == len(results))
+            for call, result in zip(calls, results, strict=True):
+                require(isinstance(result, dict))
+                require(result.keys() == {"role", "tool_call_id", "content"})
+                require(result["role"] == "tool" and result["tool_call_id"] == call.id)
             prompt, consumed = await begin(
                 ExternalExecutionResultEvent(
                     reply_id=agent.state.reply_id,
@@ -409,10 +431,11 @@ def agent_session(report):
                             output=checked(result["content"]),
                             state="success",
                         )
+                        for call, result in zip(calls, results, strict=True)
                     ],
                 )
             )
-            require(consumed == [call.id])
+            require(consumed == [call.id for call in calls])
             return {
                 **prompt,
                 "reply_id": agent.state.reply_id,
@@ -431,8 +454,7 @@ def agent_session(report):
         blocks = (
             [] if text == "" else [TextBlock(text=checked(text, blank=bool(calls)))]
         )
-        if calls:
-            (item,) = calls
+        for item in calls:
             fn = item["function"]
             require(item["type"] == "function" and fn["name"] in names)
             blocks.append(
