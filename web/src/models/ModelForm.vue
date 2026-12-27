@@ -68,7 +68,7 @@ function save() {
           <button type="button" class="muted" @click="emit('reset')">手动填写</button>
         </div>
         <div v-else class="discover">
-          <input id="model-name" v-model="params.model" required spellcheck="false"
+          <input id="model-name" v-model="params.model" required maxlength="200" spellcheck="false"
             placeholder="输入模型名，或先发现模型" />
           <button type="button" class="muted" @click="discover">
             <Search aria-hidden="true" />{{ pending === 'discover' ? '正在发现…' : '发现模型' }}
