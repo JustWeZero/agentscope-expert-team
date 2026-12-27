@@ -124,6 +124,7 @@ def assistant_hash(message: dict) -> bytes:
 
 def finish(db, result, final=None, *, declared=False):
     usage = final.usage if final else None
+    detail = getattr(usage, "metadata", None) or {}
     digest = None
     if final and (
         declared
@@ -133,7 +134,8 @@ def finish(db, result, final=None, *, declared=False):
     row = db.execute(
         """UPDATE model_call SET finished_at=clock_timestamp(),outcome=%s,
                response_hash=%s,retry_safe=%s,
-               provider_request_id=%s,generation_id=%s,input_tokens=%s,output_tokens=%s,first_ms=%s,provider_ms=%s
+               provider_request_id=%s,generation_id=%s,input_tokens=%s,output_tokens=%s,
+               cached_tokens=%s,reasoning_tokens=%s,estimated=%s,first_ms=%s,provider_ms=%s
            WHERE request_id=%s AND outcome='sending'""",
         (
             result.outcome,
@@ -143,6 +145,9 @@ def finish(db, result, final=None, *, declared=False):
             result.generation_id,
             usage.input_tokens if usage else None,
             usage.output_tokens if usage else None,
+            detail.get("cached"),
+            detail.get("reasoning"),
+            detail.get("estimated", False),
             result.first_ms,
             result.provider_ms,
             result.request_id,

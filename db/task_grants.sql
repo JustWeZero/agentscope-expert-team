@@ -60,3 +60,5 @@ GRANT EXECUTE ON FUNCTION inbox_task_available(bigint,bigint),inbox_enqueue(bigi
 GRANT SELECT,INSERT,UPDATE,DELETE ON task_message_subscription TO aet_tasks;
 GRANT SELECT,INSERT ON task_message,task_message_delivery TO aet_tasks;
 GRANT UPDATE(read_at) ON task_message_delivery TO aet_tasks;
+GRANT SELECT ON personal_usage,shared_usage TO aet_tasks;
+GRANT EXECUTE ON FUNCTION usage_ms(tstzmultirange) TO aet_tasks;

@@ -161,8 +161,31 @@ class Stream:
             or usage.get("total_tokens", a + b) != a + b
         ):
             raise Blocked("invalid_usage")
+
+        def detail(field, key, maximum):
+            values = usage.get(field + "_details")
+            if values is None:
+                return None
+            if not isinstance(values, dict):
+                raise Blocked("invalid_usage")
+            value = values.get(key)
+            if value is not None and (
+                type(value) is not int or not 0 <= value <= maximum
+            ):
+                raise Blocked("invalid_usage")
+            return value
+
+        cached = detail(input_field, "cached_tokens", a)
+        reasoning = detail(output_field, "reasoning_tokens", b)
+        estimated = usage.get("estimated", False)
+        if type(estimated) is not bool:
+            raise Blocked("invalid_usage")
         self.usage = ChatUsage(
-            input_tokens=a, output_tokens=b, time=perf_counter() - self.start
+            input_tokens=a,
+            output_tokens=b,
+            time=perf_counter() - self.start,
+            cache_input_tokens=cached or 0,
+            metadata={"cached": cached, "reasoning": reasoning, "estimated": estimated},
         )
 
     def _ingest(self, item):
