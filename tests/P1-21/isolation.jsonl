@@ -1,0 +1,4 @@
+{"case": "environment", "server": "29.10.2", "machine": "x86_64", "arch": "amd64", "cgroup": "2", "image": "python@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b", "manifest": "sha256:4a68d3169325c47e1bafbb86425220f03fbdff6f079a419e8d39407183288217"}
+{"case": "isolation", "path": "report", "independent_containers": 2, "host_variables_inherited": false}
+{"case": "recovery", "bytes": 65536, "samples_ms": [1524.1498, 1253.6985, 1727.796, 1655.7748, 1702.8907], "median_ms": 1655.7748}
+{"case": "PASS", "cleanup": true}

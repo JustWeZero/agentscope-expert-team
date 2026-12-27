@@ -4,10 +4,12 @@ import base64
 import json
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 from statistics import median
+from threading import Event
 from time import perf_counter_ns
 from unittest.mock import patch
 from uuid import uuid4
@@ -27,9 +29,24 @@ def emit(case, **data):
 def launch(runtime, instance):
     holder, allocation = uuid4(), uuid4()
     box = runtime.launch(holder, 1, allocation, instance)
-    try:
+    stop = Event()
+
+    def pulse():
         assert box.exchange({"op": "ping", "ttl": 4.0}) == {"ok": True}
-        yield box
+
+    def keep_alive():
+        while not stop.wait(1):
+            pulse()
+
+    try:
+        pulse()
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            heartbeat = worker.submit(keep_alive)
+            try:
+                yield box
+            finally:
+                stop.set()
+                heartbeat.result()
     finally:
         box.close()
 

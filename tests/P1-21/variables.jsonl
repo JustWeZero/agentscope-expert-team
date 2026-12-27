@@ -1,0 +1,5 @@
+{"case": "environment", "postgres": 150020, "migrations": ["0001_initial.sql", "0002_identity.sql", "0003_revision_message.sql", "0004_dispatch.sql", "0005_sandbox.sql", "0006_checkpoints.sql", "0007_models.sql", "0008_expert.sql", "0009_turns.sql", "0010_conversations.sql", "0011_context.sql", "0012_reasoning.sql", "0013_requests.sql", "0014_tools.sql", "0015_tool_display.sql", "0016_registration.sql", "0017_recovery.sql", "0018_activity.sql", "0019_public_signup.sql", "0020_spaces.sql", "0021_personal_keys.sql", "0022_settings.sql", "0023_personal_models.sql", "0024_variables.sql"]}
+{"case": "management", "private": true, "metadata_only": true, "roles_checked": true}
+{"case": "rotation", "stale_successes": 0, "idempotent_reference": true, "samples_ms": [34.9105, 32.0763, 27.9022, 31.0441, 27.182]}
+{"case": "revocation", "after_revoke_successes": 0, "explicit_fallback": true, "other_user_retained": true, "other_workspace_denied": true, "membership_revoked": true}
+{"case": "PASS"}

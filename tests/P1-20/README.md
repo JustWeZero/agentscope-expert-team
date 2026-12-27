@@ -39,6 +39,8 @@ npm.cmd --prefix web --offline run build
 
 ## 证据
 
+- [实机 vLLM 记录](qwen.jsonl)使用 Qwen3.5-9B。两种协议各一次工具查询，首轮和回填共四次 POST、四个不同服务端请求号。Chat Completions 的两次首帧分别为 1485 和 495 ms，Responses 为 1913 和 506 ms。单次观测包含权限检查，不用于宣称稳态性能。两份发布版在切到公共空间时禁止读取、验证和绑定，回到个人空间停用后再绑定被拒。
+- [双账号 API](api.jsonl)独立创建同名版本，核对数据库密文、发布、绑定、隔离及停用。第三次验证使用另一人的凭据。最后一版的流缺终帧，重复提交被阻止。总共七笔请求。
 - [协议与任务账本](protocol/README.md)覆盖两个协议的流式、JSON、工具结果回填、异常流、超时和逐次撤权。四组任务对照实际请求号。耗时对照只使用相同受控端点。
 - [浏览器流水](web.jsonl)与[导入](screenshots/import.png)、[窄屏发布](screenshots/published-narrow.png)、[失联](screenshots/lost-response.png)、[缺终帧](screenshots/failure.png)记录两名普通成员导入同名模型。缺终帧未重发，原发布版仍可用。新增入口无历史同路径可比。
 - [网络测试](test_network.py)用临时私有 CA 与域名证书完成真实 TLS 握手、发现和工具回填。仅该测试将受控地址替换为回环，未安装系统证书。无指定 CA 时连接失败。另测混合 DNS、越界目标、端口和重定向。
