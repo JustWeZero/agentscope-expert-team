@@ -60,3 +60,9 @@ GRANT EXECUTE ON FUNCTION freeze_agent_binding(bigint,bigint,integer,jsonb,bytea
 GRANT SELECT ON agent_mcp_operations,agent_publication_state TO aet_identity;
 GRANT SELECT, INSERT (scope_id,agent_id,version,source_revision,name,resource_id),
       UPDATE (disabled_at) ON agent_publication TO aet_identity;
+
+GRANT EXECUTE ON FUNCTION preset_operator(bigint) TO aet_identity;
+GRANT SELECT,INSERT(org_id,source_scope,agent_id,version,all_spaces,include_future,workspace_ids),
+      UPDATE(revoked_at) ON preset_policy TO aet_identity;
+GRANT SELECT,INSERT,DELETE ON preset_restriction TO aet_identity;
+GRANT SELECT ON preset_items,preset_dependencies,preset_grants,distributable TO aet_identity;

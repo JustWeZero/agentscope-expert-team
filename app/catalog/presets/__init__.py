@@ -177,6 +177,10 @@ def load(
         name,
     )
     if expert.digest(fingerprint) != digest:
+        if name.startswith("preset/agent/"):
+            from app.catalog.distribution.runtime import load as load_preset
+
+            return load_preset(db, scope, expert, broker, fingerprint, digest)
         if not name.startswith("catalog/"):
             raise Blocked("definition_changed")
         from app.catalog.releases.bindings import restore
