@@ -1,14 +1,15 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  ArrowUp, ChevronDown, CircleAlert, CirclePause, CircleStop, LoaderCircle, Menu, MessageSquare,
-  Orbit, RefreshCw, SquarePen, X,
+  ArrowUp, BookOpenText, ChevronDown, CircleAlert, CirclePause, CircleStop, LoaderCircle, Menu,
+  MessageSquare, Orbit, RefreshCw, SquarePen, X,
 } from 'lucide-vue-next'
 import Workspace from '../login/Workspace.vue'
 import WorkspaceName from '../login/WorkspaceName.vue'
 import SpacePanel from '../spaces/SpacePanel.vue'
 import KeyManager from '../keys/KeyManager.vue'
 import RegistrationManager from '../registration/RegistrationManager.vue'
+import SettingsPanel from '../settings/SettingsPanel.vue'
 import RecentActions from './RecentActions.vue'
 import ContextMeter from './ContextMeter.vue'
 import TurnStats from './TurnStats.vue'
@@ -27,6 +28,8 @@ const task = ref(null)
 const expert = computed(() => experts.value.find(e => e.resource_id === selected.value
   && (!task.value || e.version === task.value.task.version)))
 const draft = ref('')
+const settings = ref()
+const sendMode = ref(null)
 const effort = ref('default')
 const error = ref('')
 const loading = ref(true)
@@ -268,8 +271,16 @@ function send() {
     conversation_id: task.value?.conversation_id, effort: effort.value }, 'tasks')
 }
 
+async function insertPrompt(body) {
+  draft.value = draft.value ? draft.value + '\n' + body : body
+  menu.value = false
+  await nextTick()
+  input.value?.focus()
+}
+
 function keydown(event) {
-  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
+  if (sendMode.value === 'enter' || (sendMode.value === 'ctrl_enter' && (event.ctrlKey || event.metaKey))) {
     event.preventDefault()
     send()
   }
@@ -316,6 +327,9 @@ onBeforeUnmount(() => {
       </div>
     </nav>
     <div class="identity">
+      <SettingsPanel ref="settings" :request="request" :disabled="!!locked"
+        :remaining="32000 - draft.length - (draft ? 1 : 0)"
+        @expired="clearAccess" @mode="sendMode = $event" @insert="insertPrompt" />
       <SpacePanel :user="user" :space="space" :request="request" :disabled="!!locked"
         @select="emit('select', $event)" @expired="clearAccess" />
       <KeyManager :space="space" :request="request" :disabled="!!pending" @expired="clearAccess" />
@@ -416,7 +430,11 @@ onBeforeUnmount(() => {
               <option value="high">高</option>
             </select>
           </label>
-          <span>Enter 发送 · Shift + Enter 换行</span>
+          <button type="button" class="insert" aria-label="插入提示词" :disabled="!!locked"
+            @click="settings.open(true)"><BookOpenText aria-hidden="true" />提示词</button>
+          <span v-if="sendMode === 'ctrl_enter'">Ctrl / ⌘ + Enter 发送 · Enter 换行</span>
+          <span v-else-if="sendMode">Enter 发送 · Shift + Enter 换行</span>
+          <span v-else>点击按钮发送</span>
           <button v-if="canCancel" type="button" class="cancel" data-testid="cancel" :disabled="locked"
             @click="action(canCancel, 'tasks/' + task.root_id + '/cancel')"><CircleStop />{{ waiting ? '取消任务' : '取消生成' }}</button>
           <button v-else type="submit" class="send" aria-label="发送消息" data-testid="send"
@@ -426,3 +444,12 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.insert { flex: none; gap: 4px; font-size: 13px; padding: 6px; color: var(--accent); }
+.insert:hover:enabled { background: #eef7f3; }
+.insert svg { width: 16px; height: 16px; }
+@media (max-width: 640px), (min-width: 801px) and (max-width: 980px) {
+  .controls span, .insert svg { display: none; }
+}
+</style>
