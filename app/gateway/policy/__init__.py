@@ -1,4 +1,81 @@
-"""Recheck the trial plan inside the current lease transaction."""
+"""Intersect the immutable step, goal and trial constraints inside a lease."""
+
+from dataclasses import dataclass
+
+from contracts.models import Blocked
+
+READ_ONLY_NATIVE = frozenset(
+    {
+        "calculate",
+        "current_date",
+        "inbox",
+        "history",
+        "instance_history",
+        "search_memory",
+        "recall",
+        "file_list",
+        "file_read",
+        "file_search",
+        "file_command",
+    }
+)
+
+
+def preview_options(options):
+    from contracts.agents import NativeRef
+
+    return [
+        item
+        for item in options
+        if not isinstance(item.ref, NativeRef) or item.ref.name in READ_ONLY_NATIVE
+    ]
+
+
+@dataclass(frozen=True)
+class Policy:
+    read_only: bool = False
+    allowed_tools: frozenset[str] | None = None
+    delegated: bool = False
+
+    def permits(self, name: str, *, native=False) -> bool:
+        if self.allowed_tools is not None and name not in self.allowed_tools:
+            return False
+        return not (native and self.read_only) or name in READ_ONLY_NATIVE
+
+    def discovery(self, refs, skills):
+        # The discovery wrapper never grants a capability of its own.
+        return (
+            tuple(ref for ref in refs if self.permits(ref.name)),
+            skills if self.allowed_tools is None else (),
+        )
+
+
+def effective(db, msg) -> Policy:
+    if (
+        msg is None
+        or not db.execute("SELECT to_regclass('public.task_tool_policy')").fetchone()[0]
+    ):
+        return Policy()
+    row = db.execute(
+        """SELECT read_only,allowed_tools,source_id FROM task_tool_policy
+           WHERE (scope_id,task_id,attempt_no,root_id,revision_no,resource_id,version)
+             =(%s,%s,%s,%s,%s,%s,%s) AND admitted""",
+        (
+            int(msg.scope_id),
+            int(msg.task_id),
+            msg.attempt_no,
+            int(msg.root_id),
+            msg.revision_no,
+            int(msg.resource_id),
+            msg.version,
+        ),
+    ).fetchone()
+    if row is None:
+        raise Blocked("forbidden")
+    read_only, names, parent = row
+    return Policy(
+        read_only, None if names is None else frozenset(names), parent is not None
+    )
 
 
 def current_plan(turn) -> bool:

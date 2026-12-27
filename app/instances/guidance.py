@@ -72,7 +72,7 @@ def authorize_final(db, scope, msg, expert):
         not used
         <= {
             (binding.id, binding.version)
-            for binding in visible(db, scope, expert).values()
+            for binding in visible(db, scope, expert, msg).values()
         }
         or not db.execute("SELECT guide_results_available(%s,%s,%s)", args).fetchone()[
             0

@@ -116,7 +116,14 @@ def _execute(
     index = s, body.command, sha256(key.encode("ascii")).digest()
     command = body.model_dump(mode="json")
     if isinstance(body, Submit):
-        for field in ("mode", "draft_id", "fingerprint", "attachments", "instance"):
+        for field in (
+            "mode",
+            "draft_id",
+            "fingerprint",
+            "attachments",
+            "instance",
+            "read_only",
+        ):
             if not command[field]:
                 del command[field]
     # Preserve existing receipt digests when the provider default is requested.
@@ -160,7 +167,13 @@ def _execute(
                     )
                 if authorize is not None:
                     authorize()
-                elif body.mode or body.attachments or body.fingerprint or body.instance:
+                elif (
+                    body.mode
+                    or body.attachments
+                    or body.fingerprint
+                    or body.instance
+                    or body.read_only
+                ):
                     raise Rejected(409, "preview_required", "请先核对本次权限。")
                 root_id, conversation_id = _create(db, s, body, digest)
                 if body.attachments:
@@ -379,6 +392,10 @@ def _create(db: Connection, s: int, body: Submit, digest: bytes) -> tuple[int, i
         "INSERT INTO attempt(scope_id, task_id, attempt_no) VALUES (%s,%s,1)",
         (s, task_id),
     )
+    if body.read_only:
+        from app.team.permissions import restrict
+
+        restrict(db, s, root_id)
     _emit(db, s, task_id, 1, "task.submitted", "dispatch", "v1:1:0")
     return root_id, conversation_id
 

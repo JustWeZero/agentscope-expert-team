@@ -11,7 +11,7 @@ const emit = defineEmits(['expired'])
 const dialog = ref()
 const review = ref()
 const input = ref()
-const { items, plan, mode, message, pending, error, notice, hidden, retry,
+const { items, plan, mode, readOnly, message, pending, error, notice, hidden, retry,
   snapshot, running, current, sameDraft, canContinue, close, fresh, start, select, refresh,
   inspect, send, submit, stop, clear, resetPlan } = useTrials(props, emit)
 const states = { active: '执行中', waiting: '等待中', done: '已完成', failed: '失败', cancelled: '已停止', partial: '部分完成' }
@@ -120,6 +120,9 @@ function open() {
                   @click="mode = key">{{ label }}</button>
               </div>
               <p>{{ mode === 'live' ? '将按当前授权执行。请先核对允许写入的对象、接收方和外发范围。' : '模拟模式可请求模型，不会写入真实业务数据。' }}</p>
+              <label v-if="mode === 'live'">
+                <input v-model="readOnly" type="checkbox" :disabled="!!current" />只读试跑
+              </label>
               <label>{{ current ? '继续输入' : '试跑输入' }}
                 <textarea v-model="message" ref="input" required rows="4" maxlength="16000" placeholder="输入用于验证此修订的任务" />
               </label>
@@ -127,7 +130,7 @@ function open() {
             </fieldset>
           </form>
           <div v-if="plan" ref="review" class="plan" tabindex="-1">
-            <h3>{{ modes[plan.mode] }} · 修订 {{ plan.revision }}</h3>
+            <h3>{{ modes[plan.mode] }} · 修订 {{ plan.revision }}{{ plan.read_only ? ' · 只读' : '' }}</h3>
             <Permissions :summary="plan.permissions" />
             <p>外发字段　{{ plan.external_fields.map(f => fields[f] || f).join('、') || '无' }}</p>
             <p>权限确认有效至 {{ new Date(plan.expires_at).toLocaleString() }}</p>

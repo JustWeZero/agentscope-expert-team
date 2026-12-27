@@ -29,6 +29,7 @@ class Plan(Wire):
     mode: Mode
     message: Message
     trial_id: Id | None = None
+    read_only: bool = False
 
 
 class Start(Wire):
@@ -56,7 +57,9 @@ def _hash(value) -> bytes:
     ).digest()
 
 
-def _authorize(db, auth, user, agent: int, revision: int, mode: Mode) -> Approval:
+def _authorize(
+    db, auth, user, agent: int, revision: int, mode: Mode, read_only: bool
+) -> Approval:
     from app.catalog import shared
     from app.catalog.shared import editor
 
@@ -109,6 +112,10 @@ def _authorize(db, auth, user, agent: int, revision: int, mode: Mode) -> Approva
         else item
         for item in visible
     ]
+    if read_only:
+        from app.gateway.policy import preview_options
+
+        visible = preview_options(visible)
     summary = agents._summarize(visible, unavailable)
     fields = (
         "instructions",
@@ -132,6 +139,7 @@ def _authorize(db, auth, user, agent: int, revision: int, mode: Mode) -> Approva
     fingerprint = _hash(
         {
             "mode": mode,
+            **({"read_only": True} if read_only else {}),
             "approvals": approvals,
             "fields": fields,
             "signature": signature.hex() if signature else None,
@@ -144,7 +152,8 @@ def _authorize(db, auth, user, agent: int, revision: int, mode: Mode) -> Approva
 def _index(db, scope_id: int, trial_id: int):
     with db.cursor(row_factory=dict_row) as cursor:
         row = cursor.execute(
-            "SELECT * FROM agent_trial_index WHERE (scope_id,trial_id)=(%s,%s)",
+            """SELECT i.*,g.root_id IS NOT NULL AS read_only FROM agent_trial_index i
+               LEFT JOIN read_only_goal g USING(scope_id,root_id) WHERE (scope_id,trial_id)=(%s,%s)""",
             (scope_id, trial_id),
         ).fetchone()
     if not row:
@@ -167,6 +176,7 @@ def _item(row):
         "mode": row["mode"],
         "status": row["state"],
         "permissions": row["permissions"],
+        "read_only": row["read_only"],
         "created_at": row["created_at"],
         "hidden_at": row["hidden_at"],
     }
@@ -186,7 +196,8 @@ def _receipt(run, root_id: int):
 def list_trials(db, scope_id: int, include_hidden: bool):
     with db.cursor(row_factory=dict_row) as cursor:
         rows = cursor.execute(
-            """SELECT * FROM agent_trial_index WHERE scope_id=%s AND (%s OR hidden_at IS NULL)
+            """SELECT i.*,g.root_id IS NOT NULL AS read_only FROM agent_trial_index i
+               LEFT JOIN read_only_goal g USING(scope_id,root_id) WHERE scope_id=%s AND (%s OR hidden_at IS NULL)
                ORDER BY trial_id DESC LIMIT 100""",
             (scope_id, include_hidden),
         ).fetchall()
@@ -196,19 +207,28 @@ def list_trials(db, scope_id: int, include_hidden: bool):
 def plan(db, auth, user, body: Plan):
     scope_id = user.scope.scope_id
     agent = int(body.agent_id)
+    read_only = body.mode == "simulate" or body.read_only
     existing = int(body.trial_id) if body.trial_id else None
     if existing is not None:
         run = _index(db, scope_id, existing)
-        if (run["agent_id"], run["draft_revision"], run["mode"]) != (
+        if (
+            run["agent_id"],
+            run["draft_revision"],
+            run["mode"],
+            run["read_only"] or body.mode == "simulate",
+        ) != (
             agent,
             body.revision,
             body.mode,
+            read_only,
         ):
-            raise Rejected(409, "trial_stale", "试跑必须沿用原草稿版本和执行方式。")
-    approval = _authorize(db, auth, user, agent, body.revision, body.mode)
+            raise Rejected(
+                409, "trial_stale", "试跑必须沿用原草稿版本、执行方式和只读限制。"
+            )
+    approval = _authorize(db, auth, user, agent, body.revision, body.mode, read_only)
     plan_id, expires = db.execute(
-        """INSERT INTO agent_trial_plan(scope_id,trial_id,agent_id,draft_revision,mode,input_hash,approval_hash)
-           VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING plan_id,expires_at""",
+        """INSERT INTO agent_trial_plan(scope_id,trial_id,agent_id,draft_revision,mode,input_hash,approval_hash,read_only)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING plan_id,expires_at""",
         (
             scope_id,
             existing,
@@ -217,6 +237,7 @@ def plan(db, auth, user, body: Plan):
             body.mode,
             _hash(body.message),
             approval.fingerprint,
+            read_only,
         ),
     ).fetchone()
     return {
@@ -224,6 +245,7 @@ def plan(db, auth, user, body: Plan):
         "agent_id": body.agent_id,
         "revision": body.revision,
         "mode": body.mode,
+        "read_only": read_only,
         "expires_at": expires,
         "permissions": approval.permissions,
         "external_fields": approval.fields,
@@ -309,14 +331,24 @@ def start(
 
     plan_id = UUID(body.plan_id)
     row = db.execute(
-        """SELECT p.trial_id,p.agent_id,p.draft_revision,p.mode,p.input_hash,p.approval_hash,p.expires_at,
+        """SELECT p.trial_id,p.agent_id,p.draft_revision,p.mode,p.input_hash,p.approval_hash,p.expires_at,p.read_only,
                   EXISTS (SELECT FROM agent_trial_receipt r WHERE (r.scope_id,r.plan_id)=(p.scope_id,p.plan_id))
            FROM agent_trial_plan p WHERE (p.scope_id,p.plan_id)=(%s,%s) FOR UPDATE OF p""",
         (scope_id, plan_id),
     ).fetchone()
     if not row:
         raise Rejected(404, "not_found", "找不到此计划，请重新核对试跑权限。")
-    target, agent, revision, mode, planned_input, fingerprint, expires, consumed = row
+    (
+        target,
+        agent,
+        revision,
+        mode,
+        planned_input,
+        fingerprint,
+        expires,
+        read_only,
+        consumed,
+    ) = row
     if consumed:
         raise Rejected(409, "plan_consumed", "此试跑计划已使用，请重新制定。")
     if target != trial_id or planned_input != _hash(body.message):
@@ -324,7 +356,7 @@ def start(
             409, "permissions_changed", "试跑输入或目标已变化，请重新核对权限。"
         )
     _check_expiry(db, expires)
-    approval = _authorize(db, auth, user, agent, revision, mode)
+    approval = _authorize(db, auth, user, agent, revision, mode, read_only)
     if approval.fingerprint != fingerprint:
         raise Rejected(409, "permissions_changed", "试跑权限已变化，请重新核对。")
     if trial_id is None:
@@ -347,6 +379,10 @@ def start(
         f"trial:{namespace.hex}:{key}",
         True,
     )
+    if read_only or mode == "simulate":
+        from app.team.permissions import restrict
+
+        restrict(db, scope_id, int(receipt.root_id))
     _check_expiry(db, expires)
     db.execute(
         """INSERT INTO agent_trial_receipt(scope_id,key_hash,request_hash,plan_id,trial_id,root_id)

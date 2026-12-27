@@ -43,7 +43,7 @@ const props = defineProps({ user: Object, pending: String, request: Function })
 const space = computed(() => props.user.workspaces.find(item => item.workspace_id === props.user.workspace_id))
 const emit = defineEmits(['select', 'logout', 'expired'])
 const chat = useChat(props.request, failure)
-const { targets, ordinary, mode, selection, target: expert, files, uploading, blocked } = chat
+const { targets, ordinary, mode, readOnly, selection, target: expert, files, uploading, blocked } = chat
 const defaultUnavailable = ref(false)
 const selected = computed(() => ordinary.value.find(item => same(item, expert.value))?.key || '')
 const review = ref()
@@ -698,6 +698,9 @@ onBeforeUnmount(() => {
           <ChatTools :target="expert" :mode="mode" :items="targets" :files="files" :unfinished="paused"
             :ongoing="!!task" :disabled="!!(locked || pendingReceipt)" :blocked="blocked" :uploading="uploading"
             @choose="choose" @upload="chat.upload" @remove="chat.remove" />
+          <label v-if="expert && !paused" class="effort" title="仅开放读取和计算，不会改写文件、记忆或创建待答问题">
+            <input v-model="readOnly" type="checkbox" :disabled="!!(locked || pendingReceipt)" />本次只读
+          </label>
           <InstanceChoice v-if="!goal && expert && (!unfinished || (task.instance_id && !single))"
             v-model="instance" :key="instanceContext" :running="unfinished"
             :conversation="task?.conversation_id" :current="task?.instance_id" :target="expert" :request="request"
