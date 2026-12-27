@@ -114,6 +114,7 @@ def invoke(turn, checkpoint, budget, step, binding, expected):
                     "hint": "Use the declared object_id and field strings.",
                 }
             )
+            turn._record("tool.delta", step=step, call_id=pending.id)
     except (TimeoutError, OSError, psycopg.OperationalError):
         with turn.authorized():
             require_one(

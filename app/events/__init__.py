@@ -1,4 +1,4 @@
-"""SSE for one task. The browser reconnects at its last applied event."""
+"""SSE for one task or an entire conversation, from the last applied event."""
 
 import asyncio
 from time import monotonic
@@ -12,12 +12,12 @@ from contracts.tasks import StreamEvent, StreamReset
 TERMINAL = {"task.done", "task.failed", "task.cancelled"}
 
 
-def stream(request, session, root_id, after):
+def stream(request, session, root_id, after, *, conversation=False):
     def read(cursor, original=None):
         with session(request, "after") as (db, scope):
             if original is not None and original != scope:
                 raise Rejected(403, "forbidden", "工作空间已变化。")
-            return scope, events(db, scope, int(root_id), int(cursor), 50)
+            return scope, events(db, scope, int(root_id), int(cursor), 50, conversation=conversation)
 
     scope, initial = read(after)
 
@@ -30,13 +30,14 @@ def stream(request, session, root_id, after):
             # Send the authorized page together. After a slow client resumes,
             # recheck access before sending any further task content.
             for item in page.events:
-                data = StreamEvent(
-                    **item.model_dump(), v=1, root_id=root_id, previous=previous
-                )
+                fields = item.model_dump()
+                if not conversation:
+                    fields["root_id"] = root_id
+                data = StreamEvent(**fields, v=1, previous=previous)
                 frames.append(
                     f"id: {item.event_id}\nevent: task\ndata: {data.model_dump_json()}\n\n"
                 )
-                if item.kind in TERMINAL:
+                if not conversation and item.kind in TERMINAL:
                     yield "".join(frames)
                     return
                 previous = item.event_id
