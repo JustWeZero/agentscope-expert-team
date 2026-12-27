@@ -56,3 +56,7 @@ GRANT SELECT ON memory_access,memory_records TO aet_tasks;
 GRANT SELECT(scope_id,resource_id,name,version), INSERT(scope_id,resource_id,name,body,source_root,source_event,source_version),
     UPDATE(body,version) ON native_memory TO aet_tasks;
 GRANT SELECT,INSERT ON memory_receipt TO aet_tasks;
+GRANT EXECUTE ON FUNCTION inbox_task_available(bigint,bigint),inbox_enqueue(bigint,bigint) TO aet_tasks;
+GRANT SELECT,INSERT,UPDATE,DELETE ON task_message_subscription TO aet_tasks;
+GRANT SELECT,INSERT ON task_message,task_message_delivery TO aet_tasks;
+GRANT UPDATE(read_at) ON task_message_delivery TO aet_tasks;
