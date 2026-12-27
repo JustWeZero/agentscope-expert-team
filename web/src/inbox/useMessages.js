@@ -24,7 +24,7 @@ export function useMessages(props, emit, dialog) {
   const pending = ref()
   const source = computed(() => targets.value.find(row => token(row) === sourceKey.value))
   const recipient = computed(() => targets.value.find(row => token(row) === recipientKey.value))
-  const destinations = computed(() => targets.value.filter(row => row.root_id !== source.value?.root_id))
+  const destinations = computed(() => targets.value.filter(row => row.instance_id !== source.value?.instance_id))
   const body = computed(() => command(kind.value, text.value, source.value, recipient.value, reply.value))
   let generation = 0
 
@@ -54,6 +54,16 @@ export function useMessages(props, emit, dialog) {
 
   onBeforeUnmount(() => close(true))
 
+  // A selected task or either end of a reply can be outside the first page of targets.
+  async function resolveTargets(valid, rows, ids) {
+    const missing = [...new Set(ids.filter(id => id && !rows.some(row => row.root_id === id)))]
+    const results = await Promise.all(missing.map(id =>
+      props.request('task-message-targets?limit=1&after=' + (BigInt(id) - 1n))))
+    if (!valid()) return
+    const exact = results.map(page => page.items[0]).filter((row, i) => row?.root_id === missing[i])
+    targets.value = [...rows, ...exact]
+  }
+
   async function read(valid, initial = false) {
     const params = new URLSearchParams({ limit: 50 })
     if (filter.value) params.set('root_id', filter.value)
@@ -65,7 +75,9 @@ export function useMessages(props, emit, dialog) {
     if (!valid()) return
     messages.value = page.items
     next.value = page.next_after
-    targets.value = choices.items
+    await resolveTargets(valid, choices.items, [initial && props.root, filter.value,
+      sourceKey.value.split('/')[0], recipientKey.value.split('/')[0]])
+    if (!valid()) return
     more.value = choices.next_after
     const current = initial && targets.value.find(row => row.root_id === props.root && row.available)
     if (current) sourceKey.value = token(current)
@@ -125,7 +137,7 @@ export function useMessages(props, emit, dialog) {
     run(async valid => {
       const page = await props.request('task-message-targets?limit=100&after=' + more.value)
       if (!valid()) return
-      targets.value.push(...page.items)
+      targets.value = [...new Map([...targets.value, ...page.items].map(row => [row.root_id, row])).values()]
       more.value = page.next_after
       await loadSubscriptions(valid)
     })
@@ -166,6 +178,9 @@ export function useMessages(props, emit, dialog) {
     text.value = ''
     kind.value = 'reply'
     switchTab('send')
+    if (!source.value || !recipient.value) {
+      run(valid => resolveTargets(valid, targets.value, [item.source.root_id, item.recipient.root_id]))
+    }
   }
 
   function send() {
