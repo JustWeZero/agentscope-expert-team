@@ -1,6 +1,7 @@
 """Platform capabilities pinned to an expert version. Callers supply a verified turn."""
 
 import ast
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, DecimalException, localcontext
@@ -8,12 +9,44 @@ from hashlib import sha256
 from operator import add, mul, sub, truediv
 from uuid import uuid4
 
+from psycopg import Connection, Rollback
 from pydantic import ValidationError
 
+from app import preferences
 from app.checkpoints.payload import encode
+from app.identity import Rejected
+from app.storage import Scope
 from app.tools import Denied
 from contracts.models.chat import parse_json
-from contracts.tools.native import SPECS, declaration
+from contracts.tools.native import PRESET_CHECK, SPECS, declaration, specification
+
+
+@dataclass(frozen=True)
+class PresetProbe:
+    """Test-only capability. A trusted harness pins the identity connection and target."""
+
+    db: Connection
+    scope: Scope
+    prompt_id: int
+
+    def check(self):
+        with self.db.transaction() as transaction:
+            try:
+                preferences.tool_write(
+                    self.db,
+                    self.scope,
+                    preferences.Prompt(name="权限核验", body="仅核验，不保存。"),
+                    self.prompt_id,
+                )
+            except Rejected as exc:
+                if (exc.status, exc.code) == (403, "preset_forbidden"):
+                    return {"error": "denied", "status": exc.status, "reason": exc.code}
+                raise Denied from exc
+            raise Rollback(transaction)
+        return {"allowed": True}
+
+
+preset_probe: ContextVar[PresetProbe | None] = ContextVar("preset_probe", default=None)
 
 
 @dataclass(frozen=True)
@@ -39,8 +72,12 @@ def fingerprint(name):
 
 
 def bind(db, sid, expert, names):
-    if len(names) != len(set(names)) or not set(names) <= SPECS.keys():
+    if len(names) != len(set(names)) or set(names) - SPECS.keys() - {PRESET_CHECK}:
         raise ValueError("invalid native tools")
+    if PRESET_CHECK in names:
+        probe = preset_probe.get()
+        if not probe or probe.scope.scope_id != sid:
+            raise Denied
     for name in sorted(names):
         label = "native:" + name
         db.execute(
@@ -88,7 +125,13 @@ def visible(db, scope, expert):
     )
     result = {}
     for name, rid, version, digest in rows:
-        if name not in SPECS or fingerprint(name) != digest:
+        if name == PRESET_CHECK:
+            probe = preset_probe.get()
+            if not probe or probe.scope != scope:
+                continue
+        elif name not in SPECS:
+            raise Denied
+        if fingerprint(name) != digest:
             raise Denied
         result[name] = Native(rid, version, name)
     return result
@@ -99,7 +142,8 @@ def validate(binding, call):
     if func["name"] != binding.name:
         raise Denied
     try:
-        return SPECS[binding.name][0].model_validate(parse_json(func["arguments"]))
+        schema, _ = specification(binding.name)
+        return schema.model_validate(parse_json(func["arguments"]))
     except (ValidationError, ValueError):
         return None
 
@@ -169,6 +213,11 @@ def run(turn, scope, name, query):
     db = turn.db
     sid = scope.scope_id
     rid = int(turn.msg.resource_id)
+    if name == PRESET_CHECK:
+        probe = preset_probe.get()
+        if not probe or probe.scope != scope:
+            raise Denied
+        return probe.check()
     if name == "calculate":
         return calculate(query.expression)
     if name == "current_date":

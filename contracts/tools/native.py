@@ -93,8 +93,17 @@ SPECS = {
 }
 
 
+PRESET_CHECK = "check_preset_edit"
+
+
+def specification(name):
+    if name == PRESET_CHECK:
+        return NoArgs, "核验本人能否修改指定的预置提示词，不保存修改。"
+    return SPECS[name]
+
+
 def declaration(name):
-    args, description = SPECS[name]
+    args, description = specification(name)
     schema = args.model_json_schema()
     for item in [schema, *schema["properties"].values()]:
         item.pop("title", None)
