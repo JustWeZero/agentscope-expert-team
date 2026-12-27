@@ -92,7 +92,9 @@ def main():
             "not_found",
         )
         expect(
-            outsider.post(f"{BASE}/task-messages/{posted['items'][0]['id']}/read", json={}),
+            outsider.post(
+                f"{BASE}/task-messages/{posted['items'][0]['id']}/read", json={}
+            ),
             404,
             "not_found",
         )
