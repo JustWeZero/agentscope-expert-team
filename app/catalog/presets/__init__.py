@@ -1,4 +1,4 @@
-"""One native expert. Deployment publishes a member-scoped copy in a short transaction."""
+"""Resolve an exact expert version while preserving existing deployment signatures."""
 
 import json
 from dataclasses import dataclass
@@ -23,8 +23,16 @@ class Expert:
     model_version: int
     name: str = NAME
     instructions: str = SYSTEM
+    responsibilities: str = ""
+    input_description: str = ""
+    output_description: str = ""
+    max_output_tokens: int | None = None
+    timeout_seconds: int | None = None
+    definition_hash: bytes | None = None
 
     def digest(self, fingerprint: bytes):
+        if self.definition_hash is not None:
+            return sha256(self.definition_hash + fingerprint).digest()
         parts = [
             self.name,
             self.instructions,
@@ -136,7 +144,8 @@ def load(
     """Inside an authorized execution transaction. Lock both immutable releases and grant."""
     row = db.execute(
         """
-       SELECT b.model_id,b.model_version,b.revoked_at,b.mode,m.revoked_at,m.binding_ref,m.content_hash,e.content_hash,a.name
+       SELECT b.model_id,b.model_version,coalesce(b.revoked_at,e.revoked_at),b.mode,
+              m.revoked_at,m.binding_ref,m.content_hash,e.content_hash,a.name
        FROM model_binding b JOIN resource_version e USING(scope_id,resource_id,version,binding_ref)
        JOIN resource a ON (a.scope_id,a.resource_id)=(b.scope_id,b.resource_id) AND a.kind='agent'
        JOIN resource_version m ON (m.scope_id,m.resource_id,m.version)=(b.scope_id,b.model_id,b.model_version)
@@ -168,5 +177,11 @@ def load(
         name,
     )
     if expert.digest(fingerprint) != digest:
-        raise Blocked("definition_changed")
+        if not name.startswith("catalog/"):
+            raise Blocked("definition_changed")
+        from app.catalog.releases.bindings import restore
+
+        expert = restore(db, scope, expert)
+        if expert.digest(fingerprint) != digest:
+            raise Blocked("definition_changed")
     return expert, broker.resolve(scope, ref, fingerprint)

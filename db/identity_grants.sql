@@ -50,3 +50,5 @@ GRANT SELECT, INSERT (scope_id,name,draft),
 GRANT SELECT, INSERT ON capability_release TO aet_identity;
 GRANT EXECUTE ON FUNCTION publish_capability_source(bigint,bigint,integer,text,bytea) TO aet_identity;
 GRANT EXECUTE ON FUNCTION available_presets() TO aet_identity;
+GRANT EXECUTE ON FUNCTION freeze_agent_binding(bigint,bigint,integer,jsonb,bytea,jsonb),
+    disable_agent_binding(bigint,bigint,integer) TO aet_identity;

@@ -206,6 +206,8 @@ async def execute(
             turn.broker = gateway.broker
         expert, prompt = turn.read()
         budget = Budget(turn, **(limits or {}))
+        if expert.timeout_seconds is not None:
+            budget.active_ms = min(budget.active_ms, expert.timeout_seconds * 1000)
         message = prompt.message
         store.client.head_bucket(Bucket=store.bucket)
         resume = restore(turn, checkpoint, expert, prompt, budget, lookup)
