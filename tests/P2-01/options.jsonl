@@ -1,0 +1,4 @@
+{"case": "schema", "utc": "2026-12-27T18:47:03.618162+00:00", "last": "0037_agent_publication.sql", "count": 37}
+{"case": "options", "utc": "2026-12-27T18:47:09.051441+00:00", "private_model": true, "builtins": 12, "mcp": 1, "skills": 1, "disabled": 1}
+{"case": "cleanup", "utc": "2026-12-27T18:47:10.744263+00:00", "name": "p112-2eb637e4c8f5", "containers": "", "volumes": []}
+{"case": "PASS", "utc": "2026-12-27T18:47:10.747027+00:00"}

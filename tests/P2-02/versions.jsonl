@@ -1,0 +1,5 @@
+{"case": "schema", "utc": "2026-12-27T18:46:34.588121+00:00", "last": "0037_agent_publication.sql", "count": 37}
+{"case": "old_release", "utc": "2026-12-27T18:46:47.233929+00:00", "revision": 1, "version": 1, "model_calls": 2, "tool_calls": 1, "max_tokens": 96}
+{"case": "versions", "utc": "2026-12-27T18:46:49.422591+00:00", "preview_posts": 0, "versions": [1, 2], "stale": 412, "restored": 5, "disabled": 1, "affected": ["native", "supervisor", "external"], "blocked_publish": 409}
+{"case": "cleanup", "utc": "2026-12-27T18:46:51.504126+00:00", "name": "p112-6daab8c68e88", "containers": "", "volumes": []}
+{"case": "PASS", "utc": "2026-12-27T18:46:51.509115+00:00"}
