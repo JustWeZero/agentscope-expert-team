@@ -20,9 +20,10 @@ def seal(turn, scope, state, step, request_id, previous, binding):
         tools.authorize(turn, scope, turn.tools[prior.name])
         require_one(
             turn.db.execute(
-                """UPDATE tool_call SET consumed_by=%s WHERE scope_id=%s AND task_id=%s AND attempt_no=%s
+                """UPDATE tool_call SET writer_epoch=%s,consumed_by=%s WHERE scope_id=%s AND task_id=%s AND attempt_no=%s
                 AND reply_id=%s AND call_id=%s AND result_hash=%s AND consumed_by IS NULL""",
                 (
+                    turn.epoch,
                     request_id,
                     *turn.key,
                     previous.reply_id,
@@ -38,8 +39,8 @@ def seal(turn, scope, state, step, request_id, previous, binding):
         require_one(
             turn.db.execute(
                 """INSERT INTO tool_call(scope_id,task_id,attempt_no,call_path,step_no,request_id,reply_id,
-                   call_id,source_id,source_version,input_hash)
-               VALUES(%s,%s,%s,'root',%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+                   call_id,source_id,source_version,input_hash,writer_epoch)
+               VALUES(%s,%s,%s,'root',%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
                 (
                     *turn.key,
                     step,
@@ -49,6 +50,7 @@ def seal(turn, scope, state, step, request_id, previous, binding):
                     binding.id,
                     binding.version,
                     tools.digest(p.source, call),
+                    turn.epoch,
                 ),
             )
         )
@@ -79,10 +81,11 @@ def invoke(turn, checkpoint, budget, step, binding, expected):
         budget.check()
         require_one(
             turn.db.execute(
-                f"""UPDATE tool_call SET started_at=clock_timestamp() WHERE {predicate}
+                f"""UPDATE tool_call SET writer_epoch=%s,started_at=clock_timestamp() WHERE {predicate}
                  AND started_at IS NULL AND step_no=%s AND request_id=%s
                  AND source_id=%s AND source_version=%s""",
                 (
+                    turn.epoch,
                     *ident,
                     step - 1,
                     state.context["request_id"],
@@ -114,8 +117,8 @@ def invoke(turn, checkpoint, budget, step, binding, expected):
         with turn.authorized():
             require_one(
                 turn.db.execute(
-                    f"UPDATE tool_call SET wait_version=1 WHERE {predicate} AND finished_at IS NULL",
-                    ident,
+                    f"UPDATE tool_call SET writer_epoch=%s,wait_version=1 WHERE {predicate} AND finished_at IS NULL",
+                    (turn.epoch, *ident),
                 )
             )
             turn._record("task.waiting", step=step, call_id=pending.id)
@@ -131,9 +134,9 @@ def invoke(turn, checkpoint, budget, step, binding, expected):
         tools.authorize(turn, scope, binding)
         require_one(
             turn.db.execute(
-                f"""UPDATE tool_call SET finished_at=clock_timestamp(),result_hash=%s
+                f"""UPDATE tool_call SET writer_epoch=%s,finished_at=clock_timestamp(),result_hash=%s
                 WHERE {predicate} AND finished_at IS NULL AND wait_version IS NULL""",
-                (result_hash, *ident),
+                (turn.epoch, result_hash, *ident),
             )
         )
         # Publish only a typed preview from the trusted adapter in the
