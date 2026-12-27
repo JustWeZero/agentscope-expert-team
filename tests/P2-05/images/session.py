@@ -86,7 +86,7 @@ def command(user, selection, message=MESSAGE):
 def run(state, body):
     user = state.user
     holder = lab.dual.slot(state.admin)
-    key = {"Idempotency-Key": uuid4().hex}
+    key = {"Idempotency-Key": uuid4().hex, "Connection": "close"}
     receipt = request(user, "tasks", body, **key)
     assert request(user, "tasks", body, **key) == receipt
     if body.get("attachments"):
