@@ -6,30 +6,38 @@ import re
 import ssl
 from dataclasses import dataclass, field
 from hashlib import sha256
+from typing import get_args
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from pydantic import SecretStr
 
 from app.storage import Scope
-from contracts.models import Blocked, Mode
+from contracts.models import Blocked, Mode, ModelProtocol
+from contracts.tasks import Effort
 
 ENDPOINT = "https://api.deepseek.com/chat/completions"
 CHAT = "/chat/completions"
+PATHS = {"chat": CHAT, "responses": "/responses"}
 
 
 def chat_endpoint(base: str) -> str:
+    return model_endpoint(base, "chat")
+
+
+def model_endpoint(base: str, protocol: ModelProtocol) -> str:
     """Normalize a deployment-approved HTTPS base, never a task-supplied URL."""
     base = base.removesuffix("/")
     if not re.fullmatch(
-        r"https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}"
+        r"https://(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}"
+        r"|[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?)"
         r"(?::[1-9][0-9]{0,4})?(?:/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)*",
         base,
     ) or base.lower().endswith(("/responses", "/completions")):
-        raise ValueError("invalid chat base")
+        raise ValueError("invalid model base")
     if urlsplit(base).port == 0:
-        raise ValueError("invalid chat port")
-    return base + CHAT
+        raise ValueError("invalid model port")
+    return base + PATHS[protocol]
 
 
 @dataclass(frozen=True)
@@ -43,15 +51,22 @@ class Connection:
     credential_version: UUID | None = None
     stream: bool = True
     include_usage: bool = True
+    protocol: ModelProtocol = "chat"
+    temperature: float | None = None
+    max_output_tokens: int | None = None
+    effort: Effort = "default"
 
     def __post_init__(self):
+        if self.protocol not in PATHS or self.effort not in get_args(Effort):
+            raise ValueError("invalid model options")
+        suffix = PATHS[self.protocol]
         if self.mode == "live":
             if self.provider == "deepseek":
-                valid = self.endpoint == ENDPOINT
+                valid = self.endpoint == ENDPOINT and self.protocol == "chat"
             elif self.provider == "local-vllm":
                 valid = (
                     re.fullmatch(
-                        r"http://127\.0\.0\.1:[1-9][0-9]{0,4}/v1/chat/completions",
+                        r"http://127\.0\.0\.1:[1-9][0-9]{0,4}/v1" + suffix,
                         self.endpoint,
                     )
                     and urlsplit(self.endpoint).port
@@ -59,12 +74,13 @@ class Connection:
             else:
                 valid = (
                     self.endpoint != ENDPOINT
-                    and chat_endpoint(self.endpoint.removesuffix(CHAT)) == self.endpoint
+                    and model_endpoint(self.endpoint.removesuffix(suffix), self.protocol)
+                    == self.endpoint
                 )
         elif self.mode == "controlled":
             valid = (
                 re.fullmatch(
-                    r"http://127\.0\.0\.1:[1-9][0-9]{0,4}(?:/v1)?/chat/completions",
+                    r"http://127\.0\.0\.1:[1-9][0-9]{0,4}(?:/v1)?" + suffix,
                     self.endpoint,
                 )
                 and urlsplit(self.endpoint).port
@@ -81,7 +97,13 @@ class Connection:
             or not self.provider.isprintable()
             or type(self.stream) is not bool
             or type(self.include_usage) is not bool
-            or (not self.stream and self.include_usage)
+            or (self.include_usage and (not self.stream or self.protocol != "chat"))
+            or (self.temperature is not None and (
+                type(self.temperature) not in (int, float) or not 0 <= self.temperature <= 2
+            ))
+            or (self.max_output_tokens is not None and (
+                type(self.max_output_tokens) is not int or not 1 <= self.max_output_tokens < 2**31
+            ))
             or (self.mode != "deterministic" and self.credential_version is None)
         ):
             raise ValueError("invalid route")
@@ -98,6 +120,12 @@ class Connection:
         ]
         if not (self.stream and self.include_usage):
             parts.extend([self.stream, self.include_usage])
+        if (
+            self.protocol != "chat" or self.temperature is not None
+            or self.max_output_tokens is not None or self.effort != "default"
+        ):
+            temp = None if self.temperature is None else float(self.temperature)
+            parts.extend([self.protocol, temp, self.max_output_tokens, self.effort])
         return sha256(json.dumps(parts, separators=(",", ":")).encode()).digest()
 
 
@@ -112,11 +140,18 @@ class Broker:
         allowed_bases: set[str] | None = None,
         local_vllm_port: int | None = None,
     ):
-        approved = {chat_endpoint(base) for base in allowed_bases or ()}
+        approved = {
+            model_endpoint(base, protocol)
+            for base in allowed_bases or ()
+            for protocol in PATHS
+        }
         if local_vllm_port is not None:
             if type(local_vllm_port) is not int or not 1024 <= local_vllm_port <= 65535:
                 raise ValueError("invalid local vLLM port")
-            approved.add(f"http://127.0.0.1:{local_vllm_port}/v1{CHAT}")
+            approved.update(
+                f"http://127.0.0.1:{local_vllm_port}/v1{suffix}"
+                for suffix in PATHS.values()
+            )
         self.mode = mode
         self.tls = ssl.create_default_context() if mode != "deterministic" else None
         self._routes = {}

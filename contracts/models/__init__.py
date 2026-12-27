@@ -12,6 +12,7 @@ from contracts.tasks import Effort, Message, Version, Wire
 from .chat import Exchange, Tool, check_pairs
 
 Mode = Literal["live", "controlled", "deterministic"]
+ModelProtocol = Literal["chat", "responses"]
 
 
 class Prompt(Wire, frozen=True, revalidate_instances="always"):
@@ -107,6 +108,8 @@ REASONS = frozenset(
         "refused",
         "response_too_large",
         "sensitive_response",
+        "timeout",
+        "transport_unknown",
         "unexpected_source",
         "unsupported_finish",
         "upstream_rejected",
