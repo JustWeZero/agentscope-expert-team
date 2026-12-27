@@ -128,26 +128,18 @@ def expire(db, sid, task):
     return db.execute("SELECT team_expire(%s,%s)", (sid, task)).fetchone()[0]
 
 
-def retry_cap(db, sid, root):
-    return db.execute(
-        "SELECT retries FROM team_budget WHERE (scope_id,root_id)=(%s,%s)", (sid, root)
-    ).fetchone()
-
-
 def snapshot(db, sid, root):
     limits = _limits(db, sid, root)
     if limits is None:
         return None
-    queue, active, user, external = db.execute(
-        "SELECT * FROM team_clock_snapshot(%s,%s)", (sid, root)
-    ).fetchone()
+    totals, *attempts = db.execute(
+        "SELECT * FROM team_clock_read(%s,%s)", (sid, root)
+    ).fetchall()
+    _, _, queue, active, user, external = totals
     stops = db.execute(
         """SELECT task_id,attempt_no,reason,step_no,stopped_at FROM team_budget_stop
         WHERE (scope_id,root_id)=(%s,%s) ORDER BY stopped_at,task_id""",
         (sid, root),
-    ).fetchall()
-    attempts = db.execute(
-        "SELECT * FROM team_task_clocks(%s,%s)", (sid, root)
     ).fetchall()
     return {
         "limits": limits.model_dump(),

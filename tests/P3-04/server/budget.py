@@ -1,0 +1,478 @@
+"""Verify database clocks, quota gates and a durable wait through actual Sandbox restarts."""
+
+import json
+import os
+import sys
+from datetime import timedelta
+from pathlib import Path
+from statistics import median
+from time import monotonic, perf_counter, sleep
+from types import SimpleNamespace
+from unittest.mock import patch
+from uuid import uuid4
+
+import httpx
+import psycopg
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "P2-06" / "server"))
+from controls import BASE, SCOPE, action, expect, key, snapshot, submit
+from lifecycle import LOCAL, Handler, emit, formal_space, run
+
+from app import runner
+from app.catalog.presets import publish
+from app.identity import Rejected
+from app.sandbox.runtime import Runtime
+from app.scheduler import queue
+from app.storage import scoped
+from app.tasks.commands import _emit
+from app.team import budget
+from contracts.agents import TeamBudget
+
+
+def lease(owner, db, root):
+    holder = LOCAL["register_slot"](owner)
+    offer = queue.scan(db, holder)
+    assert offer and offer.message.root_id == root
+    ticket = queue.claim(db, holder, offer, timedelta(seconds=90))
+    assert ticket and queue.apply(db, holder, ticket, "start")
+    return ticket
+
+
+def sandbox_run(owner, db, gateway, store, root, outcome):
+    runtime = Runtime(
+        uuid4(),
+        uuid4(),
+        context=os.environ.get("AET_TEST_DOCKER_CONTEXT", "desktop-linux"),
+        arch="amd64",
+        agent_image=os.environ["AET_TEST_RUNNER_IMAGE"],
+    )
+    runtime.preflight()
+    cids = []
+    box = None
+
+    class Slot:
+        def __init__(self):
+            self.holder = None
+            self.ticket = None
+            self.hello = {"interval": 2}
+            self.proc = SimpleNamespace(poll=lambda: 0)
+
+        def claim(self):
+            self.ticket = lease(owner, db, root)
+            self.holder = self.ticket.holder
+            return self.ticket
+
+        def call(self, op, **args):
+            nonlocal box
+            if op == "open":
+                grant = queue.check(db, self.holder, self.ticket)
+                assert grant is not None
+                box = runtime.launch(
+                    self.holder,
+                    int(self.ticket.offer.lease_epoch),
+                    uuid4(),
+                    grant.instance_id,
+                )
+                assert (
+                    box.ready["interfaces"] == ["lo"]
+                    and box.ready["agentscope"] == "2.0.13"
+                )
+                cids.append(box.cid)
+                return "budget", box.ready
+            if op == "release":
+                box.close()
+                box = None
+                return
+            if op == "renew":
+                assert queue.apply(db, self.holder, self.ticket, "renew")
+                assert box.exchange({"op": "ping", "ttl": 5}) == {"ok": True}
+                return
+            assert args.pop("handle") == "budget"
+            assert box.exchange({"op": "ping", "ttl": 5}) == {"ok": True}
+            return box.exchange({"op": op, **args})
+
+    slot = Slot()
+    try:
+        measured = runner.run_once(slot, db, gateway, store)
+        assert measured["outcome"] == outcome, measured
+        assert cids and not runtime._ids(None)
+    finally:
+        if box:
+            box.close()
+    return slot.ticket
+
+
+def asks(self, generation, text, call, stream):
+    if self.server.book[-1]["model"] == "first-model":
+        incoming = self.server.book[-1]["messages"]
+        if not any(message["role"] == "tool" for message in incoming):
+            call = {
+                "name": "ask_user",
+                "call_id": "ask_" + uuid4().hex,
+                "arguments": '{"question":"请确认地区"}',
+            }
+            text = "等待地区"
+    return ORIGINAL_CHAT(self, generation, text, call, stream)
+
+
+ORIGINAL_CHAT = Handler.chat
+
+
+def freeze(owner, root, **values):
+    with scoped(owner, SCOPE):
+        budget.freeze(owner, 1, int(root), TeamBudget(**values))
+
+
+def count(db, phase, root):
+    return db.execute(
+        "SELECT count(*) FROM team_interval WHERE (scope_id,root_id,phase)=(1,%s,%s)",
+        (int(root), phase),
+    ).fetchone()[0]
+
+
+def waiting(browser, owner, db, gateway, store, server, alternate):
+    route = next(
+        route
+        for route, _ in gateway.broker._routes.values()
+        if route.model == "first-model"
+    )
+    expert = publish(
+        owner,
+        SCOPE,
+        gateway.broker,
+        route,
+        name="预算待答专家",
+        native_tools=["ask_user"],
+        context_limit=8192,
+    )
+    root = expect(submit(browser, expert, message="先问地区"))["root_id"]
+    freeze(owner, root)
+    with patch.object(Handler, "chat", asks):
+        first = sandbox_run(owner, db, gateway, store, root, "waiting")
+    began = owner.execute("SELECT clock_timestamp()").fetchone()[0]
+    snap = snapshot(browser, root)
+    assert snap["state"] == "waiting" and len(snap["questions"]) == 1
+    elapsed = snap["team_budget"]["elapsed"]
+    assert elapsed["active_ms"] > 0 and elapsed["external_ms"] == 0
+    assert (
+        owner.execute(
+            "SELECT 1 FROM active_leases WHERE holder=%s", (str(first.holder),)
+        ).fetchone()
+        is None
+    )
+    assert queue.check(db, first.holder, first) is None
+    assert count(owner, "user", root) == 1
+
+    other = expect(submit(browser, alternate, message="执行等待期间的另一个目标"))[
+        "root_id"
+    ]
+    run(db, owner, gateway, store, other, "done")
+    assert (
+        snapshot(browser, root)["team_budget"]["elapsed"]["active_ms"]
+        == elapsed["active_ms"]
+    )
+
+    # Model the elapsed wall time in the isolated database without shortening a real lease.
+    with owner.transaction():
+        owner.execute("ALTER TABLE question DISABLE TRIGGER fixed")
+        owner.execute(
+            "UPDATE question SET created_at=created_at-interval '25 hours' WHERE root_id=%s",
+            (int(root),),
+        )
+        owner.execute("ALTER TABLE question ENABLE TRIGGER fixed")
+        owner.execute(
+            "UPDATE team_interval SET began_at=began_at-interval '25 hours' WHERE root_id=%s AND phase='user'",
+            (int(root),),
+        )
+    with psycopg.connect(
+        db.info.dsn, password=db.info.password, autocommit=True
+    ) as restarted:
+        aged = snapshot(browser, root)
+        assert (
+            aged["state"] == "waiting"
+            and aged["team_budget"]["elapsed"]["user_ms"] > 24 * 3600 * 1000
+        )
+        assert aged["team_budget"]["elapsed"]["active_ms"] == elapsed["active_ms"]
+        question = aged["questions"][0]
+        body = {
+            "command": "reply",
+            "root_id": root,
+            "answer": "华北",
+            **{
+                k: question[k]
+                for k in (
+                    "task_id",
+                    "attempt_no",
+                    "revision_no",
+                    "question_id",
+                    "wait_version",
+                )
+            },
+        }
+        token = key()
+        reply = expect(
+            browser.post(f"{BASE}/tasks/{root}/replies", json=body, headers=token)
+        )
+        assert (
+            expect(
+                browser.post(f"{BASE}/tasks/{root}/replies", json=body, headers=token)
+            )
+            == reply
+        )
+        with patch.object(Handler, "chat", asks):
+            second = sandbox_run(owner, restarted, gateway, store, root, "done")
+    done = snapshot(browser, root)
+    assert done["state"] == "done" and not done["questions"]
+    assert second.offer.message.attempt_no == first.offer.message.attempt_no == 1
+    assert second.offer.lease_epoch == "2" and second.holder != first.holder
+    assert count(owner, "active", root) == 2 and count(owner, "user", root) == 1
+    assert "华北" in json.dumps(server.book[-1], ensure_ascii=False)
+    ended = owner.execute("SELECT clock_timestamp()").fetchone()[0]
+    emit(
+        "durable_wait",
+        started_at=began.isoformat(),
+        ended_at=ended.isoformat(),
+        real_wall_seconds=(ended - began).total_seconds(),
+        simulated_wait_ms=done["team_budget"]["elapsed"]["user_ms"],
+        active_ms_before=elapsed["active_ms"],
+        active_ms_after=done["team_budget"]["elapsed"]["active_ms"],
+        sandbox_released=True,
+        other_goal_finished=True,
+        attempt=1,
+        lease_epoch=2,
+    )
+
+
+def expiry(browser, owner, db, expert):
+    root = expect(submit(browser, expert, message="排队到期测试"))["root_id"]
+    freeze(owner, root, queue_seconds=1)
+    deadline = monotonic() + 4
+    while True:
+        remaining = snapshot(browser, root)["team_budget"]["elapsed"]["queue_ms"]
+        if remaining >= 1000:
+            break
+        assert monotonic() < deadline
+        sleep(0.05)
+    assert queue.expire_budgets(db) == 1
+    view = snapshot(browser, root)
+    assert view["state"] == "failed" and view["blocked"]["code"] == "budget_exhausted"
+    assert view["team_budget"]["stops"][0]["reason"] == "queue"
+    assert view["team_budget"]["elapsed"]["active_ms"] == 0
+    emit("queue_expired", phase="queue", active_ms=0)
+
+
+def active_expiry(browser, owner, db, expert):
+    for phase, limits in (
+        ("attempt_active", {"attempt_seconds": 1}),
+        ("goal_active", {"active_seconds": 1}),
+    ):
+        root = expect(submit(browser, expert, message="主动执行时间用尽"))["root_id"]
+        freeze(owner, root, **limits)
+        ticket = lease(owner, db, root)
+        task = int(ticket.offer.message.task_id)
+        deadline = monotonic() + 5
+        while owner.execute(
+            "SELECT due>clock_timestamp() FROM task WHERE (scope_id,task_id)=(1,%s)",
+            (task,),
+        ).fetchone()[0]:
+            assert monotonic() < deadline
+            sleep(0.05)
+        assert not queue.apply(db, ticket.holder, ticket, "renew")
+        assert queue.scan(db, LOCAL["register_slot"](owner)) is None
+        stop = snapshot(browser, root)["team_budget"]["stops"][0]
+        assert stop["reason"] == phase and stop["step_no"] is None
+    emit("active_expired", attempt=True, goal=True, stale_renew_denied=True)
+
+
+def scoped_child(owner, root, parent, expert):
+    row = owner.execute(
+        "SELECT revision_no,stop_epoch FROM root_task WHERE (scope_id,root_id)=(1,%s)",
+        (root,),
+    ).fetchone()
+    task = owner.execute(
+        """INSERT INTO task(scope_id,root_id,revision_no,stop_epoch,resource_id,version)
+        VALUES(1,%s,%s,%s,%s,%s) RETURNING task_id""",
+        (root, *row, expert.resource_id, expert.version),
+    ).fetchone()[0]
+    owner.execute(
+        "INSERT INTO attempt(scope_id,task_id,attempt_no) VALUES(1,%s,1)", (task,)
+    )
+    owner.execute(
+        "INSERT INTO task_edge(scope_id,root_id,revision_no,source_id,target_id,kind) VALUES(1,%s,%s,%s,%s,'delegate')",
+        (root, row[0], parent, task),
+    )
+    _emit(owner, 1, task, 1, "task.submitted", "dispatch", f"v1:{row[0]}:{row[1]}")
+    return task
+
+
+def stop_tree(browser, root):
+    state = snapshot(browser, root)
+    payload = {k: v for k, v in action(state, "cancel").items() if k != "command"}
+    expect(
+        browser.post(
+            f"{BASE}/tasks/{root}/graph/stop",
+            json=payload | {"scope": "all"},
+            headers=key(),
+        )
+    )
+
+
+def quotas(browser, owner, db, expert):
+    root = expect(submit(browser, expert, message="并发和决策额度"))["root_id"]
+    freeze(owner, root, parallel=1, depth=1, per_expert=1)
+    task = int(snapshot(browser, root)["task"]["task_id"])
+    resource = expert.resource_id
+    with scoped(owner, SCOPE):
+        budget.validate_delegations(
+            owner, 1, int(root), 1, [(task, resource, expert.version)]
+        )
+        child = scoped_child(owner, int(root), task, expert)
+        for parent, code in (
+            (child, "delegation_depth"),
+            (task, "expert_quota"),
+            (999999, "invalid_parent"),
+        ):
+            try:
+                budget.validate_delegations(
+                    owner, 1, int(root), 1, [(parent, resource, expert.version)]
+                )
+            except Rejected as denied:
+                assert denied.code == code
+            else:
+                raise AssertionError(code)
+        for no, meaningful in enumerate((False, False, True, False, False, False), 1):
+            assert budget.record_decision(
+                owner, 1, int(root), 1, no, meaningful=meaningful
+            )["exhausted"] == (no == 6)
+        assert (
+            budget.record_decision(owner, 1, int(root), 1, 6, meaningful=False)[
+                "consecutive_empty"
+            ]
+            == 3
+        )
+        try:
+            budget.record_decision(owner, 1, int(root), 1, 7, meaningful=True)
+        except Rejected as denied:
+            assert denied.code == "decision_exhausted"
+        else:
+            raise AssertionError("empty decisions did not exhaust the goal")
+    lease(owner, db, root)
+    assert queue.scan(db, LOCAL["register_slot"](owner)) is None
+    assert snapshot(browser, root)["team_budget"]["limits"]["parallel"] == 1
+    stop_tree(browser, root)
+
+    parallel = expect(submit(browser, expert, message="并行区间并集"))["root_id"]
+    freeze(owner, parallel, parallel=2)
+    task = int(snapshot(browser, parallel)["task"]["task_id"])
+    with scoped(owner, SCOPE):
+        scoped_child(owner, int(parallel), task, expert)
+    lease(owner, db, parallel)
+    secondary = lease(owner, db, parallel)
+    sleep(0.4)
+    account = snapshot(browser, parallel)["team_budget"]
+    union = account["elapsed"]["active_ms"]
+    amounts = [t["active_ms"] for t in account["attempts"]]
+    assert len(amounts) == 2 and max(amounts) <= union < sum(amounts) - 200, (
+        union,
+        amounts,
+    )
+    with scoped(owner, SCOPE):
+        owner.execute(
+            "UPDATE task SET state='waiting',holder=NULL,claimed_at=NULL,due=NULL WHERE (scope_id,task_id)=(1,%s)",
+            (int(secondary.offer.message.task_id),),
+        )
+    sleep(0.05)
+    external = snapshot(browser, parallel)["team_budget"]["elapsed"]
+    assert external["external_ms"] > 0 and external["user_ms"] == 0
+    stop_tree(browser, parallel)
+    emit(
+        "quotas",
+        parallel_blocked=True,
+        depth_blocked=True,
+        expert_blocked=True,
+        empty_decisions=3,
+        active_union_ms=union,
+        attempt_sum_ms=sum(amounts),
+        external_wait_ms=external["external_ms"],
+    )
+
+
+def retry_wait(browser, owner, db, gateway, store, server, expert):
+    root = expect(submit(browser, expert, message="安全重试额度"))["root_id"]
+    freeze(owner, root, retries=1)
+    before = len(server.book)
+    with patch.object(
+        gateway, "_request", side_effect=httpx.ConnectTimeout("pre-send fixture")
+    ):
+        run(db, owner, gateway, store, root, "model_unavailable")
+    failed = snapshot(browser, root)
+    assert failed["retry_remaining"] == 1
+    expect(
+        browser.post(
+            f"{BASE}/tasks/{root}/retry", json=action(failed, "retry"), headers=key()
+        )
+    )
+    queued = snapshot(browser, root)
+    assert queued["task"]["attempt_no"] == 2 and queued["retry_remaining"] == 0
+    expect(
+        browser.post(
+            f"{BASE}/tasks/{root}/cancel", json=action(queued, "cancel"), headers=key()
+        )
+    )
+    assert (
+        queue.scan(db, LOCAL["register_slot"](owner)) is None
+        and len(server.book) == before
+    )
+    emit("retry_wait_cancelled", original_and_retry_posts=0, retries_remaining=0)
+
+
+def dispatch_timing(browser, owner, db, expert):
+    samples = {"legacy": [], "budgeted": []}
+    for _ in range(5):
+        for kind, items in samples.items():
+            root = expect(submit(browser, expert, message="调度对照"))["root_id"]
+            if kind == "budgeted":
+                freeze(owner, root)
+            holder = LOCAL["register_slot"](owner)
+            start = perf_counter()
+            offer = queue.scan(db, holder)
+            assert offer and offer.message.root_id == root
+            assert queue.claim(db, holder, offer, timedelta(seconds=90))
+            items.append((perf_counter() - start) * 1000)
+            expect(
+                browser.post(
+                    f"{BASE}/tasks/{root}/cancel",
+                    headers=key(),
+                    json=action(snapshot(browser, root), "cancel"),
+                )
+            )
+    emit(
+        "dispatch_timing",
+        samples_per_configuration=5,
+        median_ms={kind: round(median(items), 2) for kind, items in samples.items()},
+    )
+
+
+def main():
+    with formal_space() as (
+        browser,
+        owner,
+        db,
+        gateway,
+        store,
+        server,
+        _,
+        first,
+        second,
+    ):
+        expiry(browser, owner, db, first)
+        active_expiry(browser, owner, db, first)
+        quotas(browser, owner, db, first)
+        retry_wait(browser, owner, db, gateway, store, server, first)
+        waiting(browser, owner, db, gateway, store, server, second)
+        dispatch_timing(browser, owner, db, first)
+    emit("summary", status="PASS")
+
+
+if __name__ == "__main__":
+    main()
