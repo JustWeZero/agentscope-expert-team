@@ -82,10 +82,10 @@ def _tools(turn, expert, prompt, state, generations):
     if (
         state.agent_name != expert.name
         or state.agent_state["context"][0]["content"][0]["text"] != prompt.message
-        or len(transcript) != 2 * len(generations) - 1
+        or sum(m["role"]=="assistant" for m in transcript) != len(generations)
     ):
         raise Blocked("wrong reply or input")
-    (pending,) = state.pending
+    pending = {p.id:p for p in state.pending}
     rows = turn.db.execute(
         """SELECT request_id,step_no,reply_id,call_id,source_id,source_version,input_hash,
                   started_at IS NOT NULL,result_hash,consumed_by,wait_version,ordinal
@@ -93,9 +93,13 @@ def _tools(turn, expert, prompt, state, generations):
              AND call_path='root' ORDER BY step_no,ordinal""",
         turn.key,
     ).fetchall()
-    for i, (model, row) in enumerate(zip(generations, rows, strict=True)):
-        assistant = transcript[2 * i]
-        (call,) = assistant["tool_calls"]
+    assistants=[m for m in transcript if m["role"]=="assistant"]
+    frames=[(i,assistant,ordinal,call) for i,assistant in enumerate(assistants)
+            for ordinal,call in enumerate(assistant["tool_calls"])]
+    if len(frames)!=len(rows):
+        raise Blocked("wrong number of tools")
+    for (i,assistant,ordinal,call),row in zip(frames,rows,strict=True):
+        model=generations[i]
         binding = turn.tools.get(call["function"]["name"])
         if not binding:
             raise tools.Denied
@@ -113,11 +117,11 @@ def _tools(turn, expert, prompt, state, generations):
                 binding.version,
                 tools.digest(binding.source, call),
             )
-            or row[11] != 0
+            or row[11] != ordinal
         ):
             raise Blocked("unverified tool identity")
         current = i == len(generations) - 1
-        if current and pending.source != binding.source:
+        if current and pending[call["id"]].source != binding.source:
             raise Blocked("wrong tool source")
         result = (state.receipts if current else state.results).get(call["id"])
         if row[7] and row[8] is None:
@@ -206,8 +210,10 @@ def restore(turn, checkpoint, expert, prompt, budget, lookup=None):
             or request.input_hash != prompt.input_hash()
         ):
             raise Blocked("model input changed")
-        exchanges = state.context["transcript"][: len(exchanges) + 2]
-        if len(exchanges) % 2 == 0 or state.receipts:
+        transcript = state.context["transcript"]
+        size = len(transcript[len(exchanges)]["tool_calls"])
+        exchanges = transcript[: len(exchanges) + size + 1]
+        if exchanges[-1]["role"]=="tool" or state.receipts:
             step += 1
         prompt = prompt.model_copy(
             update={"purpose": "continuation", "exchanges": tuple(exchanges)}

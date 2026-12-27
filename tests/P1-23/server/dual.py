@@ -126,12 +126,21 @@ def session():
             model.expert = expert
             store = Store(storage["client"](), os.environ["TEST_P112_BUCKET"])
 
-            def run():
+            def run(*, read_concurrency=1, expected_reads=2, expected_state="done"):
                 offer = queue.scan(db, holder)
                 assert offer and offer.message.binding_ref == expert.binding_ref
                 ticket = queue.claim(db, holder, offer, timedelta(seconds=120))
                 assert ticket and queue.apply(db, holder, ticket, "start")
-                execute(db, ticket, gateway, store, holder)
+                execute(
+                    db,
+                    ticket,
+                    gateway,
+                    store,
+                    holder,
+                    read_concurrency,
+                    expected_reads,
+                    expected_state,
+                )
 
             try:
                 yield url, credentials, user, admin, store, db, model, run
@@ -139,7 +148,9 @@ def session():
                 model.finish_gate.set()
 
 
-def execute(db, ticket, gateway, store, owner):
+def execute(
+    db, ticket, gateway, store, owner, read_concurrency, expected_reads, expected_state
+):
     class Pool:
         holder = owner
 
@@ -161,8 +172,12 @@ def execute(db, ticket, gateway, store, owner):
         nonlocal dispatch
         dispatch = delegate
         assert report["agentscope"] == "2.0.13"
-        state = asyncio.run(runner.execute(Pool(), db, gateway, store, ticket))
-        assert state == "done", state
+        state = asyncio.run(
+            runner.execute(
+                Pool(), db, gateway, store, ticket, read_concurrency=read_concurrency
+            )
+        )
+        assert state == expected_state, state
 
     dispatch = None
     with (
@@ -173,7 +188,7 @@ def execute(db, ticket, gateway, store, owner):
         patch.object(tools, "lookup", wraps=tools.lookup) as reads,
     ):
         guest.agent_session({})
-        assert reads.call_count == 2
+        assert reads.call_count == expected_reads
 
 
 def check():

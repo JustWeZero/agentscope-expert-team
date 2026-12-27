@@ -143,11 +143,17 @@ def check_prompt(db, scope, expert, prompt, msg):
             prompt.step_no,
         ),
     ).fetchall()
-    if len(rows) * 2 != len(prompt.exchanges):
+    pairs=[]
+    exchanges=iter(prompt.exchanges)
+    for assistant in exchanges:
+        for call in assistant["tool_calls"]:
+            result=next(exchanges,None)
+            if not result or result["tool_call_id"] != call["id"]:
+                raise Blocked("forbidden")
+            pairs.append((assistant,call,result))
+    if len(rows) != len(pairs):
         raise Blocked("forbidden")
-    for index, row in enumerate(rows):
-        assistant, result = prompt.exchanges[index * 2 : index * 2 + 2]
-        (call,) = assistant["tool_calls"]
+    for row,(assistant,call,result) in zip(rows,pairs,strict=True):
         binding = bindings[call["function"]["name"]]
         if row != (
             assistant_hash(assistant),

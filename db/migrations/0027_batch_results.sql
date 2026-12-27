@@ -33,10 +33,22 @@ CREATE VIEW result_scope WITH (security_barrier=true) AS
     WHERE t.scope_id=nullif(current_setting('app.scope_id',true),'')::bigint
       AND m.enabled AND b.available AND x.finished_at IS NOT NULL AND v.revoked_at IS NULL
       AND (t.state IN ('done','waiting','failed') OR (t.state='running' AND t.due>clock_timestamp()))
-      AND EXISTS (SELECT FROM preset_tool p WHERE
+      AND (EXISTS (SELECT FROM preset_tool p WHERE
              (p.scope_id,p.resource_id,p.version,p.tool_id,p.tool_version)=
              (t.scope_id,t.resource_id,t.version,x.source_id,x.source_version)
-             AND p.revoked_at IS NULL);
+             AND p.revoked_at IS NULL)
+        OR EXISTS (
+            SELECT FROM capability_tool_source s
+            JOIN capability_release cr USING(scope_id,package_id,version)
+            JOIN capability_package cp USING(scope_id,package_id)
+            JOIN capability_expert_pin pin USING(scope_id)
+            WHERE (s.scope_id,s.source_id,s.source_version)=(t.scope_id,x.source_id,x.source_version)
+              AND cp.enabled AND cp.removed_at IS NULL AND cp.active_version=s.version AND NOT cr.drifted
+              AND (pin.expert_id,pin.expert_version)=(t.resource_id,t.version)
+              AND pin.tool_refs @> jsonb_build_array(jsonb_build_object(
+                    'package_id',s.package_id::text,'version',s.version,'name',s.name,
+                    'fingerprint',encode(v.content_hash,'hex')))
+        ));
 
 CREATE VIEW result_activity WITH (security_barrier=true) AS
     SELECT scope_id,task_id,call_id,name,elapsed_ms,
