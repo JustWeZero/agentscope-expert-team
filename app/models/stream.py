@@ -47,10 +47,11 @@ def identifier(value, secret):
     return value
 
 
-async def events(response):
+async def events(response, *, named=False):
     """Only complete UTF-8 SSE records. Ignore heartbeat comments."""
     pending = b""
     lines = []
+    event = None
     async for part in bounded(response):
         pending += part
         *complete, pending = pending.split(b"\n")
@@ -58,10 +59,13 @@ async def events(response):
             line = raw.removesuffix(b"\r").decode("utf8")
             if not line:
                 if lines:
-                    yield "\n".join(lines)
+                    yield event, "\n".join(lines)
                     lines = []
+                event = None
             elif line.startswith("data:"):
                 lines.append(line[5:].lstrip(" "))
+            elif named and line.startswith("event:") and event is None:
+                event = line[6:].strip()
             elif not line.startswith(":"):
                 raise Blocked("invalid_stream")
 
@@ -144,6 +148,19 @@ class Stream:
                 return data[:-n], data[-n:]
         return data, ""
 
+    def _usage(self, usage, input_field, output_field):
+        a, b = usage[input_field], usage[output_field]
+        if (
+            self.usage
+            or not all(type(n) is int and 0 <= n < 2**63 for n in (a, b))
+            or type(usage.get("total_tokens", a + b)) is not int
+            or usage.get("total_tokens", a + b) != a + b
+        ):
+            raise Blocked("invalid_usage")
+        self.usage = ChatUsage(
+            input_tokens=a, output_tokens=b, time=perf_counter() - self.start
+        )
+
     def _ingest(self, item):
         self.reasoning_delta = ""
         if "error" in item or item["model"] != self.model:
@@ -156,17 +173,7 @@ class Stream:
         if not isinstance(choices, list):
             raise Blocked("invalid_stream")
         if (usage := item.get("usage")) is not None:
-            a, b = usage["prompt_tokens"], usage["completion_tokens"]
-            if (
-                self.usage
-                or not all(type(n) is int and 0 <= n < 2**63 for n in (a, b))
-                or type(usage.get("total_tokens", a + b)) is not int
-                or usage.get("total_tokens", a + b) != a + b
-            ):
-                raise Blocked("invalid_usage")
-            self.usage = ChatUsage(
-                input_tokens=a, output_tokens=b, time=perf_counter() - self.start
-            )
+            self._usage(usage, "prompt_tokens", "completion_tokens")
         if not choices and usage is not None:
             if not self.finish:
                 raise Blocked("missing_finish")
