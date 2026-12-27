@@ -1,0 +1,4 @@
+{"case": "result", "utc": "2026-12-27T19:43:58.599118+00:00", "format": "bar", "bytes": 4096, "inline": true, "files": 2, "opened": 3, "open_ms": [1208.33, 414.26, 264.21], "median_ms": 414.26}
+{"case": "result", "utc": "2026-12-27T19:44:09.698339+00:00", "format": "table", "bytes": 4097, "inline": false, "files": 2, "opened": 3, "open_ms": [2383.6, 874.01, 875.57], "median_ms": 875.57}
+{"case": "denied", "utc": "2026-12-27T19:44:10.587282+00:00", "reads": 4, "history": 0, "additional_inference": 0}
+{"case": "PASS", "utc": "2026-12-27T19:44:12.495307+00:00"}

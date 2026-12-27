@@ -199,7 +199,21 @@ def source(db: Connection, scope: Scope, ref: ToolRef) -> tuple[int, int]:
 
 
 def skill(db: Connection, scope: Scope, ref: SkillRef) -> Skill:
-    manifest = _active(db, scope, ref)
+    try:
+        manifest = _active(db, scope, ref)
+    except CapabilityDenied:
+        if not db.execute("SELECT to_regclass('public.space_skill')").fetchone()[0]:
+            raise
+        row = db.execute(
+            "SELECT read_space_skill(%s,%s,%s) WHERE current_setting('app.scope_id',true)=%s",
+            (int(ref.package_id),ref.version,ref.fingerprint,str(scope.scope_id)),
+        ).fetchone()
+        if not row or not row[0]:
+            raise
+        entry = Skill.model_validate(row[0])
+        if entry.name != ref.name or entry.fingerprint() != ref.fingerprint:
+            raise
+        return entry
     item = next((item for item in manifest.skills if item.name == ref.name), None)
     if item is None or item.fingerprint() != ref.fingerprint:
         raise CapabilityDenied("capability unavailable")

@@ -1,0 +1,6 @@
+{"case": "schema", "utc": "2026-12-27T19:51:01.490268+00:00", "last": "0046_space_execution.sql", "count": 46}
+{"case": "verified", "protocol": "chat", "images": true, "posts": 2}
+{"case": "edit", "utc": "2026-12-27T19:51:10.984941+00:00", "concurrent": [200, 412], "publish": [200, 412], "versions": 2, "demoted": 403, "cross_workspace": 404}
+{"case": "pinned", "utc": "2026-12-27T19:51:22.625962+00:00", "versions": [1, 2], "principal_credential": true, "foreign_events": 404}
+{"case": "revoked", "utc": "2026-12-27T19:51:26.723533+00:00", "private_count": 1, "old_history": true, "unrelated_version": true, "retry": 409, "old_lease": false, "new_calls": 0}
+{"case": "PASS", "utc": "2026-12-27T19:51:28.926167+00:00"}

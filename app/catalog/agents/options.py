@@ -90,6 +90,12 @@ def list_published(db, user):
             (user.scope.scope_id,),
         )
     )
+    from app.catalog import shared
+
+    if shared.enabled(db, user):
+        items.extend(
+            shared.publication(row) for row in shared.rows(db) if row["available"]
+        )
     return items
 
 
@@ -213,7 +219,7 @@ def _packages(db, user, result):
     grants = None
     for package_id, version, data in rows:
         package = Manifest.model_validate(data)
-        fields = dict(package_id=str(package_id), version=version)
+        fields = {"package_id": str(package_id), "version": version}
         for skill in package.skills:
             result.skills.append(
                 Option[SkillRef](
@@ -290,5 +296,9 @@ def list_options(db, user):
             )
         )
     _packages(db, user, result)
+    from app.catalog import shared
+
+    if shared.enabled(db, user):
+        shared.additions(db, result, shared.rows(db))
     _published_candidates(db, user, result)
     return result

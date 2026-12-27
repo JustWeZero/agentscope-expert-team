@@ -33,7 +33,7 @@ from app.storage import scoped
 from app.tasks import commands, queries
 from contracts import tasks
 
-from . import agents, capabilities, chat, distribution, files, inbox, results, trials, variables
+from . import agents, capabilities, chat, distribution, files, inbox, results, shared, trials, variables
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 COOKIE = os.getenv("AET_SESSION_COOKIE", "aet_session")
@@ -733,6 +733,7 @@ app.include_router(models.routes(connect, current_identity,shared=True))
 app.include_router(variables.routes(connect, current_identity))
 app.include_router(capabilities.routes(connect, current_identity))
 app.include_router(agents.routes(connect, require_session))
+app.include_router(shared.routes(connect,current_identity))
 app.include_router(distribution.routes(connect, require_session))
 app.include_router(trials.routes(connect, require_session))
 app.include_router(chat.routes(connect, current_identity))

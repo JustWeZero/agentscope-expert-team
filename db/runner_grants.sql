@@ -58,3 +58,4 @@ GRANT SELECT,INSERT ON work_version,work_access TO aet_runner;
 GRANT SELECT ON work_authors TO aet_runner;
 GRANT SELECT ON revision_input_source,instance_retry,instance_input TO aet_runner;
 GRANT UPDATE (state,applied_request_id) ON instance_input TO aet_runner;
+GRANT EXECUTE ON FUNCTION read_space_skill(bigint,integer,text) TO aet_runner;

@@ -72,6 +72,11 @@ def binding_material(db, scope: Scope, definition: AgentContent):
                 raise capabilities.CapabilityDenied
         for ref in definition.skills:
             capabilities.skill(db, scope, ref)
+            if db.execute("SELECT to_regclass('public.space_skill')").fetchone()[0]:
+                db.execute(
+                    "SELECT pin_space_skill(%s,%s,%s)",
+                    (int(ref.package_id), ref.version, ref.fingerprint),
+                )
     except (capabilities.CapabilityDenied, Blocked, NoDataFound):
         raise Rejected(
             409,
