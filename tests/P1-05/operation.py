@@ -7,6 +7,12 @@ from time import perf_counter_ns
 from protocol import act, enqueue
 
 DDL = """
+CREATE SEQUENCE operation_number NO CYCLE;
+CREATE TABLE live_intent (
+    business_id text PRIMARY KEY,
+    op_id text NOT NULL UNIQUE DEFAULT ('op-' || nextval('operation_number')),
+    UNIQUE(business_id, op_id)
+);
 CREATE TABLE operation (
     op_id text PRIMARY KEY,
     task_id int UNIQUE REFERENCES task(id),
@@ -18,6 +24,7 @@ CREATE TABLE operation (
         CHECK (phase IN ('prepared','sending','accepted','unknown','received','done','checking')),
     receipt_id text UNIQUE,
     changed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT live_write FOREIGN KEY (business_id,op_id) REFERENCES live_intent(business_id,op_id),
     CHECK ((phase IN ('received','done')) = (receipt_id IS NOT NULL)),
     CHECK (CASE WHEN phase='checking'
         THEN task_id IS NULL AND business_id IS NULL AND units IS NULL
@@ -27,12 +34,16 @@ CREATE TABLE operation (
 
 
 @dataclass(frozen=True)
-class Write:
+class Reference:
     op_id: str
-    business_id: str
-    units: int
     mode: str
     binding: str
+
+
+@dataclass(frozen=True)
+class Write(Reference):
+    business_id: str
+    units: int
 
     def payload(self):
         return {"business_id": self.business_id, "units": self.units}
@@ -58,6 +69,11 @@ def prepare(db, task_id, write):
 def forget(db, task_id):
     with db.transaction():
         db.execute("SELECT id FROM task WHERE id=%s FOR UPDATE", (task_id,))
+        original = db.execute(
+            "SELECT op_id FROM operation WHERE task_id=%s FOR UPDATE", (task_id,)
+        ).fetchone()
+        if original is None:
+            return
         db.execute(
             """UPDATE operation SET phase='checking',task_id=NULL,business_id=NULL,
                    units=NULL,changed_at=clock_timestamp()
@@ -65,6 +81,7 @@ def forget(db, task_id):
             (task_id,),
         )
         db.execute("DELETE FROM operation WHERE task_id=%s", (task_id,))
+        db.execute("DELETE FROM live_intent WHERE op_id=%s", original)
         db.execute("DELETE FROM outbox WHERE id=%s", (task_id,))
         db.execute("DELETE FROM event WHERE id=%s", (task_id,))
         db.execute("DELETE FROM parent WHERE child=%s", (task_id,))
@@ -75,7 +92,7 @@ def decide(db, key, checkpoint):
     with db.transaction():
         db.execute("SELECT id FROM task WHERE id=%s FOR UPDATE", (key[0],))
         row = db.execute(
-            """SELECT o.phase,o.op_id,o.business_id,o.units,o.mode,o.binding
+            """SELECT o.phase,o.op_id,o.mode,o.binding,o.business_id,o.units
                FROM task t JOIN operation o ON t.id=o.task_id
                WHERE (t.id,attempt,rev,stop,epoch,holder)=(%s,%s,%s,%s,%s,%s)
                  AND state='running' AND allowed AND due>clock_timestamp()
@@ -132,12 +149,15 @@ def request(port, method, write, request_id):
         receipt_id = data.get("receipt_id")
         if (
             status == (201 if method == "POST" else 200)
-            and data.get("business_id") == write.business_id
-            and type(data.get("units")) is int
-            and data["units"] == write.units
             and isinstance(receipt_id, str)
             and receipt_id
         ):
+            if isinstance(write, Write) and not (
+                data.get("business_id") == write.business_id
+                and type(data.get("units")) is int
+                and data["units"] == write.units
+            ):
+                return status, elapsed, "unknown", None
             return status, elapsed, "received", receipt_id
     return status, elapsed, "unknown", None
 
@@ -169,6 +189,28 @@ def record(db, write, phase, receipt):
             (phase, receipt, write.op_id),
         )
         return phase
+
+
+def check_deleted(db, port, op_id, request_id):
+    row = db.execute(
+        "SELECT op_id,mode,binding FROM operation WHERE op_id=%s AND phase='checking'",
+        (op_id,),
+    ).fetchone()
+    if row is None:
+        return {"action": "absent"}
+    ref = Reference(*row)
+    if ref.mode != "lookup":
+        return {"action": "hold"}
+    sent = datetime.now(UTC)
+    status, wait, phase, receipt = request(port, "GET", ref, request_id)
+    return {
+        "action": "GET",
+        "request_id": request_id,
+        "sent_utc": sent,
+        "status": status,
+        "http_ms": wait,
+        "recorded": record(db, ref, phase, receipt),
+    }
 
 
 def finish(db, key, op_id, checkpoint, result):

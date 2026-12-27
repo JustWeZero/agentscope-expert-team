@@ -127,6 +127,18 @@ for cycle in range(5):
         ),
     ]
     CASES.extend(pair if cycle % 2 == 0 else reversed(pair))
+CASES.append(
+    Case(
+        "deleted_lookup",
+        "lookup",
+        "drop",
+        "disconnected",
+        "sending",
+        "denied",
+        "cleared",
+        ("disconnect", 200),
+    )
+)
 
 
 def snapshot(db, i):
@@ -146,13 +158,12 @@ def snapshot(db, i):
     return {"task": rows, "op": op, "events": events, "wake_sent": wakes}
 
 
-def reject_replacement(db, i, write, deleted=False):
+def reject_replacement(db, i, write, deleted=False, original=False):
+    candidate = write if original else replace(write, op_id=f"replacement-{i}")
     try:
-        operation.prepare(db, 1000 + i, replace(write, op_id=f"replacement-{i}"))
+        operation.prepare(db, 1000 + i, candidate)
     except psycopg.IntegrityError as exc:
-        constraint = (
-            "operation_business_id_fkey" if deleted else "operation_business_id_key"
-        )
+        constraint = "live_write" if deleted else "operation_business_id_key"
         eq(exc.diag.constraint_name, constraint)
     else:
         raise AssertionError(
@@ -166,8 +177,13 @@ def reject_replacement(db, i, write, deleted=False):
 
 
 def trial(cfg, db, peer, i, case):
+    op_id, business_id = db.execute(
+        "INSERT INTO live_intent(business_id) VALUES (%s) RETURNING op_id,business_id",
+        (f"transfer-{i}",),
+    ).fetchone()
+    eq(op_id, f"op-{i}")
     write = operation.Write(
-        f"op-{i}", f"transfer-{i}", 7, case.mode, "scope-1/connection-1/identity-v1"
+        op_id, case.mode, "scope-1/connection-1/identity-v1", business_id, 7
     )
     operation.prepare(db, i, write)
     trace = {}
@@ -214,9 +230,11 @@ def trial(cfg, db, peer, i, case):
                 eq(b.lease["key"], (i, 1, 1, 0, 2, "B"))
                 eq(b.lease["at"] >= a.lease["expiry"], True)
                 eq(b.lease["pid"] != a.lease["pid"], True)
+                if case.name == "deleted_lookup":
+                    delete_and_check(cfg, db, peer, i, write, trace)
                 trace["recovery"] = b.step()
                 if delayed:
-                    late_reply(db, peer, a, b, case, i, write, trace)
+                    late_reply(cfg, db, peer, a, b, case, i, write, trace)
                 trace["replay"] = b.step()
                 expected = (
                     "denied" if case.final in ("done", "cleared") else case.recovery
@@ -234,6 +252,13 @@ def trial(cfg, db, peer, i, case):
     trace["final"] = final
     if case.final == "cleared":
         trace["after_clear"] = reject_replacement(db, i, write, deleted=True)
+        trace["reuse_deleted_id"] = reject_replacement(
+            db, i, write, deleted=True, original=True
+        )
+        eq(
+            operation.check_deleted(db, peer.port, write.op_id, f"{i}-again"),
+            {"action": "absent"},
+        )
         eq(final, {"task": None, "op": None, "events": [], "wake_sent": []})
         eq(
             db.execute(
@@ -252,23 +277,41 @@ def trial(cfg, db, peer, i, case):
     return write, trace
 
 
-def late_reply(db, peer, a, b, case, i, write, trace):
+def delete_and_check(cfg, db, peer, i, write, trace):
+    operation.forget(db, i)
+    eq(snapshot(db, i), {"task": None, "op": None, "events": [], "wake_sent": []})
+    eq(
+        db.execute(
+            "SELECT * FROM live_intent WHERE business_id=%s", (write.business_id,)
+        ).fetchone(),
+        None,
+    )
+    retained = db.execute(
+        """SELECT task_id,business_id,units,receipt_id,phase,mode,binding
+        FROM operation WHERE op_id=%s""",
+        (write.op_id,),
+    ).fetchone()
+    eq(retained, (None, None, None, None, "checking", write.mode, write.binding))
+    trace["retained"] = retained
+    trace["while_checking"] = reject_replacement(db, i, write, deleted=True)
+    with psycopg.connect(**cfg, autocommit=True) as checker:
+        trace["check"] = operation.check_deleted(
+            checker, peer.port, write.op_id, f"{i}-check"
+        )
+    if write.mode == "lookup":
+        eq(trace["check"]["recorded"], "cleared")
+    else:
+        eq(trace["check"], {"action": "hold"})
+
+
+def late_reply(cfg, db, peer, a, b, case, i, write, trace):
     trace["before_late"] = snapshot(db, i)
     if case.mode == "blind":
         eq(trace["before_late"]["op"], ("unknown", None))
     else:
         eq(trace["before_late"]["op"][0], "done")
     if case.name == "deleted":
-        operation.forget(db, i)
-        eq(snapshot(db, i), {"task": None, "op": None, "events": [], "wake_sent": []})
-        retained = db.execute(
-            """SELECT task_id,business_id,units,receipt_id,phase,mode,binding
-            FROM operation WHERE op_id=%s""",
-            (write.op_id,),
-        ).fetchone()
-        eq(retained, (None, None, None, None, "checking", write.mode, write.binding))
-        trace["retained"] = retained
-        trace["while_checking"] = reject_replacement(db, i, write, deleted=True)
+        delete_and_check(cfg, db, peer, i, write, trace)
     peer.release.set()
     trace["late"] = a.receive()
     eq(trace["late"]["status"], 201)
@@ -306,7 +349,7 @@ def reconcile(peer, write, case, trace):
             echo = f"wrong-{write.op_id}" if case.fault == "wrong" else write.op_id
             eq(r["echoed_op"], echo)
     calls = []
-    for step in ("first", "late", "recovery", "replay", "reuse"):
+    for step in ("first", "late", "check", "recovery", "replay", "reuse"):
         result = trace.get(step, {})
         response = result.get("response", result)
         if response and "request_id" in response:
