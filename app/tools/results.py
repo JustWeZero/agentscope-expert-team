@@ -48,8 +48,14 @@ class Outcome:
     content: str | None = None
 
 
-def disclose(data, *, public, chars=512):
+def disclose(data, *, public, chars=512, control=False):
     """Keep short, successful responses wire-compatible with the read adapter."""
+    if control and (data.get("operation") in ("list", "inspect") or "error" in data):
+        # A discovery response belongs only to the authorized model context.
+        private = encode(data)
+        if len(private) > 32000:
+            return Outcome(encode({"error": "definition_too_large"}))
+        return Outcome(private)
     if data.get("error"):
         code = data["error"]
         if not isinstance(code, str) or code not in ERRORS:
