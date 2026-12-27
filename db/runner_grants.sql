@@ -32,3 +32,5 @@ GRANT INSERT ON tool_result TO aet_runner;
 GRANT SELECT ON capability_package, capability_release, capability_tool_source, capability_expert_pin TO aet_runner;
 GRANT UPDATE (drifted) ON capability_release TO aet_runner;
 GRANT SELECT, INSERT, UPDATE (result) ON capability_dispatch TO aet_runner;
+
+GRANT SELECT ON capability_expert_control TO aet_runner;

@@ -107,22 +107,43 @@ def agent_process(admin, ticket):
 
 
 class Model(Gateway):
-    def __init__(self, broker):
+    def __init__(self, broker, lazy=False):
         super().__init__(broker)
         self.inputs = []
+        self.lazy = lazy
 
     async def _request(self, route, expert, prompt, result, delta, elapsed, *rest):
         self.inputs.append(prompt)
         result.generation_id = str(result.request_id)
         result.first_ms = elapsed()
-        if prompt.exchanges and "number" in prompt.exchanges[-1]["content"]:
+        last = json.loads(prompt.exchanges[-1]["content"]) if prompt.exchanges else {}
+        if "number" in last.get("value", {}):
             content = [TextBlock(text="X08-LOCAL")]
         else:
-            args = {"record_id": "fixture" if prompt.exchanges else 37}
+            name = "discover_capability" if self.lazy else "lookup"
+            if self.lazy:
+                if not prompt.exchanges:
+                    assert [decl["function"]["name"] for decl in prompt.tools] == [name]
+                    assert "record_id" not in str(prompt.tools)
+                    args = {"action": "list"}
+                elif last["operation"] == "list":
+                    assert last["tools"] == [{"name": "lookup", "description": "Look up one synthetic record."}]
+                    assert last["skills"] == [{"name": "note", "description": "Read note"}]
+                    assert "record_id" not in str(last) and "Private fixture instructions" not in str(last)
+                    args = {"action": "inspect", "kind": "skill", "name": "note"}
+                elif last["kind"] == "skill":
+                    assert last["definition"] == "Private fixture instructions"
+                    args = {"action": "inspect", "kind": "tool", "name": "lookup"}
+                else:
+                    assert "record_id" in last["definition"]["function"]["parameters"]["properties"]
+                    args = {"action": "call", "kind": "tool", "name": "lookup",
+                            "arguments": {"record_id": "fixture"}}
+            else:
+                args = {"record_id": "fixture" if prompt.exchanges else 37}
             content = [
                 TextBlock(text="Looking it up"),
                 ToolCallBlock(
-                    id=uuid4().hex, name="lookup", input=json.dumps(args, separators=(",", ":")),
+                    id=uuid4().hex, name=name, input=json.dumps(args, separators=(",", ":")),
                 ),
             ]
         return ChatResponse(id=result.generation_id, is_last=True, content=content)
@@ -151,7 +172,7 @@ def bundle():
     return {"content": base64.b64encode(data.getvalue()).decode()}
 
 
-def run():
+def run(*, lazy=False):
     calls, token = [], secrets.token_hex(20)
     authentication = {"required": False}
     fixture = pending_fixture()
@@ -180,7 +201,7 @@ def run():
         candidate = check(member.post(URL + "/remote", json={
             "name": "loopback", "endpoint": remote, "fingerprint": preview["fingerprint"],
             "credential_variable": "MCP_TOKEN",
-            "selected": [{"name": "lookup", "load": "preload", "fields": ["status", "number"]}],
+            "selected": [{"name": "lookup", "load": "lazy" if lazy else "preload", "fields": ["status", "number"]}],
         }), 201).json()
         ref_path = URL + "/" + candidate["package_id"]
         published = check(member.post(ref_path + "/publish", json={"revision": 1}), 200).json()
@@ -214,7 +235,8 @@ def run():
         with scoped(db, scope):
             capabilities.bind_expert(db, scope, release.resource_id, release.version, (tool,), (skill,))
             listing = capabilities.catalog(db, scope, (tool,), (skill,))
-            assert "definition" in listing["tools"][0] and "text" not in listing["skills"][0]
+            assert ("definition" in listing["tools"][0]) == (not lazy)
+            assert "text" not in listing["skills"][0]
             assert capabilities.skill(db, scope, skill).text == "Private fixture instructions"
         with scoped(runner, stranger), pytest.raises(capabilities.CapabilityDenied):
             capabilities.definition(runner, stranger, tool)
@@ -222,16 +244,18 @@ def run():
         authentication["required"] = True
         holder, ticket = fixture["leases"]["start"](db, db, db, scope, release)
         with agent_process(db, ticket) as guest:
-            model = Model(broker)
+            model = Model(broker, lazy)
             outcome = asyncio.run(execute(guest, runner, model, Objects(), ticket))
         assert outcome == "done", outcome
         assert calls == ["fixture"], calls
-        assert len(model.inputs) == 3
-        assert "invalid_arguments" in model.inputs[1].exchanges[-1]["content"]
-        receipt = model.inputs[2].exchanges[-1]["content"]
+        assert len(model.inputs) == (5 if lazy else 3)
+        if not lazy:
+            assert "invalid_arguments" in model.inputs[1].exchanges[-1]["content"]
+        receipt = model.inputs[-1].exchanges[-1]["content"]
         assert "X08-LOCAL" in receipt and token not in receipt and "private_detail" not in receipt
-        assert db.execute("SELECT count(*) FROM capability_dispatch").fetchone() == (1,)
-        record("runner", actual_mcp_calls=len(calls), corrected_input=True, private_fields_hidden=True)
+        assert db.execute("SELECT count(*) FROM capability_dispatch").fetchone() == (4 if lazy else 1,)
+        record("runner", actual_mcp_calls=len(calls), corrected_input=not lazy,
+               discovery=lazy, private_fields_hidden=True)
 
         check(member.patch(ref_path, json={"revision": 2, "enabled": False}), 200)
         with scoped(runner, scope):
@@ -244,4 +268,4 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    run(lazy="--lazy" in sys.argv)

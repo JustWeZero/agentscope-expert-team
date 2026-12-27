@@ -126,7 +126,7 @@ def _tools(turn, expert, prompt, state, generations):
         result = (state.receipts if current else state.results).get(call["id"])
         if row[7] and row[8] is None:
             if (
-                current and result is None and isinstance(binding, tools.capabilities.Binding)
+                current and result is None and tools.uses_gateway(binding)
                 and sealed_dispatch(turn, call["id"], row[6])
             ):
                 continue

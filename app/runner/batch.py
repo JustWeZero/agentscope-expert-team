@@ -5,6 +5,7 @@ from hashlib import sha256
 from app import tools
 from app.gateway import mcp, variables
 from app.gateway.candidate import last_assistant
+from app.tools import discovery
 from app.tools.batch import Invocation, execute
 from app.tools.capabilities import Binding as Remote
 from app.tools.capabilities import CapabilityDenied
@@ -46,7 +47,7 @@ async def invoke(turn, checkpoint, budget, step, expected, limit):
             tools.authorize(turn, scope, binding)
             if (
                 not created
-                and isinstance(binding, Remote)
+                and tools.uses_gateway(binding)
                 and mcp.sealed_dispatch(turn, pending.id, inputs[item.ordinal])
             ):
                 verify_update(
@@ -92,12 +93,20 @@ async def invoke(turn, checkpoint, budget, step, expected, limit):
 
     async def perform(item):
         binding = bindings[item.ordinal]
-        if isinstance(binding, Remote):
+        control = isinstance(binding, discovery.Binding)
+        if tools.uses_gateway(binding):
             try:
-                data = await mcp.invoke(turn, binding.ref, state.reply_id, item.call)
+                if control:
+                    data = await discovery.invoke(
+                        turn, binding, state.reply_id, item.call
+                    )
+                else:
+                    data = await mcp.invoke(
+                        turn, binding.ref, state.reply_id, item.call
+                    )
             except (CapabilityDenied, variables.VariableDenied) as exc:
                 raise tools.Denied from exc
-            public = True
+            public = not control
         else:
             with turn.authorized() as scope:
                 tools.authorize(turn, scope, binding)
@@ -108,7 +117,7 @@ async def invoke(turn, checkpoint, budget, step, expected, limit):
                     if query
                     else {"error": "invalid_arguments"}
                 )
-        outcome = disclose(data, public=public)
+        outcome = disclose(data, public=public, control=control)
         with turn.authorized() as scope:
             tools.authorize(turn, scope, binding)
             turn._record("tool.delta", step=step, call_id=item.id)
@@ -146,7 +155,8 @@ async def invoke(turn, checkpoint, budget, step, expected, limit):
                     ),
                 )
             )
-            persist(turn, pending, outcomes[i])
+            if not isinstance(bindings[i], discovery.Binding):
+                persist(turn, pending, outcomes[i])
             turn._record("tool.finished", step=step, call_id=pending.id)
 
     if not checkpoint.save(step, saved.files, state, on_publish=finish):

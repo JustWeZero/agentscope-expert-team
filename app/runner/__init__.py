@@ -16,7 +16,7 @@ from app.context import prepare
 from app.gateway import ModelRequest, Turn, failure, verified_state
 from app.gateway.candidate import verified_turn
 from app.models.gateway import assistant_message, prompt_size
-from app.tools import Denied, authorize, capabilities, check_prompt
+from app.tools import Denied, authorize, check_prompt, uses_gateway
 from contracts.models import Blocked, Prompt
 
 from . import batch
@@ -230,7 +230,7 @@ async def execute(pool, db, gateway, store, ticket, *, limits=None, lookup=None,
                 elif not previous.receipts:
                     binding = turn.tools[previous.pending[0].name]
                     args = (turn, checkpoint, budget, prompt.step_no - 1, binding, previous)
-                    if isinstance(binding, capabilities.Binding):
+                    if uses_gateway(binding):
                         previous = await invoke_remote(*args)
                     else:
                         previous = invoke(*args)
