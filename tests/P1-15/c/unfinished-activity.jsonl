@@ -1,0 +1,2 @@
+{"base_revision":"b738d37","environment":"Windows 11, isolated PostgreSQL, synthetic records","command":"python -X utf8 -m pytest -q tests/P1-15/c/test_old_unfinished_activity.py tests/P1-15/c/test_activity.py","passed":2}
+{"case":"test_old_unfinished_tool_does_not_reappear","before_takeover":["step.completed","expert.intermediate","tool.started"],"after_takeover":["step.completed","expert.intermediate"],"old_stream_event_retains_cursor":true,"old_stream_event_has_tool_details":false,"tool_finished_events":0,"task_failure":"tool_unknown","outcome":"PASS"}
