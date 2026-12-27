@@ -170,7 +170,7 @@ def _dependencies(db, user, content, targets, future):
         if (
             future
             and not db.execute(
-                """SELECT FROM preset_policy WHERE source_scope=%s AND agent_id=%s AND version=%s
+                """SELECT 1 FROM preset_policy WHERE source_scope=%s AND agent_id=%s AND version=%s
                AND include_future AND revoked_at IS NULL""",
                 (user.scope.scope_id, int(item.id), item.version),
             ).fetchone()
