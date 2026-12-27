@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue'
 import { Search } from 'lucide-vue-next'
 
-const props = defineProps({ providers: Array, initial: Object, pending: String, discovered: Array })
+const props = defineProps({ providers: Array, initial: Object, pending: String, discovered: Array, shared: Boolean })
 const emit = defineEmits(['cancel', 'discover', 'save', 'reset'])
 const credential = ref()
 const params = ref({
@@ -104,6 +104,7 @@ function save() {
       <label class="stream"><input type="checkbox" v-model="params.stream" />流式输出</label>
     </fieldset>
     <p class="hint">相同供应商和模型 ID 会创建新版本。保存草稿后，须验证通过才能发布。</p>
+    <p class="hint" v-if="shared && initial.id">轮换密钥时请填写新密钥。发布后旧版本仍可使用，确认影响后可手动停用。</p>
     <footer>
       <button type="button" :disabled="!!pending" @click="emit('cancel')">取消</button>
       <button class="solid" :disabled="!!pending || !params.model.trim()">

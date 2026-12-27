@@ -20,7 +20,7 @@ const recovery = '组织或账号信息不完整。请联系部署方修复数�
 
 async function request(path, body, key, method = body ? 'POST' : 'GET', user) {
   const response = await fetch('/api/v1/' + path, {
-    signal: AbortSignal.timeout(path.startsWith('models/') && path.endsWith('/verify') ? 180000 : 15000),
+    signal: AbortSignal.timeout(/^(space-)?models\/.+\/verify$/.test(path) ? 180000 : 15000),
     cache: 'no-store',
     headers: {
       ...(method !== 'GET' && { 'Content-Type': 'application/json', 'X-Requested-With': 'aet-web' }),
