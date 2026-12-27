@@ -56,8 +56,23 @@ def _hash(value) -> bytes:
     ).digest()
 
 
-def _authorize(auth, user, agent: int, revision: int, mode: Mode) -> Approval:
-    kind, head, content = agents._load(auth, user.scope.scope_id, agent)
+def _authorize(db, auth, user, agent: int, revision: int, mode: Mode) -> Approval:
+    from app.catalog import shared
+    from app.catalog.shared import editor
+
+    workspace = (
+        shared.enabled(auth, user)
+        and auth.execute(
+            "SELECT 1 FROM space_agent WHERE agent_id=%s", (agent,)
+        ).fetchone()
+        is not None
+    )
+    if workspace:
+        shared.require(auth, user, True)
+        kind, head, content = editor.current(auth, agent)
+        editor.validate(kind, content)
+    else:
+        kind, head, content = agents._load(auth, user.scope.scope_id, agent)
     if head != revision:
         raise Rejected(409, "trial_stale", "草稿已变化，请按新版本另开试跑。")
     if kind != "native":
@@ -84,7 +99,7 @@ def _authorize(auth, user, agent: int, revision: int, mode: Mode) -> Approval:
         raise Rejected(
             409, "dependency_unavailable", "所选预置模型不支持本次试跑方式。"
         )
-    options = list_options(auth, user)
+    options = shared.options(auth, user) if workspace else list_options(auth, user)
     visible, unavailable = agents._visible(agents._selected(effective), options)
     if unavailable:
         raise Rejected(409, "dependency_unavailable", "所选依赖已不可用，请重新选择。")
@@ -105,6 +120,14 @@ def _authorize(auth, user, agent: int, revision: int, mode: Mode) -> Approval:
     if any("MCP · " in value for value in summary.external_targets):
         fields = (*fields, "authorized_mcp_arguments")
     signature, builtins = binding_material(auth, user.scope, effective)
+    if workspace:
+        from app.access import audit
+
+        if not db.execute(
+            "SELECT prepare_space_trial(%s,%s)", (agent, revision)
+        ).fetchone()[0]:
+            raise Rejected(409, "trial_stale", "共享草稿已变化，请重新核对权限。")
+        audit(auth, user, "api", "space_agent.trial", True, agent, revision)
     approvals = [item.model_dump(mode="json") for item in visible]
     fingerprint = _hash(
         {
@@ -135,6 +158,7 @@ def _bind_context(db, trial_id: int) -> None:
 
 def _item(row):
     return {
+        "origin": row["origin"],
         "id": str(row["trial_id"]),
         "conversation_id": str(row["conversation_id"]),
         "root_id": str(row["root_id"]),
@@ -181,7 +205,7 @@ def plan(db, auth, user, body: Plan):
             body.mode,
         ):
             raise Rejected(409, "trial_stale", "试跑必须沿用原草稿版本和执行方式。")
-    approval = _authorize(auth, user, agent, body.revision, body.mode)
+    approval = _authorize(db, auth, user, agent, body.revision, body.mode)
     plan_id, expires = db.execute(
         """INSERT INTO agent_trial_plan(scope_id,trial_id,agent_id,draft_revision,mode,input_hash,approval_hash)
            VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING plan_id,expires_at""",
@@ -300,7 +324,7 @@ def start(
             409, "permissions_changed", "试跑输入或目标已变化，请重新核对权限。"
         )
     _check_expiry(db, expires)
-    approval = _authorize(auth, user, agent, revision, mode)
+    approval = _authorize(db, auth, user, agent, revision, mode)
     if approval.fingerprint != fingerprint:
         raise Rejected(409, "permissions_changed", "试跑权限已变化，请重新核对。")
     if trial_id is None:
