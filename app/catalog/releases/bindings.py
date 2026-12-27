@@ -29,13 +29,19 @@ def _signature(db, scope, model):
     return gateway.broker.signature(route)
 
 
-def _expert(definition, digest, resource, version, binding, model, model_version):
+def instructions(definition, *, use_default=True):
     parts = [
         definition.responsibilities,
         definition.instructions,
         definition.input_description,
         definition.output_description,
     ]
+    return "\n\n".join(text for text in parts if text.strip()) or (
+        SYSTEM if use_default else ""
+    )
+
+
+def _expert(definition, digest, resource, version, binding, model, model_version):
     return Expert(
         resource,
         version,
@@ -43,7 +49,7 @@ def _expert(definition, digest, resource, version, binding, model, model_version
         model,
         model_version,
         definition.name,
-        instructions="\n\n".join(text for text in parts if text.strip()) or SYSTEM,
+        instructions=instructions(definition),
         responsibilities=definition.responsibilities,
         input_description=definition.input_description,
         output_description=definition.output_description,

@@ -6,12 +6,27 @@ from typing import Annotated
 from fastapi import APIRouter, Header, Request, Response
 
 from app.catalog import agents
+from app.catalog.releases import versions
 from app.identity import Rejected
 from contracts.agents import AgentContent, CreateAgent, DraftView
-from contracts.tasks import Id, Key
+from contracts.tasks import Id, Key, Version
 
 PREFIX = "/api/v1/agents"
 CommandKey = Annotated[Key, Header(alias="Idempotency-Key")]
+
+
+def expected(request):
+    match = request.headers.getlist("if-match")
+    if not match:
+        raise Rejected(428, "if_match_required", "请先刷新草稿。")
+    if len(match) != 1:
+        raise Rejected(422, "invalid_input", "请只传一个草稿版本。")
+    return match[0]
+
+
+def tagged(response, result):
+    response.headers["ETag"] = agents.draft_etag(result.id, result.revision)
+    return result
 
 
 def load_options(db, user):
@@ -58,21 +73,49 @@ def routes(connect, require_session) -> APIRouter:
     def draft(agent_id: Id, request: Request, response: Response) -> DraftView:
         with session(request) as (db, user):
             result = agents.draft(db, user, int(agent_id), load_options)
-        response.headers["ETag"] = agents.draft_etag(agent_id, result.revision)
-        return result
+        return tagged(response, result)
 
     @router.put("/{agent_id}/draft")
     def save(
         agent_id: Id, body: AgentContent, request: Request, response: Response
     ) -> DraftView:
         with session(request) as (db, user):
-            match = request.headers.getlist("if-match")
-            if not match:
-                raise Rejected(428, "if_match_required", "请刷新草稿后保存。")
-            if len(match) != 1:
-                raise Rejected(422, "invalid_input", "请只传一个草稿版本。")
-            result = agents.save(db, user, int(agent_id), match[0], body, load_options)
-        response.headers["ETag"] = agents.draft_etag(agent_id, result.revision)
-        return result
+            result = agents.save(
+                db, user, int(agent_id), expected(request), body, load_options
+            )
+        return tagged(response, result)
+
+    @router.post("/{agent_id}/preview")
+    def preview(agent_id: Id, request: Request):
+        with session(request) as (db, user):
+            return versions.preview(db, user, int(agent_id), expected(request))
+
+    @router.get("/{agent_id}/releases")
+    def history(agent_id: Id, request: Request):
+        with session(request) as (db, user):
+            return versions.history(db, user, int(agent_id))
+
+    @router.post("/{agent_id}/releases")
+    def publish(
+        agent_id: Id, body: versions.Publish, request: Request, response: Response
+    ) -> DraftView:
+        with session(request) as (db, user):
+            result = versions.publish(db, user, int(agent_id), expected(request), body)
+        return tagged(response, result)
+
+    @router.post("/{agent_id}/releases/{version}/restore")
+    def restore(
+        agent_id: Id, version: Version, request: Request, response: Response
+    ) -> DraftView:
+        with session(request) as (db, user):
+            result = versions.restore(
+                db, user, int(agent_id), version, expected(request)
+            )
+        return tagged(response, result)
+
+    @router.post("/{agent_id}/releases/{version}/disable")
+    def disable(agent_id: Id, version: Version, request: Request):
+        with session(request) as (db, user):
+            return versions.disable(db, user, int(agent_id), version)
 
     return router

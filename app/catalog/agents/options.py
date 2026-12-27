@@ -1,10 +1,12 @@
 """Resolve agent editor choices from the member's live catalog. No credentials in options."""
 
+from app.catalog import agents
 from app.gateway.mcp.transport import MCPUnavailable, registered
 from app.models.network import targets
 from app.sandbox import variables
 from app.skills.packages import Manifest
 from contracts.agents import (
+    AgentContent,
     AgentItem,
     AgentOptions,
     NativeRef,
@@ -38,7 +40,7 @@ def _presets(db):
 
 
 def list_published(db, user):
-    return [
+    items = [
         AgentItem(
             id=str(agent),
             name=name,
@@ -50,6 +52,47 @@ def list_published(db, user):
         )
         for agent, version, name, *_ in _presets(db)
     ]
+    items.extend(
+        AgentItem(
+            id=str(agent_id),
+            name=name,
+            kind=kind,
+            origin="personal",
+            status="published",
+            can_edit=False,
+            version=version,
+        )
+        for agent_id, version, name, kind in db.execute(
+            """SELECT p.agent_id,p.version,r.name,d.kind FROM agent_publication p
+               JOIN agent_draft d USING(scope_id,agent_id)
+               JOIN agent_draft_revision r ON (r.scope_id,r.agent_id,r.revision)=
+                    (p.scope_id,p.agent_id,p.source_revision)
+               WHERE p.scope_id=%s AND p.disabled_at IS NULL ORDER BY p.agent_id,p.version DESC""",
+            (user.scope.scope_id,),
+        )
+    )
+    return items
+
+
+def _published_candidates(db, user, result):
+    rows = db.execute(
+        """SELECT p.agent_id,p.version,d.kind,r.content FROM agent_publication p
+           JOIN agent_draft d USING(scope_id,agent_id)
+           JOIN agent_publication_state s USING(scope_id,agent_id,version)
+           JOIN agent_draft_revision r ON (r.scope_id,r.agent_id,r.revision)=
+               (p.scope_id,p.agent_id,p.source_revision)
+           WHERE p.scope_id=%s AND d.kind<>'supervisor' AND s.available
+           ORDER BY p.agent_id,p.version DESC""",
+        (user.scope.scope_id,),
+    )
+    for agent_id, version, kind, raw in rows:
+        content = AgentContent.model_validate(raw)
+        _, missing = agents._visible(agents._selected(content), result)
+        if not missing:
+            ref = ResourceRef(origin="personal", id=str(agent_id), version=version)
+            result.candidates.append(
+                agents.candidate_option(ref, content.name, kind, content, result)
+            )
 
 
 def _models(db, user):
@@ -219,4 +262,5 @@ def list_options(db, user):
             )
         )
     _packages(db, user, result)
+    _published_candidates(db, user, result)
     return result
