@@ -65,6 +65,8 @@ def dispatch(slot: Slot, request: dict):
         return slot.finish(handle)
     if op == "read" and request.keys() == {"path"}:
         return base64.b64encode(slot.read(handle, request["path"])).decode("ascii")
+    if op == "files" and "operation" in request:
+        return slot.files(handle, **request)
     if op == "write" and request.keys() == {"path", "data"}:
         return slot.write(
             handle, request["path"], base64.b64decode(request["data"], validate=True)

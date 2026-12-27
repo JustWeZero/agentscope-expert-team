@@ -134,7 +134,7 @@ def ready(arch):
 
 
 @contextmanager
-def work_file(path, create=False):
+def work_file(path, create=False, *, edit=False):
     require(len(path.encode()) <= 256 and path.isprintable())
     require("\\" not in path and ":" not in path)
     parts = path.split("/")
@@ -151,7 +151,9 @@ def work_file(path, create=False):
             child = os.open(part, directory, dir_fd=parent)
             os.close(parent)
             parent = child
-        flags = os.O_RDWR | os.O_CREAT if create else os.O_RDONLY
+        flags = os.O_RDWR if edit or create else os.O_RDONLY
+        if create:
+            flags |= os.O_CREAT
         fd = os.open(
             parts[-1], flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=parent
         )
@@ -184,8 +186,118 @@ def shell(script, stdin=subprocess.DEVNULL):
     return output.decode().removesuffix("\n")
 
 
+def contents(fd):
+    data = os.read(fd, MAX_FILE + 1)
+    require(len(data) == os.fstat(fd).st_size <= MAX_FILE)
+    return data
+
+
+def file_index():
+    items = []
+    count = 0
+
+    def visit(directory, prefix):
+        nonlocal count
+        for name in sorted(os.listdir(directory)):
+            count += 1
+            path = prefix + name
+            require(count <= 256 and len(path.encode()) <= 256 and path.count("/") < 16)
+            mode = os.stat(name, dir_fd=directory, follow_symlinks=False).st_mode
+            if stat.S_ISDIR(mode):
+                child = os.open(name, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+                try:
+                    visit(child, path + "/")
+                finally:
+                    os.close(child)
+            elif stat.S_ISREG(mode):
+                with work_file(path) as fd:
+                    data = contents(fd)
+                items.append({"path": path, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)})
+
+    root = os.open(".", os.O_DIRECTORY)
+    try:
+        visit(root, "")
+    finally:
+        os.close(root)
+    return {"files": items}
+
+
+def limited_command(data, name, timeout_ms):
+    commands = {"sha256": "sha256sum", "sort": "sort", "count_lines": "wc"}
+    require(name in commands and type(timeout_ms) is int and 1 <= timeout_ms <= 1000)
+    args = ["/usr/bin/" + commands[name]]
+    if name == "count_lines":
+        args.append("-l")
+    try:
+        result = subprocess.run(
+            args, input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            check=True, env={"LC_ALL": "C"}, timeout=timeout_ms / 1000,
+        )
+    except subprocess.TimeoutExpired:
+        return {"status": "timeout", "stdout": "", "truncated": False}
+    output = result.stdout
+    if name == "sha256":
+        output = output.removesuffix(b"  -\n")
+    text = output.decode()
+    response = {"status": "ok", "stdout": text[:4096], "truncated": len(text) > 4096}
+    if response["truncated"]:
+        require(len(output) <= MAX_FILE)
+        path = "result-" + os.urandom(16).hex() + ".txt"
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        try:
+            require(os.write(fd, output) == len(output))
+        finally:
+            os.close(fd)
+        response["output"] = {"path": path, "sha256": hashlib.sha256(output).hexdigest(), "bytes": len(output)}
+    return response
+
+
+def files(operation, **fields):
+    if operation == "list" and not fields:
+        return file_index()
+    path, expected = fields.pop("path"), fields.pop("sha256")
+    require(isinstance(path, str) and isinstance(expected, str) and len(expected) == 64)
+    with work_file(path, edit=operation == "edit") as fd:
+        data = contents(fd)
+        if hashlib.sha256(data).hexdigest() != expected:
+            return {"status": "conflict"}
+        if operation == "command" and fields.keys() == {"command", "timeout_ms"}:
+            return limited_command(data, fields["command"], fields["timeout_ms"])
+        lines = data.decode().splitlines(keepends=True)
+        if operation == "read" and fields.keys() == {"start", "lines"}:
+            start, size = fields["start"], fields["lines"]
+            require(type(start) is int and 1 <= start <= len(lines) + 1)
+            require(type(size) is int and 1 <= size <= 1000)
+            end = start - 1 + size
+            text = "".join(lines[start - 1:end])
+            require(len(text) <= 32768)
+            return {"text": text, "start": start, "total": len(lines),
+                    "has_more": end < len(lines), "sha256": expected}
+        if operation == "search" and fields.keys() == {"query"}:
+            query = fields["query"]
+            require(isinstance(query, str) and 1 <= len(query) <= 256)
+            matches = [n for n, line in enumerate(lines, 1) if query in line]
+            return {"matches": matches[:256], "has_more": len(matches) > 256, "sha256": expected}
+        if operation == "edit" and fields.keys() == {"line", "before", "after"}:
+            number, old, new = fields["line"], fields["before"], fields["after"]
+            require(type(number) is int and number >= 1)
+            require(isinstance(old, str) and isinstance(new, str))
+            require(len(new) <= 32768 and "\0" not in new and (new + "x").splitlines() == [new + "x"])
+            matches = [n for n, line in enumerate(lines, 1) if line.rstrip("\r\n") == old]
+            if matches != [number]:
+                return {"status": "conflict"}
+            lines[number - 1] = new + lines[number - 1][len(old):]
+            payload = "".join(lines).encode()
+            require(len(payload) <= MAX_FILE and os.pwrite(fd, payload, 0) == len(payload))
+            os.ftruncate(fd, len(payload))
+            return {"sha256": hashlib.sha256(payload).hexdigest(), "bytes": len(payload)}
+    raise ValueError
+
+
 def command(request):
     match request:
+        case {"op": "files", "operation": operation, **fields}:
+            return files(operation, **fields)
         case {"op": "write", "path": str(path), "data": str(data)} if len(request) == 3:
             payload = base64.b64decode(data, validate=True)
             require(len(payload) <= MAX_FILE)
@@ -364,7 +476,7 @@ def agent_session(report):
 
     async def exchange(request):
         nonlocal agent, names
-        if agent is None and request.get("op") in ("read", "write"):
+        if request.get("op") == "files" or (agent is None and request.get("op") in ("read", "write")):
             return command(request)
         if request.keys() in (
             {"op", "name", "instructions", "message"},
