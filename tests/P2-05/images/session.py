@@ -164,6 +164,27 @@ def exercise(state, protocol):
         history = str([state.model.book[-1]["body"], state.model.tokenizations])
         assert MESSAGE in history and PNG not in history and TEXT not in history
 
+    from app.conversations import files
+
+    storage = files.store()
+    keys = {
+        row[0]
+        for row in state.admin.execute(
+            "SELECT object_key FROM input_file WHERE draft_id=%s",
+            (int(selected["draft_id"]),),
+        )
+    }
+    assert len(keys) == 2
+    for obj in keys:
+        storage.client.head_object(Bucket=storage.bucket, Key=obj)
+    path = "conversations/" + first["conversation_id"]
+    removed = user.delete(path)
+    assert removed.status_code == 204, removed.status_code
+    assert user.get(path).status_code == 404
+    left = storage.client.list_objects_v2(Bucket=storage.bucket, Prefix="inputs/v1/")
+    assert keys.isdisjoint(row["Key"] for row in left.get("Contents", []))
+    assert state.admin.execute("SELECT count(*) FROM input_disposal").fetchone() == (0,)
+    lab.emit("purge", protocol=protocol, objects_removed=len(keys))
     next_task = command(user, attach(user, target))
     request(user, "models/" + model["id"] + "/disable", {"version": model["version"]})
     request(user, "tasks", next_task, 409, **key)

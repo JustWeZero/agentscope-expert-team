@@ -569,8 +569,12 @@ def rename(conversation_id: tasks.Id, body: tasks.Rename, request: Request):
 
 @app.delete("/api/v1/conversations/{conversation_id}", status_code=204)
 def delete_conversation(conversation_id: tasks.Id, request: Request):
+    from app.conversations import files
+
     with task_session(request) as (db, s):
         commands.delete_conversation(db, s, int(conversation_id))
+        keys = files.pending_disposal(db, s)
+    files.collect(connect, request.state.identity.scope, keys)
     return Response(status_code=204)
 
 

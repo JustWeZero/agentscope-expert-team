@@ -15,6 +15,7 @@ from pydantic import Field
 
 from app.checkpoints import Store, Blocked as ObjectError
 from app.identity import Rejected
+from app.storage import scoped
 from contracts.models import Blocked
 from contracts.tasks import Id, Version, Wire
 
@@ -117,6 +118,43 @@ def discard(storage, key):
     except (BotoCoreError, ClientError, OSError):
         return False
     return True
+
+
+def pending_disposal(db, sid):
+    if not db.execute("SELECT to_regclass('input_disposal') IS NOT NULL").fetchone()[0]:
+        return []
+    db.execute(
+        """DELETE FROM input_draft WHERE scope_id=%s AND root_id IS NULL
+           AND created_at < clock_timestamp()-interval '24 hours'""",
+        (sid,),
+    )
+    return [
+        key
+        for (key,) in db.execute(
+            "SELECT object_key FROM input_disposal WHERE scope_id=%s ORDER BY queued_at",
+            (sid,),
+        )
+    ]
+
+
+def collect(connect, scope, keys):
+    if not keys:
+        return
+    try:
+        storage = store()
+    except Rejected:
+        return
+    deleted = []
+    for key in keys:
+        if not discard(storage, key):
+            break
+        deleted.append(key)
+    if deleted:
+        with connect("TASK_DATABASE_URL") as db, scoped(db, scope):
+            db.execute(
+                "DELETE FROM input_disposal WHERE scope_id=%s AND object_key=ANY(%s)",
+                (scope.scope_id, deleted),
+            )
 
 
 def draft(db, sid, selection, lock=False):

@@ -65,11 +65,19 @@ def targets(auth, user, selected=None):
                 permissions=summary.model_dump(mode="json"),
             )
         )
-        if selected is None and kind == "native" and not (
-            summary.writable_objects or summary.recipients or summary.external_targets
+        if (
+            selected is None
+            and kind == "native"
+            and not (
+                summary.writable_objects
+                or summary.recipients
+                or summary.external_targets
+            )
         ):
             selection = Selection(resource_id=str(rid), version=version, mode="chat")
-            items[-1]["fingerprint"] = fingerprint(selection, items[-1]["permissions"], images)
+            items[-1]["fingerprint"] = fingerprint(
+                selection, items[-1]["permissions"], images
+            )
     return items
 
 
