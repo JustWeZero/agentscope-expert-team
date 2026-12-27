@@ -25,12 +25,19 @@ with fixture() as state:
     query = "SELECT id, version FROM bound_personal_model(%s)"
     with queue.execution(state.db, holder, ticket) as scope:
         model, version = state.db.execute(query, binding).fetchone()
-    assert post(state.user, f"models/{model}/disable", dict(version=version))["status"] == "disabled"
+    assert (
+        post(state.user, f"models/{model}/disable", dict(version=version))["status"]
+        == "disabled"
+    )
     with scoped(state.db, scope):
         assert state.db.execute(query, binding).fetchall() == []
-    result = asyncio.run(execute(SimpleNamespace(holder=holder), state.db, cached, state.store, ticket))
+    result = asyncio.run(
+        execute(SimpleNamespace(holder=holder), state.db, cached, state.store, ticket)
+    )
     assert result == "authorization_changed", result
     assert not state.model.book and not state.numbers
-    assert state.admin.execute("SELECT count(*) FROM model_call WHERE task_id=%s", (state.task_id,)).fetchone() == (0,)
+    assert state.admin.execute(
+        "SELECT count(*) FROM model_call WHERE task_id=%s", (state.task_id,)
+    ).fetchone() == (0,)
     emit("disabled", cached_gateway=result, model_requests=0, mcp_requests=0)
 emit("PASS")
