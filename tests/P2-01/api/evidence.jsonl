@@ -1,0 +1,7 @@
+{"case": "real_options", "read_only_preset": true, "member_model_isolation": true, "builtin_projection": true, "disabled_model_removed": true}
+{"case": "conditional_write", "idempotent_concurrent_creates": 1, "winner_status": 200, "loser_status": 412, "strong_etag": true, "csrf_rejected": true, "retained_revisions": 2}
+{"case": "draft_privacy", "member_types": ["native", "external", "supervisor"], "same_name_isolated": true, "owner_denied": true, "other_scope_denied": true, "read_only_preset": true, "bearer_denied": true}
+{"case": "references", "unauthorized_references_rejected": true, "revoked_projection_recomputed": true, "candidate_capabilities_recomputed": true, "existing_reference_retained": true, "default_supervisor_unique": true}
+{"case": "role_boundaries", "foreign_history_hidden": true, "history_update_denied": true, "revision_rewind_denied": true}
+{"case": "environment", "postgres": "15.20", "migrations": 35}
+{"case": "summary", "status": "PASS"}
