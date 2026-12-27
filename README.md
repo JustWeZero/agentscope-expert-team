@@ -38,7 +38,21 @@ uv run --frozen python tests/P1-10/run.py
 Remove-Item Env:P110_ARCH
 ```
 
-恢复实验只复制经过归属和摘要校验的工作文件。模型网关、正式检查点、Agent 推理和变量授权分别留给 P1-11、P1-12、P1-13 和 P1-21。
+P1-10 恢复实验只复制经过归属和摘要校验的工作文件。下列联合实验另测从正式对象存储读回并装入新环境。
+
+## 验证 P1-11 和 P1-12
+
+[模型契约](contracts/models/README.md)说明预置专家、固定连接和流式终态。[网关验收](tests/P1-11/README.md)分别记录 DeepSeek 官方请求、同名异源的受控服务和确定性配置。[检查点设计](docs/design/checkpoints.md)与[存储及流水验收](tests/P1-12/README.md)涵盖 PostgreSQL、私有 RustFS 桶、外部回执和各个中断点。两项共用[执行资格与停止规则](docs/design/executor.md)。目前可按服务接口独立调用。真实 Agent 推理和变量授权分别留给 P1-13 和 P1-21。
+
+先按各自验收页准备运行时、固定镜像和依赖。以下命令只使用隔离服务和合成输入，最后一条仅离线核对既有真实请求。真实模式需要另外授权。新数据库按 [0006](db/migrations/0006_checkpoints.sql)、[0007](db/migrations/0007_models.sql) 顺序升级，并按[数据库设计](docs/design/database.md)配置分权，不要把手动验证库接入实验。
+
+```powershell
+uv run --frozen python tests/P1-11/run.py
+uv run --frozen python tests/P1-12/run.py full
+uv run --frozen python tests/P1-12/run.py performance
+uv run --frozen python tests/P1-12/bridge.py
+uv run --frozen python tests/P1-11/reconcile.py tests/P1-11/live.jsonl
+```
 
 ## 保留的工程设置
 

@@ -1,10 +1,13 @@
 """Dispatch and lease transactions for the trusted scheduler."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Literal, NamedTuple
 from uuid import UUID
 
-from psycopg import Connection
+from psycopg import Connection, Cursor
+from psycopg.pq import TransactionStatus
 
 from app.storage import Lease, Scope, lock_lease, scoped
 from contracts.tasks import ExecutionMessage
@@ -53,10 +56,8 @@ def _lock_slot(db: Connection, scope: Scope, holder: UUID) -> None:
         raise PermissionError
 
 
-def _current(
-    db: Connection, scope: Scope, task_id: int, *, owned: bool = False
-) -> _Current:
-    row = db.execute(
+def _current_query(db: Connection, scope_id: int, task_id: int, owned: bool) -> Cursor:
+    return db.execute(
         """
         SELECT t.root_id,t.revision_no,t.attempt_no,t.stop_epoch,b.event_id,
                b.action_version,t.resource_id,t.version,v.binding_ref,t.lease_epoch,
@@ -75,8 +76,19 @@ def _current(
                 AND (t.due>clock_timestamp())=%s))
         FOR UPDATE OF t SKIP LOCKED FOR UPDATE OF r FOR SHARE OF v
         """,
-        (scope.scope_id, task_id, owned, owned),
-    ).fetchone()
+        (scope_id, task_id, owned, owned),
+    )
+
+
+def _current(
+    db: Connection, scope: Scope, task_id: int, *, owned: bool = False
+) -> _Current:
+    cursor = _current_query(db, scope.scope_id, task_id, owned)
+    return _read_current(cursor, scope, task_id)
+
+
+def _read_current(cursor: Cursor, scope: Scope, task_id: int) -> _Current:
+    row = cursor.fetchone()
     if not row:
         raise PermissionError
     (
@@ -252,6 +264,103 @@ def _owned(db: Connection, scope: Scope, holder: UUID, ticket: Ticket) -> _Curre
     return current
 
 
+def _require_idle(db: Connection, holder: UUID, ticket: Ticket):
+    if not db.autocommit or db.info.transaction_status != TransactionStatus.IDLE:
+        raise RuntimeError("Execution requires an idle autocommit connection")
+    if holder != ticket.holder:
+        raise PermissionError
+
+
+def _fence(db: Connection, holder: UUID, ticket: Ticket, read=None):
+    """Queue the same ordered checks for reads and writes.
+
+    A snapshot may enqueue one internal SELECT before synchronization. Never
+    return its contents, issue writes or contact object storage until validated.
+    """
+    msg = ticket.offer.message
+    scope_id, task_id = int(msg.scope_id), int(msg.task_id)
+    epoch = int(ticket.offer.lease_epoch)
+    with db.pipeline():
+        db.execute("SELECT set_config('app.scope_id', %s, true)", (msg.scope_id,))
+        member = db.execute(
+            """SELECT m.scope_id,m.org_id,m.workspace_id,m.principal_id
+               FROM membership m JOIN queue_policy p USING(org_id,workspace_id)
+               JOIN executor x USING(isolation)
+               WHERE m.scope_id=%s AND m.enabled AND x.holder=%s
+                 AND x.v=1 AND x.capability='direct' AND x.isolation='sandbox'
+                 AND x.expires_at>clock_timestamp()
+               FOR SHARE OF m,x""",
+            (scope_id, holder),
+        )
+        # lock_execution waits for an in-flight save on the task. The next
+        # query re-reads its attempt and dispatch using a fresh snapshot.
+        lease = db.execute(
+            "SELECT holder FROM lock_execution(%s,%s)", (scope_id, task_id)
+        )
+        cursor = _current_query(db, scope_id, task_id, True)
+        result = db.execute(*read) if read is not None else None
+        # Policy can change while lock_execution waits. Recheck isolation in
+        # the final snapshot, including on the read-only delivery path.
+        started = db.execute(
+            """SELECT 1 FROM event e JOIN executor x ON x.holder=%s
+               JOIN task t USING(scope_id,task_id,attempt_no)
+               JOIN membership m USING(scope_id)
+               JOIN queue_policy p USING(org_id,workspace_id)
+               WHERE p.isolation=x.isolation AND m.enabled
+               AND e.scope_id=%s AND e.task_id=%s AND e.attempt_no=%s
+               AND e.lease_epoch=%s AND e.kind='task.started'
+               AND least(t.due,x.expires_at)>clock_timestamp()""",
+            (holder, scope_id, task_id, msg.attempt_no, epoch),
+        )
+    row = member.fetchone()
+    if not row or lease.fetchone() != (str(holder),) or not started.fetchone():
+        raise PermissionError
+    scope = Scope(*row)
+    current = _read_current(cursor, scope, task_id)
+    if current.message != msg or current.epoch != epoch:
+        raise PermissionError
+    return scope, current, result
+
+
+def checkpoint_query(msg: ExecutionMessage, path: str):
+    return (
+        """SELECT c.step_no,c.manifest_key,encode(c.sha256,'hex'),c.bytes,encode(s.input_hash,'hex'),
+              (SELECT jsonb_object_agg(r.logical_name,jsonb_build_array(o.object_key,encode(o.sha256,'hex'),o.bytes))
+               FROM object_ref r JOIN stored_object o USING(scope_id,task_id,object_key)
+               WHERE (r.scope_id,r.task_id,r.attempt_no,r.call_path,r.step_no)=
+                     (c.scope_id,c.task_id,c.attempt_no,c.call_path,c.step_no)),
+              (SELECT r.conversation_id FROM root_task r WHERE r.scope_id=c.scope_id AND r.root_id=%s),
+              c.format_version,c.framework_version
+            FROM current_checkpoint c JOIN step s USING(scope_id,task_id,attempt_no,call_path,step_no)
+            WHERE scope_id=%s AND task_id=%s AND attempt_no=%s AND call_path=%s""",
+        (int(msg.root_id), int(msg.scope_id), int(msg.task_id), msg.attempt_no, path),
+    )
+
+
+def read_checkpoint(db: Connection, holder: UUID, ticket: Ticket, path: str):
+    """Read only authorized metadata. A single pipeline Sync closes the implicit
+    transaction on the idle autocommit connection. No lock spans an S3 read.
+    """
+    _require_idle(db, holder, ticket)
+    query = checkpoint_query(ticket.offer.message, path)
+    scope, _, cursor = _fence(db, holder, ticket, query)
+    return scope, cursor.fetchone()
+
+
+@contextmanager
+def execution(db: Connection, holder: UUID, ticket: Ticket) -> Iterator[Scope]:
+    """Authorize one short platform transaction. Pass the authenticated holder separately.
+
+    Never yield control to a provider, object store or worker inside this block.
+    The caller must wait for commit before it sends a request or publishes a result.
+    """
+    _require_idle(db, holder, ticket)
+    with db.transaction():
+        scope, current, _ = _fence(db, holder, ticket)
+        yield scope
+        _check_deadline(db, scope, holder, current.due)
+
+
 def check(db: Connection, holder: UUID, ticket: Ticket) -> SandboxGrant | None:
     try:
         scope = _scope(db, ticket.offer.message.scope_id)
@@ -298,9 +407,15 @@ def apply(
                 ).rowcount:
                     return False
             elif action == "finish" and _recorded(db, offer, "task.started"):
+                # The lifecycle probe cannot certify an expert result. A bound
+                # expert or a durable step needs platform validation in P1-13.
                 if not db.execute(
-                    """UPDATE task SET state='done', holder=NULL, claimed_at=NULL, due=NULL
-                       WHERE scope_id=%s AND task_id=%s AND due>clock_timestamp()""",
+                    """UPDATE task t SET state='done', holder=NULL, claimed_at=NULL, due=NULL
+                       WHERE t.scope_id=%s AND t.task_id=%s AND t.due>clock_timestamp()
+                       AND NOT EXISTS (SELECT FROM model_binding b
+                         WHERE (b.scope_id,b.resource_id,b.version)=(t.scope_id,t.resource_id,t.version))
+                       AND NOT EXISTS (SELECT FROM step s
+                         WHERE (s.scope_id,s.task_id)=(t.scope_id,t.task_id))""",
                     key,
                 ).rowcount:
                     return False

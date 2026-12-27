@@ -14,7 +14,7 @@ from pydantic import Field
 
 from app.sandbox.runtime import Container, Runtime
 from app.worker import Worker
-from contracts.tasks import Id, Version, Wire
+from contracts.tasks import ExecutionMessage, Id, Version, Wire
 from contracts.worker import SandboxGrant, Ticket
 
 log = logging.getLogger(__name__)
@@ -31,6 +31,30 @@ class Owner(Wire, frozen=True):
     task_id: Id
     attempt_no: Version
     dispatch_sha256: str
+
+    @classmethod
+    def from_dispatch(
+        cls,
+        msg: ExecutionMessage,
+        *,
+        org_id: str,
+        workspace_id: str,
+        principal_id: str,
+        conversation_id: str,
+        instance_id: str,
+    ) -> Self:
+        """Use the same immutable identity for the live allocation and the manifest."""
+        return cls(
+            org_id=org_id,
+            workspace_id=workspace_id,
+            principal_id=principal_id,
+            conversation_id=conversation_id,
+            instance_id=instance_id,
+            scope_id=msg.scope_id,
+            task_id=msg.task_id,
+            attempt_no=msg.attempt_no,
+            dispatch_sha256=sha256(msg.model_dump_json().encode()).hexdigest(),
+        )
 
 
 class Handle(Wire, frozen=True):
@@ -51,13 +75,8 @@ class FileVersion(Wire, frozen=True):
 
 
 def _owner(ticket: Ticket, grant: SandboxGrant) -> Owner:
-    msg = ticket.offer.message
-    return Owner(
-        **grant.model_dump(exclude={"remaining"}),
-        scope_id=msg.scope_id,
-        task_id=msg.task_id,
-        attempt_no=msg.attempt_no,
-        dispatch_sha256=sha256(msg.model_dump_json().encode()).hexdigest(),
+    return Owner.from_dispatch(
+        ticket.offer.message, **grant.model_dump(exclude={"remaining"})
     )
 
 

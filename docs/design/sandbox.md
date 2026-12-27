@@ -43,3 +43,7 @@
 - [调度授权](../../app/scheduler/queue.py) 和 [Worker 协议](../../contracts/worker/__init__.py) 定义本代资格。[Slot](../../app/sandbox/__init__.py) 串行核验与释放，[Docker 适配](../../app/sandbox/runtime.py) 在启动前核对本地镜像，按完整 ID 和五个标签确认资源。
 - [部署说明](../../deploy/runner/README.md) 列出环境准备、运行命令和受信调用方式。[PID 1](../../deploy/runner/guest.py) 实施路径限制、资源自检和看门狗。服务发现失联时即使标准输入尚未关闭也退出，交由部署方重启。
 - [P1-10 验收](../../tests/P1-10/README.md) 分别保留本机原生容器和 ARM64 用户态仿真记录。文件副本的 pin 从可信调用方取得。P1-10 不判定哪一个步骤已提交，接入持久存储前不得用任意上传元数据代替受信版本。
+
+## 从步骤清单交接工作文件
+
+P1-12 在受信服务侧按 Ticket 读回并核对 [Snapshot](../../app/checkpoints/payload.py)。用 snapshot.file_version(path) 得到独立的 Owner、步骤、长度与 SHA-256，连同原字节传给 Slot.open 的 restore。Owner 使用原 dispatch 的规范摘要，同尝试换租约不改变文件归属。新分配仍须通过本代验票，步骤和文件来自当前清单，不能接受客户端自报的摘要。单文件超出 256 KiB 时拒绝交接。对象存储可以保存更大的对象。该接口验证只覆盖受控单文件交接，完整任务恢复仍归 P1-15。

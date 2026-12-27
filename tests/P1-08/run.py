@@ -79,6 +79,8 @@ def upgrade(db, emit):
         "0003_revision_message.sql",
         "0004_dispatch.sql",
         "0005_sandbox.sql",
+        "0006_checkpoints.sql",
+        "0007_models.sql",
     ]
     assert migrate.migrate(db) == []
     emit(

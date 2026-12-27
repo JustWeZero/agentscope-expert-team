@@ -112,3 +112,13 @@ erDiagram
 [0005](../../db/migrations/0005_sandbox.sql) 为 executor 增加 pool_id、slot_id。sandbox 行两列必须都有值，其他类型均为空，原探针登记保留。唯一键 (pool_id, slot_id) 使同一物理槽不能登记为多个健康端。握手只清理同一槽已过期的登记，再尝试插入。冲突拒绝，不替换仍有效的持有者。/retire 只按本次认证持有者删除登记。active_leases 继续由有效任务行导出。物理环境是否存在须另查运行时。
 
 admission_status 保留原函数权限，允许与策略一致的 direct/probe 或 direct/sandbox。调度发现、领取与提交都要求隔离类型匹配。/sandbox/check 先绑定真实 Scope、执行 lock_execution，再核对本代派发消息及启动事件。验票不写任务、事件或发件。见[升级和故障验证](../../tests/P1-10/README.md)。
+
+## 0006 与 0007
+
+在 [0005](../../db/migrations/0005_sandbox.sql) 后依次应用 [步骤与意图增量](../../db/migrations/0006_checkpoints.sql)、[固定模型与请求记录](../../db/migrations/0007_models.sql)。迁移执行器核对文件名和历史摘要，在同一事务中升级。新版本的授权脚本要求已应用全部迁移。既有用户命令、身份和探针资源无需补造模型引用。
+
+- 受信服务使用独立角色。aet_scheduler 在 [基础授权](../../db/scheduler_grants.sql) 后按部署职责执行[检查点授权](../../db/checkpoint_grants.sql)和[模型授权](../../db/model_grants.sql)。[操作授权](../../db/operation_grants.sql)另授 aet_acceptor 意图签发权，aet_verifier 只能核销已删除业务的最小待核实记录。登录角色不可拥有表、超级权限或 BYPASSRLS。模型发布与分发由部署所有者核对受信管理员的组织及成员身份。业务 API 无直接调用账本、清单和核实权限。
+- step.completed 在同一代次允许多步。用检查点主键、事件外键和唯一发件约束区分各步。其他事件保留每尝试、代次及种类唯一。step.next 的消费与下一步意图在同一事务中，有效头取 current_checkpoint。任务关闭后剩余步骤发件一并封闭。checkpoint_upload 独立于任务级联，避免删除业务行时丢失待回收键。
+- 对已经存在的 intent 保留无配置行的历史表示。新写入必须有完整请求摘要、原连接、远端主体与凭据版本。缺固定信息的旧意图不能通过服务重获发送资格。原 operation 的首次尝试和步骤不变，跨尝试只核实同一逻辑操作。
+- model_binding 固定同范围专家和连接版本。model_call 主键为范围、直接任务和步骤号，尝试和租约代次只作来源。发送前提交唯一请求 UUID，终态一次写入。成员撤权、提交不明或进程中断可留下 sending，不能据此重发。流内容和凭据均不存入调用表。
+- 两项通过任务行锁协调。模型绑定撤销后不得登记新步骤、提交检查点或获得新发送资格。已提交的根步骤不能再首次登记模型请求，未完成或失败的请求也不能提交同号根步骤。模型以外的步骤不要求伪造调用记录。后续子调用模型执行需扩展路径及调用定位约束。

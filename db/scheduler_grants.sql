@@ -10,3 +10,5 @@ GRANT UPDATE (state) ON root_task TO aet_scheduler;
 GRANT UPDATE (state, holder, lease_epoch, lease_duration, claimed_at, due) ON task TO aet_scheduler;
 GRANT UPDATE (consumed_at) ON outbox TO aet_scheduler;
 GRANT INSERT (scope_id, task_id, attempt_no, kind, lease_epoch) ON event TO aet_scheduler;
+GRANT SELECT (scope_id, resource_id, version) ON model_binding TO aet_scheduler;
+GRANT SELECT (scope_id, task_id) ON step TO aet_scheduler;

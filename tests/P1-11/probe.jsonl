@@ -1,0 +1,6 @@
+{"version": "2.0.13", "scenario": "stop", "requests": 1, "frames": [{"last": false, "reason": "completed", "usage": null, "blocks": ["TextBlock"]}, {"last": true, "reason": "completed", "usage": [4, 2], "blocks": ["TextBlock"]}]}
+{"version": "2.0.13", "scenario": "tools", "requests": 1, "frames": [{"last": false, "reason": "completed", "usage": null, "blocks": ["ToolCallBlock"]}, {"last": false, "reason": "completed", "usage": null, "blocks": ["ToolCallBlock"]}, {"last": true, "reason": "completed", "usage": [4, 2], "blocks": ["ToolCallBlock"]}]}
+{"version": "2.0.13", "scenario": "length", "requests": 1, "frames": [{"last": false, "reason": "completed", "usage": null, "blocks": ["TextBlock"]}, {"last": true, "reason": "length", "usage": [4, 2], "blocks": ["TextBlock"]}]}
+{"version": "2.0.13", "scenario": "eof", "requests": 1, "frames": [{"last": false, "reason": "completed", "usage": null, "blocks": ["TextBlock"]}, {"error": "EOFError"}]}
+{"version": "2.0.13", "scenario": "no_done", "requests": 1, "frames": [{"last": false, "reason": "completed", "usage": null, "blocks": ["TextBlock"]}, {"last": true, "reason": "completed", "usage": [4, 2], "blocks": ["TextBlock"]}]}
+{"version": "2.0.13", "scenario": "overload", "requests": 1, "frames": [{"error": "InternalServerError"}]}
