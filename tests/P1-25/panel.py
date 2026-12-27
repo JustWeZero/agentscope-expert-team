@@ -1,0 +1,66 @@
+"""Authenticated Chromium helpers for a configured space model provider."""
+
+from playwright.sync_api import expect
+
+
+def button(view, name):
+    return view.get_by_role("button", name=name, exact=True)
+
+
+def center(page):
+    with page.expect_response("**/api/v1/space-models") as result:
+        button(page, "空间模型").click()
+    assert result.value.status == 200
+    return page.get_by_role("dialog", name="空间模型", exact=True)
+
+
+def action(page, panel, label, name, status=200, timeout=15000):
+    with page.expect_response("**/api/v1/space-models/*/" + name, timeout=timeout) as result:
+        button(panel, label).click()
+    assert result.value.status == status, (name, result.value.status)
+    return result.value.json()
+
+
+def publish(page, model, key):
+    panel = center(page)
+    button(panel, "导入模型").click()
+    form = page.get_by_role("dialog", name="导入空间模型", exact=True)
+    form.get_by_label("供应商").select_option("local-vllm")
+    form.get_by_label("模型 ID", exact=True).fill(model)
+    form.get_by_label("调用协议").select_option("chat")
+    form.get_by_label("流式输出", exact=True).check()
+    form.get_by_label("上下文窗口（Token）", exact=True).fill("2048")
+    form.get_by_label("最大输出（Token）", exact=True).fill("384")
+    form.get_by_label("温度", exact=True).fill("0")
+    try:
+        form.get_by_label("访问密钥", exact=True).fill(key)
+    except Exception:
+        raise AssertionError("无法填写空间模型访问密钥") from None
+    with page.expect_response("**/api/v1/space-models") as result:
+        button(form, "保存草稿").click()
+    assert result.value.status == 201
+    draft = result.value.json()
+    rows = panel.get_by_role("listitem").filter(has=page.get_by_text(model, exact=True))
+    row = rows.filter(has_text=f"第 {draft['version']} 版")
+    checked = action(page, row, "验证模型", "verify", timeout=165000)
+    assert checked["status"] == "verified", checked["status"]
+    published = action(page, row, "发布模型", "publish")
+    assert published["status"] == "published"
+    expect(row).to_contain_text("已发布")
+    button(panel, "关闭窗口").click()
+    return published
+
+
+def bind(page):
+    panel = center(page)
+    first = panel.get_by_role("listitem").filter(has=page.get_by_text("已发布", exact=True)).first
+    with page.expect_response("**/api/v1/conversations") as catalog:
+        binding = action(page, first, "绑定测试专家", "bind")
+    assert catalog.value.status == 200
+    assert any(row["resource_id"] == binding["resource_id"] and row["version"] == binding["version"]
+               for row in catalog.value.json()["experts"])
+    expect(panel.get_by_role("status")).to_contain_text("已为你绑定测试专家")
+    button(panel, "关闭窗口").click()
+    if not page.get_by_test_id("dialogue").count():
+        expect(page.get_by_label("选择预置专家", exact=True)).to_have_value(binding["resource_id"])
+    return binding
