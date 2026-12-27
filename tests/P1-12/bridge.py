@@ -74,6 +74,7 @@ def upgrade(db):
         "0016_registration.sql",
         "0017_recovery.sql",
         "0018_activity.sql",
+        "0019_public_signup.sql",
     ] and not migrate.migrate(db)
     emit(
         "upgraded",
