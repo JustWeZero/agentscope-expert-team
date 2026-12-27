@@ -18,6 +18,10 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT))
+
+from tests.migration_checks import migration_names
+
 BASE = "40d5b7d"
 ROUNDS = 6
 FIELDS = ("total_ms", "first_ms", "provider_ms", "gateway_ms")
@@ -100,14 +104,14 @@ async def compare(archived):
         brokers, sessions = {}, {}
         for variant, run in runners.items():
             fixture = fixtures[variant]
-            migrations = (
-                fixture[0]
-                .execute("SELECT version FROM schema_migrations ORDER BY version")
-                .fetchall()
-            )
-            assert [n for (n,) in migrations] == list(
-                range(1, 8 if variant == "old" else 14)
-            )
+            folder = archived if variant == "old" else ROOT
+            expected = migration_names(folder / "db/migrations")
+            if variant == "old":
+                assert len(expected) == 7
+            history = fixture[0].execute(
+                "SELECT version, filename FROM schema_migrations ORDER BY version"
+            ).fetchall()
+            assert history == list(enumerate(expected, 1))
             r = routes[variant]
             broker = brokers[variant] = run.Broker("controlled", [(r, key)])
             preset = run.publish(fixture[0], run.ADMIN, broker, r)

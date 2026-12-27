@@ -30,6 +30,7 @@ from checks import verify
 from app import identity
 from app.api import app
 from app.storage import migrate
+from tests.migration_checks import migration_names
 
 
 def sources():
@@ -41,6 +42,7 @@ def sources():
         ROOT / "docs/design/api.md",
         ROOT / "uv.lock",
         *HERE.glob("*.py"),
+        ROOT / "tests/migration_checks.py",
         Path(cluster.__file__),
     ]
     return {
@@ -52,6 +54,7 @@ def sources():
 
 
 def upgrade(db, emit):
+    expected = migration_names(migrate.MIGRATIONS)
     with TemporaryDirectory() as folder:
         for name in ["0001_initial.sql", "0002_identity.sql"]:
             (Path(folder) / name).write_bytes((migrate.MIGRATIONS / name).read_bytes())
@@ -75,25 +78,7 @@ def upgrade(db, emit):
         assert state == ([1, 2], False)
         emit("migration_rollback", sqlstate=exc.sqlstate, history_and_message=state)
     db.execute("DROP EVENT TRIGGER interrupt; DROP FUNCTION interrupt()")
-    assert migrate.migrate(db) == [
-        "0003_revision_message.sql",
-        "0004_dispatch.sql",
-        "0005_sandbox.sql",
-        "0006_checkpoints.sql",
-        "0007_models.sql",
-        "0008_expert.sql",
-        "0009_turns.sql",
-        "0010_conversations.sql",
-        "0011_context.sql",
-        "0012_reasoning.sql",
-        "0013_requests.sql",
-        "0014_tools.sql",
-        "0015_tool_display.sql",
-        "0016_registration.sql",
-        "0017_recovery.sql",
-        "0018_activity.sql",
-        "0019_public_signup.sql",
-    ]
+    assert migrate.migrate(db) == expected[2:]
     assert migrate.migrate(db) == []
     emit(
         "migration_retry",

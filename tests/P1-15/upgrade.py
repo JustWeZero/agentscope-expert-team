@@ -31,6 +31,7 @@ from app.tasks.commands import submit
 from app.tasks.queries import snapshot
 from contracts.models import Prompt
 from contracts.tasks import Submit
+from tests.migration_checks import migration_names
 
 cluster = runpy.run_path(str(ROOT / "tests/P1-04/cluster.py"))["cluster"]
 TARGET = "0019_public_signup.sql"
@@ -485,7 +486,11 @@ def exercise(config, admin, name, broker, route, peer):
 def main():
     if not __debug__:
         raise RuntimeError("requires Python assertions")
+    source = migrate.MIGRATIONS
+    release = migration_names(source)
+    release = release[:release.index(TARGET) + 1]
     with (
+        TemporaryDirectory() as temp,
         cluster() as config,
         psycopg.connect(**config, autocommit=True) as admin,
         provider("fixture") as peer,
@@ -506,8 +511,12 @@ def main():
             ADMIN, uuid4(), peer.name, MODEL, "controlled", peer.endpoint, uuid4()
         )
         broker = Broker("controlled", [(route, SecretStr(peer.secret))])
-        for name in ("fresh", "populated"):
-            exercise(config, admin, name, broker, route, peer)
+        staged = Path(temp)
+        for name in release:
+            (staged / name).write_bytes((source / name).read_bytes())
+        with patch.object(migrate, "MIGRATIONS", staged):
+            for name in ("fresh", "populated"):
+                exercise(config, admin, name, broker, route, peer)
     emit("PASS")
 
 

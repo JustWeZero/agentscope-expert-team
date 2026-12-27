@@ -17,6 +17,7 @@ from app.storage import Scope, migrate, scoped
 from app.tasks.commands import submit
 from contracts.models import Prompt
 from contracts.tasks import Submit
+from tests.migration_checks import migration_names
 
 ROOT = Path(__file__).resolve().parents[2]
 ADMIN = Scope(1, 1, 1, 1)
@@ -24,11 +25,12 @@ MEMBER = Scope(2, 1, 1, 2)
 
 
 def upgrade(db):
+    expected = migration_names(migrate.MIGRATIONS)
     with TemporaryDirectory() as tmp:
-        for path in sorted(migrate.MIGRATIONS.glob("*.sql"))[:6]:
-            (Path(tmp) / path.name).write_bytes(path.read_bytes())
+        for name in expected[:6]:
+            (Path(tmp) / name).write_bytes((migrate.MIGRATIONS / name).read_bytes())
         with patch.object(migrate, "MIGRATIONS", Path(tmp)):
-            assert len(migrate.migrate(db)) == 6
+            assert migrate.migrate(db) == expected[:6]
     db.execute("""
       CREATE FUNCTION abort_models() RETURNS event_trigger LANGUAGE plpgsql AS $$
       BEGIN RAISE EXCEPTION 'abort'; END $$;
@@ -42,21 +44,7 @@ def upgrade(db):
             "SELECT max(version),to_regclass('model_binding') FROM schema_migrations"
         ).fetchone() == (6, None)
     db.execute("DROP EVENT TRIGGER abort_models; DROP FUNCTION abort_models()")
-    assert migrate.migrate(db) == [
-        "0007_models.sql",
-        "0008_expert.sql",
-        "0009_turns.sql",
-        "0010_conversations.sql",
-        "0011_context.sql",
-        "0012_reasoning.sql",
-        "0013_requests.sql",
-        "0014_tools.sql",
-        "0015_tool_display.sql",
-        "0016_registration.sql",
-        "0017_recovery.sql",
-        "0018_activity.sql",
-        "0019_public_signup.sql",
-    ]
+    assert migrate.migrate(db) == expected[6:]
     assert migrate.migrate(db) == []
 
 

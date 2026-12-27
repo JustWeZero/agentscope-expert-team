@@ -23,6 +23,7 @@ import plans
 def sources():
     paths = [
         *HERE.glob("*.py"),
+        ROOT / "tests/migration_checks.py",
         *(ROOT / "app/storage").glob("*.py"),
         *(ROOT / "db/migrations").glob("*.sql"),
     ]
@@ -37,7 +38,11 @@ def sources():
 def main():
     if not __debug__:
         raise RuntimeError("Assertions must be enabled")
-    output = HERE / ".runtime/replay.jsonl"
+    args = sys.argv[1:]
+    if args not in ([], ["--migrations"]):
+        raise SystemExit("Usage: python tests/P1-06/run.py [--migrations]")
+    migration_only = bool(args)
+    output = HERE / ".runtime" / ("migration-replay.jsonl" if migration_only else "replay.jsonl")
     output.parent.mkdir(exist_ok=True)
     with output.open("w", encoding="utf-8", newline="\n") as log:
 
@@ -63,12 +68,13 @@ def main():
                     ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
                 ).strip(),
                 sources_lf=files,
-                command="python tests/P1-06/run.py",
+                command=" ".join(["python", "tests/P1-06/run.py", *args]),
                 external_business_requests=0,
             )
             migrations.verify(dsn, emit)
-            cases.verify(db, dsn, emit)
-            plans.verify(db, dsn, emit)
+            if not migration_only:
+                cases.verify(db, dsn, emit)
+                plans.verify(db, dsn, emit)
         assert files == sources()
         emit("PASS", shutdown=True)
 

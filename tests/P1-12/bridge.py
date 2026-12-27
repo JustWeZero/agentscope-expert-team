@@ -36,14 +36,16 @@ from app.scheduler.queue import apply, execution
 from app.storage import Scope, migrate
 from contracts.models import Prompt
 from contracts.worker import Ticket
+from tests.migration_checks import migration_names
 
 
 def upgrade(db):
+    expected = migration_names(migrate.MIGRATIONS)
     with TemporaryDirectory() as tmp:
-        for script in sorted(migrate.MIGRATIONS.glob("*.sql"))[:5]:
-            (Path(tmp) / script.name).write_bytes(script.read_bytes())
+        for name in expected[:5]:
+            (Path(tmp) / name).write_bytes((migrate.MIGRATIONS / name).read_bytes())
         with patch.object(migrate, "MIGRATIONS", Path(tmp)):
-            assert len(migrate.migrate(db)) == 5
+            assert migrate.migrate(db) == expected[:5]
     accounts = live.fixture.seed(db, emit)
     for name in ["checkpoint_upload", "model_call"]:
         db.execute(f"""CREATE FUNCTION stop_ddl() RETURNS event_trigger LANGUAGE plpgsql AS $$
@@ -60,22 +62,7 @@ def upgrade(db):
             emit("upgrade_rollback", after=name, sqlstate=exc.sqlstate, retained=row)
         db.execute("DROP EVENT TRIGGER stop_ddl; DROP FUNCTION stop_ddl()")
     applied = migrate.migrate(db)
-    assert applied == [
-        "0006_checkpoints.sql",
-        "0007_models.sql",
-        "0008_expert.sql",
-        "0009_turns.sql",
-        "0010_conversations.sql",
-        "0011_context.sql",
-        "0012_reasoning.sql",
-        "0013_requests.sql",
-        "0014_tools.sql",
-        "0015_tool_display.sql",
-        "0016_registration.sql",
-        "0017_recovery.sql",
-        "0018_activity.sql",
-        "0019_public_signup.sql",
-    ] and not migrate.migrate(db)
+    assert applied == expected[5:] and not migrate.migrate(db)
     emit(
         "upgraded",
         applied=applied,

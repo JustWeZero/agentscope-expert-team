@@ -31,6 +31,7 @@ from app.tools import digest
 from contracts.models import Blocked as ModelBlocked
 from contracts.tools import ReadTool
 from deploy.runner import guest
+from tests.migration_checks import migration_names
 
 TESTS = Path(__file__).resolve().parents[2]
 storage = runpy.run_path(str(TESTS / "P1-12/lab.py"))
@@ -148,11 +149,12 @@ def takeover(db, turn, cp):
 
 
 def test_upgrade_live_pending():
+    expected = migration_names(migrate.MIGRATIONS)
     with storage["cluster"](False), storage["db"]() as db, TemporaryDirectory() as tmp:
-        for path in sorted(migrate.MIGRATIONS.glob("*.sql"))[:16]:
-            (Path(tmp) / path.name).write_bytes(path.read_bytes())
+        for name in expected[:16]:
+            (Path(tmp) / name).write_bytes((migrate.MIGRATIONS / name).read_bytes())
         with patch.object(migrate, "MIGRATIONS", Path(tmp)):
-            assert len(migrate.migrate(db)) == 16
+            assert migrate.migrate(db) == expected[:16]
         expert, broker = seed(db)
         turn, cp, _, state, rid, _ = prepare(db, expert, broker, duration=3)
         binding = turn.tools["get"]
@@ -173,11 +175,7 @@ def test_upgrade_live_pending():
             )
 
         assert cp.save(1, {}, state, request_id=rid, on_publish=legacy)
-        assert migrate.migrate(db) == [
-            "0017_recovery.sql",
-            "0018_activity.sql",
-            "0019_public_signup.sql",
-        ]
+        assert migrate.migrate(db) == expected[16:]
         assert migrate.migrate(db) == []
         assert db.execute(
             "SELECT request_id,writer_epoch FROM tool_call"

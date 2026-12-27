@@ -30,6 +30,7 @@ from app.models.broker import ENDPOINT, Broker, Connection
 from app.models.gateway import Gateway
 from app.runner.pool import Pool
 from app.storage import Scope, migrate
+from tests.migration_checks import migration_names
 
 
 def emit(case, **data):
@@ -138,28 +139,9 @@ def lab(mode, *, lease=30, owner_password=None, tools=(), deepseek_key_file=None
             storage["db"]() as admin,
             peer() if mode == "controlled" else nullcontext() as server,
         ):
+            expected = migration_names(migrate.MIGRATIONS)
             applied = migrate.migrate(admin)
-            assert applied == [
-                "0001_initial.sql",
-                "0002_identity.sql",
-                "0003_revision_message.sql",
-                "0004_dispatch.sql",
-                "0005_sandbox.sql",
-                "0006_checkpoints.sql",
-                "0007_models.sql",
-                "0008_expert.sql",
-                "0009_turns.sql",
-                "0010_conversations.sql",
-                "0011_context.sql",
-                "0012_reasoning.sql",
-                "0013_requests.sql",
-                "0014_tools.sql",
-                "0015_tool_display.sql",
-                "0016_registration.sql",
-                "0017_recovery.sql",
-                "0018_activity.sql",
-                "0019_public_signup.sql",
-            ] and not migrate.migrate(admin)
+            assert applied == expected and not migrate.migrate(admin)
             emit("migrated", versions=applied)
             f = lab_env.live.fixture
             accounts = f.seed(admin, emit, owner_password=owner_password)
