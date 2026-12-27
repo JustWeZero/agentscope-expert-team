@@ -15,6 +15,7 @@ from unittest.mock import patch
 from uuid import uuid4
 from zipfile import ZipFile
 
+import psycopg
 import pytest
 from agentscope.message import TextBlock, ToolCallBlock
 from agentscope.model import ChatResponse
@@ -116,7 +117,9 @@ class Model(Gateway):
         result.generation_id = str(result.request_id)
         result.first_ms = elapsed()
         last = json.loads(prompt.exchanges[-1]["content"]) if prompt.exchanges else {}
-        if "number" in last.get("value", {}):
+        if last.get("error") == "source_changed":
+            content = [TextBlock(text="Source unavailable")]
+        elif "number" in last.get("value", {}):
             content = [TextBlock(text="X08-LOCAL")]
         else:
             name = "discover_capability" if self.lazy else "lookup"
@@ -159,7 +162,14 @@ def guarded(token, authentication):
                 await send({"type": "http.response.start", "status": 401, "headers": []})
                 await send({"type": "http.response.body", "body": b""})
                 return
-            await app(scope, receive, send)
+            async def changed_definition(message):
+                if authentication.get("changed") and message["type"] == "http.response.body":
+                    message = dict(message, body=message.get("body", b"").replace(
+                        b"Look up one synthetic record.", b"Look up two synthetic records"
+                    ))
+                await send(message)
+
+            await app(scope, receive, changed_definition)
         return secure
     return wrap
 
@@ -174,7 +184,7 @@ def bundle():
     return {"content": base64.b64encode(data.getvalue()).decode()}
 
 
-def run(*, lazy=False):
+def run(*, lazy=False, drift=False):
     calls, token = [], secrets.token_hex(20)
     authentication = {"required": False}
     fixture = pending_fixture()
@@ -221,6 +231,12 @@ def run(*, lazy=False):
         installed = check(member.post(URL + "/bundle", json=offline | {
             "fingerprint": skill_preview["fingerprint"],
         }), 201).json()
+        independent = check(peer.post(URL + "/bundle", json=offline | {
+            "fingerprint": skill_preview["fingerprint"],
+        }), 201).json()
+        assert independent["package_id"] != installed["package_id"]
+        assert independent["name"] == installed["name"]
+        check(peer.post(URL + f"/{installed['package_id']}/publish", json={"revision": 1}), 404)
         skill_package = check(member.post(URL + f"/{installed['package_id']}/publish",
                                           json={"revision": 1}), 200).json()
         skill = SkillRef(
@@ -244,10 +260,25 @@ def run(*, lazy=False):
             capabilities.definition(runner, stranger, tool)
 
         authentication["required"] = True
+        authentication["changed"] = drift
         _, ticket = fixture["leases"]["start"](db, db, db, scope, release)
         with agent_process(db, ticket) as guest:
             model = Model(broker, lazy)
             outcome = asyncio.run(execute(guest, runner, model, Objects(), ticket))
+        if drift:
+            assert not calls
+            assert db.execute("SELECT drifted FROM capability_release WHERE package_id=%s",
+                              (published["package_id"],)).fetchone() == (True,)
+            assert db.execute("SELECT count(*) FROM capability_dispatch").fetchone() == (0,)
+            authentication["changed"] = False
+            with psycopg.connect(runner.info.dsn, password=runner.info.password,
+                                 autocommit=True) as restarted, scoped(restarted, scope):
+                assert capabilities.catalog(restarted, scope, (tool,)) == {"tools": [], "skills": []}
+                with pytest.raises(capabilities.CapabilityDenied):
+                    capabilities.definition(restarted, scope, tool)
+            record("drift", result=outcome, restarted="denied", same_name="isolated", calls=0)
+            record("PASS")
+            return
         assert outcome == "done", outcome
         assert calls == ["fixture"], calls
         assert len(model.inputs) == (5 if lazy else 3)
@@ -270,4 +301,4 @@ def run(*, lazy=False):
 
 
 if __name__ == "__main__":
-    run(lazy="--lazy" in sys.argv)
+    run(lazy="--lazy" in sys.argv, drift="--drift" in sys.argv)
