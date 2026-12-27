@@ -54,11 +54,14 @@ def routes(connect, current_identity):
         storage, key, digest = files.put(raw)
         try:
             with connect("TASK_DATABASE_URL") as db, scoped(db, user.scope):
-                return files.register(
+                uploaded = files.register(
                     db, user.scope.scope_id, body, key, digest, len(raw)
                 )
+                expired = files.pending_disposal(db, user.scope.scope_id)
         except Exception:
             files.discard(storage, key)
             raise
+        files.collect(connect, user.scope, expired)
+        return uploaded
 
     return router

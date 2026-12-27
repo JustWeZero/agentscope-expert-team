@@ -1,8 +1,10 @@
-{"case": "schema", "utc": "2026-12-27T19:13:17.940123+00:00", "last": "0042_conversation_inputs.sql", "count": 42}
+{"case": "schema", "utc": "2026-12-27T19:17:45.578722+00:00", "last": "0042_conversation_inputs.sql", "count": 42}
 {"case": "verified", "protocol": "chat", "images": false, "posts": 2}
-{"case": "unsupported", "utc": "2026-12-27T19:13:29.541795+00:00", "status": 409, "posts": 0}
+{"case": "unsupported", "utc": "2026-12-27T19:17:53.550905+00:00", "status": 409, "posts": 0}
 {"case": "verified", "protocol": "chat", "images": true, "posts": 2}
-{"case": "delivered", "utc": "2026-12-27T19:13:53.425978+00:00", "protocol": "chat", "posts": 2, "roots": ["1", "2"], "image": true, "document": true, "followup_included_files": false, "disabled_posts": 0}
+{"case": "purge", "utc": "2026-12-27T19:18:04.258488+00:00", "protocol": "chat", "objects_removed": 2}
+{"case": "delivered", "utc": "2026-12-27T19:18:05.365159+00:00", "protocol": "chat", "posts": 2, "roots": ["1", "2"], "image": true, "document": true, "followup_included_files": false, "disabled_posts": 0}
 {"case": "verified", "protocol": "responses", "images": true, "posts": 2}
-{"case": "delivered", "utc": "2026-12-27T19:14:08.288680+00:00", "protocol": "responses", "posts": 2, "roots": ["3", "4"], "image": true, "document": true, "followup_included_files": false, "disabled_posts": 0}
-{"case": "PASS", "utc": "2026-12-27T19:14:10.222395+00:00"}
+{"case": "purge", "utc": "2026-12-27T19:18:19.879356+00:00", "protocol": "responses", "objects_removed": 2}
+{"case": "delivered", "utc": "2026-12-27T19:18:20.802118+00:00", "protocol": "responses", "posts": 2, "roots": ["3", "4"], "image": true, "document": true, "followup_included_files": false, "disabled_posts": 0}
+{"case": "PASS", "utc": "2026-12-27T19:18:22.785737+00:00"}
