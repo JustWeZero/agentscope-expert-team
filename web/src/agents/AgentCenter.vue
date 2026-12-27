@@ -5,6 +5,7 @@ import WorkspaceName from '../login/WorkspaceName.vue'
 import Directory from './Directory.vue'
 import Editor from './Editor.vue'
 import Permissions from './Permissions.vue'
+import Distribution from '../presets/Distribution.vue'
 import { emptyDraft, findOption, kinds, origins, version } from './definition'
 import './agents.css'
 
@@ -143,6 +144,8 @@ function save() {
             <span v-if="draft">仅本人可见</span><span v-else-if="item">{{ origins[item.origin] }} · 只读</span>
           </div>
         </div>
+        <Distribution v-if="!draft && !item" :request="request" :disabled="!!pending || !catalog"
+          :space="space" @expired="emit('expired')" @changed="perform('load', load)" />
         <button v-if="!draft && !item" aria-label="刷新目录" :disabled="!!pending" @click="perform('load', load)">
           <RefreshCw :class="{ spinner: pending === 'load' }" />
         </button>
