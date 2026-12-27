@@ -1,21 +1,22 @@
 """PostgreSQL migration, lease fencing and receipt validation on synthetic data."""
 
+import json
 import runpy
-from copy import deepcopy
-from types import SimpleNamespace
 import time
+from copy import deepcopy
 from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
 import psycopg
 import pytest
 
-from app.catalog.presets import publish
 from app import operations, tools
+from app.catalog.presets import publish
 from app.checkpoints import Blocked, Checkpoints, State
 from app.gateway import Turn
 from app.gateway.candidate import verified_turn, verify_feedback
@@ -126,11 +127,16 @@ def prepare(db, expert, broker, *, duration=120):
 
 
 def takeover(db, turn, cp):
-    pause = db.execute(
-        "SELECT extract(epoch FROM due-clock_timestamp()) FROM task WHERE task_id=%s",
-        (turn.key[1],),
-    ).fetchone()[0]
-    time.sleep(max(0, float(pause)) + 0.02)
+    timeout = time.monotonic() + 30
+    while True:
+        pause = db.execute(
+            "SELECT extract(epoch FROM due-clock_timestamp()) FROM task WHERE task_id=%s",
+            (turn.key[1],),
+        ).fetchone()[0]
+        if pause <= 0:
+            break
+        assert time.monotonic() < timeout, "lease did not expire"
+        time.sleep(min(float(pause) + 0.02, 1))
     holder = leases["slot"](db)
     offer = queue.scan(db, holder)
     assert offer and offer.message == turn.msg
@@ -302,8 +308,6 @@ def test_reject_changed_recovery_state(receipt, case):
     elif case == "old-reply":
         old = state.reply_id
         state.reply_id = "other"
-        import json
-
         state.agent_state = json.loads(
             json.dumps(state.agent_state).replace(old, "other")
         )
@@ -423,6 +427,33 @@ def test_unresolved_operation_uses_original_number(lab):
     assert sent == [(op, b"write")] and seen == [op.operation_id]
     with pytest.raises(ValueError):
         operations.observe(db, op, operations.Evidence(op, "succeeded", uuid4()))
+
+
+@pytest.mark.parametrize("field", ["owner", "format", "framework", "path", "step"])
+def test_manifest_must_match_committed_edges(receipt, field):
+    turn, cp, expert, prompt, *_ = receipt
+    get = cp.store.get
+
+    def swapped(key, digest, size):
+        body = get(key, digest, size)
+        if not key.startswith("manifest/"):
+            return body
+        doc = json.loads(body)
+        if field == "owner":
+            doc["owner"]["principal_id"] = "2"
+        else:
+            doc[field] = {
+                "format": 2,
+                "framework": "2.0.12",
+                "path": "other",
+                "step": 1,
+            }[field]
+        return json.dumps(
+            doc, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode()
+
+    with patch.object(cp.store, "get", swapped), pytest.raises(Blocked):
+        restore(turn, cp, expert, prompt, Budget(turn))
 
 
 def test_revoked_tool_no_delivery(receipt):
