@@ -3,6 +3,7 @@
 import json
 import sys
 from pathlib import Path
+from statistics import median
 from uuid import uuid4
 
 DESK = Path(__file__).resolve().parents[2] / "P2-06" / "server"
@@ -207,11 +208,23 @@ def main():
             )
             == 1
         )
+        timings = [
+            float(row[0])
+            for row in db.execute(
+                """SELECT round(extract(epoch FROM d.received_at-e.occurred_at)*1000,3)
+                FROM task_message_delivery d JOIN event e
+                  ON (e.scope_id,e.event_id)=(d.scope_id,d.source_event_id)
+                ORDER BY d.delivery_id"""
+            )
+        ]
+        assert len(timings) == 7 and min(timings) >= 0, timings
         print(
             json.dumps(
                 {
                     "case": "messages",
                     "reversed_replies": 2,
+                    "delivery_ms": timings,
+                    "median_ms": median(timings),
                     "duplicate_replay": True,
                     "stale_attempt_denied": True,
                     "cross_user_denied": True,

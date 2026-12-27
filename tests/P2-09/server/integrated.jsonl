@@ -1,0 +1,5 @@
+{"case": "late_guidance", "lease_epoch": 2, "original_tool_calls": 1, "original_model_calls": 3, "guide_deliveries": 1, "follow_up_roots": 1, "spent_steps": 4}
+{"case": "compression", "model_purposes": ["initial", "summary", "continuation"], "guide_model_requests": 1, "follow_up_roots": 1}
+{"case": "late_guidance_revoked", "extra_model_calls": 0, "discarded_inputs": 2}
+{"case": "delivery", "completion_refs": 3, "follow_up_batches": 1, "read_then_follow_never_woke": true, "revoked_reference_denied": true}
+{"case": "summary", "status": "PASS"}

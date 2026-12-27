@@ -41,8 +41,9 @@ def create(state, name, tools=TOOLS):
     return uid
 
 
-def run(state, user, aid, question, answer, previous=None, version=1):
-    selection = target(user, aid, version) | {"mode": "chat"}
+def run(state, user, aid, question, answer, previous=None, version=1, attach=False):
+    selection = target(user, aid, version)
+    selection = chat.attach(user, selection) if attach else selection | {"mode": "chat"}
     if previous:
         selection["conversation_id"] = previous["conversation_id"]
 
@@ -67,7 +68,7 @@ def exercise(state, browser_tag=None):
     request(two, "auth/register", state.accounts["third"], 201)
     request(two, "auth/workspace", {"workspace_id": state.public})
     aid = create(state, "资料整理")
-    a = run(state, one, aid, "只在甲实例出现的标记", "原始月报")
+    a = run(state, one, aid, "只在甲实例出现的标记", "原始月报", attach=True)
     b = run(state, one, aid, "乙实例第一问", "乙第一行")
     c = run(state, one, aid, "继续乙实例", "乙第二行", b)
     old, current = path(a), path(c)
@@ -133,7 +134,11 @@ def exercise(state, browser_tag=None):
         verify(state, c, browser_tag)
     request(two, current, status=404)
     request(two, current + "/history", status=404)
-    other = path(run(state, two, aid, "另一位成员", "其他答复"))
+    new_member = run(state, two, aid, "另一位成员", "其他答复", attach=True)
+    other = path(new_member)
+    for actor, mine, theirs in ((one, a, new_member), (two, new_member, a)):
+        assert len(request(actor, "files?root_id=" + mine["root_id"])["items"]) == 2
+        request(actor, "files?root_id=" + theirs["root_id"], status=404)
     assert not request(two, other)["items"]
     other_role = path(
         run(state, one, create(state, "另一角色"), "另一角色", "角色切换")
@@ -164,6 +169,46 @@ def exercise(state, browser_tag=None):
     assert keep["key"] == "unit"
     write(one, d, {"key": "report", "value": "不得覆盖", "expected_version": 2}, 409)
     emit("source", version=1, visible_after_disable=0, manual=keep["key"])
+    assert request(two, "tasks/" + new_member["root_id"])["answer"] == "其他答复"
+    assert request(two, "usage")["total"]["calls"] == 1
+    assert request(one, "usage")["total"]["calls"] == 6
+    assert request(one, "usage?account=trial")["total"]["calls"] == 0
+    request(two, "usage/shared", status=403)
+    report = request(owner, "usage/shared")
+    assert report["total"]["calls"] == 7
+    (model,) = report["items"]
+    endpoint = (
+        f"usage/shared/requests?asset_id={model['asset_id']}&version={model['version']}"
+    )
+    requests = request(owner, endpoint)["items"]
+    assert (
+        len(requests)
+        == len(state.model.book)
+        == len({r["request_id"] for r in requests})
+        == 7
+    )
+    assert len({row["principal_id"] for row in requests}) == 2
+    assert {r["provider_request_id"] for r in requests} == {
+        call["provider"] for call in state.model.book
+    }
+    for row in requests:
+        assert not {
+            "root_id",
+            "task_id",
+            "conversation_id",
+            "answer",
+            "message",
+            "instructions",
+        } & set(row)
+    emit(
+        "workspace_accounting",
+        scopes=2,
+        member_calls=[6, 1],
+        assets=1,
+        requests=7,
+        after_revoke_history=True,
+        files_per_caller=2,
+    )
 
 
 if __name__ == "__main__":
