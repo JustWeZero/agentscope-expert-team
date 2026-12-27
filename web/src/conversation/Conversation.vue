@@ -6,6 +6,7 @@ import {
 } from 'lucide-vue-next'
 import Workspace from '../login/Workspace.vue'
 import WorkspaceName from '../login/WorkspaceName.vue'
+import KeyManager from '../keys/KeyManager.vue'
 import RegistrationManager from '../registration/RegistrationManager.vue'
 import RecentActions from './RecentActions.vue'
 import ContextMeter from './ContextMeter.vue'
@@ -313,6 +314,7 @@ onBeforeUnmount(() => {
       </div>
     </nav>
     <div class="identity">
+      <KeyManager :space="space" :request="request" :disabled="!!pending" @expired="clearAccess" />
       <RegistrationManager v-if="['owner', 'admin'].includes(user.role)" :request="request"
         :disabled="!!pending" @expired="clearAccess" />
       <Workspace :user="user" :pending="pending" @select="emit('select', $event)" @logout="emit('logout')" />
