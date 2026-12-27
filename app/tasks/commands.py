@@ -5,6 +5,7 @@ from hashlib import sha256
 from uuid import UUID
 
 from psycopg import Connection
+from psycopg.errors import UniqueViolation
 
 from app.identity import Rejected
 from contracts.tasks import Cancel, Receipt, Reply, Retry, ReviseInput, Submit
@@ -187,6 +188,14 @@ def _execute(
                 (*index, digest, root_id, conversation_id),
             ).fetchone()
             return _receipt(row)
+    except UniqueViolation as exc:
+        if exc.diag.constraint_name != "one_active_instance_root":
+            raise
+        if original := _by_key(db, index):
+            return _receipt(original, digest)
+        raise Rejected(
+            409, "instance_busy", "此实例仍有任务在运行，请另开或等待。"
+        ) from exc
     except Rejected as exc:
         if exc.status == 404:
             if original := _by_key(db, index):
