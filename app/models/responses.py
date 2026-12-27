@@ -47,6 +47,10 @@ class Responses(Stream):
         self.finished_parts = set()
         self.sequence = None
 
+    @property
+    def started(self):
+        return bool(self.text or self.items and self.items[-1]["type"] == "function_call")
+
     def _source(self, response):
         generation = identifier(response["id"], self.secret)
         if self.generation is not None and generation != self.generation:
@@ -159,21 +163,32 @@ class Responses(Stream):
         if data["item_id"] != item["id"]:
             raise Blocked("invalid_identifier")
         if item["type"] == "function_call":
-            if data.get("name", item["name"]) != item["name"] or data.get("call_id", item["call_id"]) != item["call_id"]:
-                raise Blocked("invalid_tool")
-            if index in self.finished_parts:
-                raise Blocked("invalid_tool")
-            if kind == "response.function_call_arguments.delta":
-                item["arguments"] += data["delta"]
-                if len(item["arguments"]) > 32000:
-                    raise Blocked("response_too_large")
-            elif kind == "response.function_call_arguments.done" and data["arguments"] == item["arguments"]:
-                self.finished_parts.add(index)
-            else:
-                raise Blocked("invalid_tool")
-            return
+            return self._arguments(index, item, data)
         if item["type"] == "reasoning" and kind.startswith("response.reasoning_"):
             return
+        return self._content(index, item, data)
+
+    def _arguments(self, index, item, data):
+        if (
+            data.get("name", item["name"]) != item["name"]
+            or data.get("call_id", item["call_id"]) != item["call_id"]
+            or (index, None) in self.finished_parts
+        ):
+            raise Blocked("invalid_tool")
+        if data["type"] == "response.function_call_arguments.delta":
+            item["arguments"] += data["delta"]
+            if len(item["arguments"]) > 32000:
+                raise Blocked("response_too_large")
+        elif (
+            data["type"] == "response.function_call_arguments.done"
+            and data["arguments"] == item["arguments"]
+        ):
+            self.finished_parts.add((index, None))
+        else:
+            raise Blocked("invalid_tool")
+
+    def _content(self, index, item, data):
+        kind = data["type"]
         pos = data["content_index"]
         if type(pos) is not int or pos < 0:
             raise Blocked("invalid_stream")

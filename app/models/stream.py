@@ -87,6 +87,10 @@ class Stream:
         self.finish = None
         self.start = perf_counter()
 
+    @property
+    def started(self):
+        return bool(self.text or self.tools)
+
     def _tool(self, tool):
         if not isinstance(tool, dict) or not isinstance(tool.get("function"), dict):
             raise Blocked("invalid_tool")
