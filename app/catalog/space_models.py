@@ -216,7 +216,9 @@ def for_execution(db, scope, message, default):
                 "SELECT * FROM bound_personal_model(%s)", (message.binding_ref,)
             ).fetchone()
             if personal is None:
-                return default
+                from app.catalog.distribution.runtime import gateway_for
+
+                return gateway_for(cur, scope, message, default)
     if row is not None and not row["id"]:
         raise Blocked("model_disabled")
     try:

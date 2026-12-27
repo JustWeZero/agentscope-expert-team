@@ -39,6 +39,13 @@ def _presets(db):
     ).fetchall()
 
 
+def _distributed(db):
+    return db.execute(
+        """SELECT resource_id,version,name,kind,builtins FROM preset_items
+           ORDER BY resource_id,version DESC"""
+    )
+
+
 def list_published(db, user):
     items = [
         AgentItem(
@@ -52,6 +59,18 @@ def list_published(db, user):
         )
         for agent, version, name, *_ in _presets(db)
     ]
+    items.extend(
+        AgentItem(
+            id=str(agent),
+            name=name,
+            kind=kind,
+            origin="preset",
+            status="published",
+            can_edit=False,
+            version=version,
+        )
+        for agent, version, name, kind, _ in _distributed(db)
+    )
     items.extend(
         AgentItem(
             id=str(agent_id),
@@ -75,6 +94,15 @@ def list_published(db, user):
 
 
 def _published_candidates(db, user, result):
+    for rid, version, name, kind, builtins in _distributed(db):
+        if kind == "native":
+            content = AgentContent(name=name, tools=builtins)
+            ref = ResourceRef(origin="preset", id=str(rid), version=version)
+            option = agents.candidate_option(ref, name, kind, content, result)
+            option.external_targets.append("预置模型服务")
+            if "文本" not in option.modalities:
+                option.modalities.append("文本")
+            result.candidates.append(option)
     rows = db.execute(
         """SELECT p.agent_id,p.version,d.kind,r.content FROM agent_publication p
            JOIN agent_draft d USING(scope_id,agent_id)

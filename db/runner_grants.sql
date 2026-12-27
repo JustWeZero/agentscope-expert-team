@@ -43,3 +43,5 @@ GRANT INSERT ON tool_result TO aet_runner;
 GRANT SELECT ON capability_expert_control TO aet_runner;
 GRANT EXECUTE ON FUNCTION bound_personal_model(uuid) TO aet_runner;
 GRANT SELECT ON frozen_agent TO aet_runner;
+GRANT EXECUTE ON FUNCTION bound_preset_model(uuid) TO aet_runner;
+GRANT SELECT ON received_preset TO aet_runner;
