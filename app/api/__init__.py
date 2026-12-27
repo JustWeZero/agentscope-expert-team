@@ -13,7 +13,14 @@ from fastapi import FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+)
 from starlette.exceptions import HTTPException
 
 from app import events as subscription
@@ -492,6 +499,21 @@ def conversations(request: Request):
 def questions(request: Request) -> tasks.Inbox:
     with task_session(request) as (db, s):
         return tasks.Inbox(questions=queries.questions(db, s))
+
+
+@app.get("/api/v1/tasks/{root_id}/results/{ref}")
+def result_segment(
+    request: Request, root_id: tasks.Id, ref: uuid.UUID, task_id: tasks.Id,
+    attempt_no: Annotated[int,Query(ge=1,le=2**31-1)],
+    revision_no: Annotated[int,Query(ge=1,le=2**31-1)],
+    version: Annotated[int,Query(ge=1,le=2**31-1)],
+    offset: Annotated[int,Query(ge=-1000000,le=1000000)]=0,
+    limit: Annotated[int,Query(ge=1,le=16384)]=4096,
+) -> tasks.Segment:
+    from app.tools.results import read_segment
+
+    with task_session(request, "task_id","attempt_no","revision_no","version","offset","limit") as (db,s):
+        return read_segment(db,s,root_id,ref,task_id,attempt_no,revision_no,version,offset,limit)
 
 
 @app.post("/api/v1/tasks/{root_id}/replies")
