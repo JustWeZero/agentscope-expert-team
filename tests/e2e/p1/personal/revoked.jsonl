@@ -1,0 +1,4 @@
+{"case": "schema", "utc": "2026-12-27T18:27:34.176342+00:00", "last": "0033_personal_execution.sql", "count": 33}
+{"case": "done", "utc": "2026-12-27T18:28:50.554160+00:00", "task": 1, "numbers": ["80300218"], "posts": 2, "answer": "80300218"}
+{"case": "disabled", "utc": "2026-12-27T18:28:55.196913+00:00", "cached_gateway": "authorization_changed", "model_requests": 0, "mcp_requests": 0}
+{"case": "PASS", "utc": "2026-12-27T18:29:00.898169+00:00"}
