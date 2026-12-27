@@ -28,3 +28,8 @@ GRANT SELECT, INSERT (scope_id,task_id,call_id,lease_epoch,name,host,variable_id
 GRANT SELECT (org_id,principal_id,is_owner,is_admin) ON principal TO aet_runner;
 GRANT SELECT ON space_reference,space_release TO aet_runner;
 GRANT EXECUTE ON FUNCTION in_space(bigint,bigint,boolean),space_model_secret(bigint) TO aet_runner;
+GRANT SELECT, UPDATE(scope_id) ON native_binding TO aet_runner;
+GRANT SELECT,INSERT,UPDATE(body,version) ON native_memory TO aet_runner;
+GRANT SELECT,INSERT ON native_question TO aet_runner;
+GRANT SELECT, INSERT(scope_id,root_id,revision_no,task_id,attempt_no,wait_version,recipient_id,text)
+    ON question TO aet_runner;

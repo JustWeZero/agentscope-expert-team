@@ -1,0 +1,217 @@
+"""Platform capabilities pinned to an expert version. Callers supply a verified turn."""
+
+import ast
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal, DecimalException, localcontext
+from hashlib import sha256
+from operator import add, mul, sub, truediv
+from uuid import uuid4
+
+from pydantic import ValidationError
+
+from app.checkpoints.payload import encode
+from app.tools import Denied
+from contracts.models.chat import parse_json
+from contracts.tools.native import SPECS, declaration
+
+
+@dataclass(frozen=True)
+class Native:
+    id: int
+    version: int
+    name: str
+
+    @property
+    def source(self):
+        return f"native.v1:{self.id}:{self.version}:{fingerprint(self.name).hex()}"
+
+    @property
+    def tool(self):
+        return self
+
+    def declaration(self):
+        return declaration(self.name)
+
+
+def fingerprint(name):
+    return sha256(encode(declaration(name))).digest()
+
+
+def bind(db, sid, expert, names):
+    if len(names) != len(set(names)) or not set(names) <= SPECS.keys():
+        raise ValueError("invalid native tools")
+    for name in sorted(names):
+        label = "native:" + name
+        db.execute(
+            """INSERT INTO resource(scope_id,kind,name) VALUES (%s,'tool',%s)
+            ON CONFLICT DO NOTHING""",
+            (sid, label),
+        )
+        rid = db.execute(
+            """SELECT resource_id FROM resource WHERE scope_id=%s
+            AND kind='tool' AND name=%s FOR UPDATE""",
+            (sid, label),
+        ).fetchone()[0]
+        previous = db.execute(
+            """SELECT version,content_hash,revoked_at FROM resource_version
+            WHERE scope_id=%s AND resource_id=%s ORDER BY version DESC LIMIT 1""",
+            (sid, rid),
+        ).fetchone()
+        digest = fingerprint(name)
+        if not previous or previous[1] != digest or previous[2]:
+            version = previous[0] + 1 if previous else 1
+            db.execute(
+                """INSERT INTO resource_version(scope_id,resource_id,version,content_hash,binding_ref)
+                  VALUES (%s,%s,%s,%s,%s)""",
+                (sid, rid, version, digest, uuid4()),
+            )
+        else:
+            version = previous[0]
+        db.execute(
+            """INSERT INTO native_binding(scope_id,resource_id,version,name,tool_id,tool_version)
+            VALUES (%s,%s,%s,%s,%s,%s)""",
+            (sid, expert.resource_id, expert.version, name, rid, version),
+        )
+
+
+def visible(db, scope, expert):
+    rows = db.execute(
+        """SELECT b.name,b.tool_id,b.tool_version,v.content_hash
+        FROM native_binding b JOIN resource_version v ON
+        (v.scope_id,v.resource_id,v.version)=(b.scope_id,b.tool_id,b.tool_version)
+        WHERE b.scope_id=%s AND b.resource_id=%s AND b.version=%s
+        AND b.revoked_at IS NULL AND v.revoked_at IS NULL ORDER BY b.name FOR SHARE OF b,v""",
+        (scope.scope_id, expert.resource_id, expert.version),
+    )
+    result = {}
+    for name, rid, version, digest in rows:
+        if name not in SPECS or fingerprint(name) != digest:
+            raise Denied
+        result[name] = Native(rid, version, name)
+    return result
+
+
+def validate(binding, call):
+    func = call["function"]
+    if func["name"] != binding.name:
+        raise Denied
+    try:
+        return SPECS[binding.name][0].model_validate(parse_json(func["arguments"]))
+    except (ValidationError, ValueError):
+        return None
+
+
+def calculate(expression):
+    ops = {ast.Add: add, ast.Sub: sub, ast.Mult: mul, ast.Div: truediv}
+
+    def number(node):
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            return Decimal(ast.get_source_segment(expression, node))
+        if isinstance(node, ast.UnaryOp) and type(node.op) in (ast.UAdd, ast.USub):
+            return (
+                number(node.operand)
+                if isinstance(node.op, ast.UAdd)
+                else -number(node.operand)
+            )
+        if isinstance(node, ast.BinOp) and type(node.op) in ops:
+            return ops[type(node.op)](number(node.left), number(node.right))
+        raise ValueError
+
+    try:
+        expression = expression.strip()
+        tree = ast.parse(expression, mode="eval")
+        if len(list(ast.walk(tree))) > 96:
+            raise ValueError
+        with localcontext(prec=34, Emax=128, Emin=-128):
+            result = number(tree.body)
+            if not result.is_finite():
+                raise ValueError
+            return {
+                "value": str(result.normalize())
+                if result != result.to_integral_value()
+                else str(int(result))
+            }
+    except (SyntaxError, ValueError, DecimalException):
+        return {"error": "invalid_expression"}
+
+
+def question(turn, scope, call_id, query):
+    db = turn.db
+    ticket = (*turn.key[:2], call_id)
+    answer = db.execute(
+        """SELECT q.answer FROM native_question n JOIN question q USING
+        (scope_id,root_id,revision_no,task_id,attempt_no,question_id)
+        WHERE n.scope_id=%s AND n.task_id=%s AND n.call_id=%s AND q.recipient_id=%s""",
+        (*ticket, scope.principal_id),
+    ).fetchone()
+    if answer:
+        if not answer[0]:
+            raise Denied
+        return {"answer": answer[0]}
+    turn.close("waiting")
+    ids = (scope.scope_id, int(turn.msg.root_id), turn.msg.revision_no, *turn.key[1:])
+    qid = db.execute(
+        """INSERT INTO question(scope_id,root_id,revision_no,task_id,attempt_no,
+        recipient_id,text,wait_version) VALUES(%s,%s,%s,%s,%s,%s,%s,1) RETURNING question_id""",
+        (*ids, scope.principal_id, query.question),
+    ).fetchone()[0]
+    db.execute(
+        "INSERT INTO native_question VALUES (%s,%s,%s,%s,%s,%s,%s)",
+        (*ids, qid, call_id),
+    )
+    return None
+
+
+def run(turn, scope, name, query):
+    db = turn.db
+    sid = scope.scope_id
+    rid = int(turn.msg.resource_id)
+    if name == "calculate":
+        return calculate(query.expression)
+    if name == "current_date":
+        now = datetime.now().astimezone()
+        return {"date": now.date().isoformat(), "offset": now.strftime("%z")}
+    if name == "inbox":
+        items = db.execute(
+            """SELECT question_id,text FROM question WHERE scope_id=%s AND task_id=%s
+           AND recipient_id=%s AND closed_at IS NULL ORDER BY question_id DESC LIMIT 10""",
+            (sid, turn.key[1], scope.principal_id),
+        )
+        return {"questions": [{"id": str(k), "text": v[:512]} for k, v in items]}
+    if name == "history":
+        rows = db.execute(
+            """SELECT left(o.body,2048) FROM expert_output o JOIN event e
+            USING(scope_id,task_id,attempt_no,event_id) JOIN task t USING(scope_id,task_id)
+            JOIN root_task r USING(scope_id,root_id)
+            WHERE r.scope_id=%s AND e.kind='task.done' AND t.resource_id=%s
+              AND r.conversation_id=(SELECT conversation_id FROM root_task WHERE scope_id=%s AND root_id=%s)
+            ORDER BY o.event_id DESC LIMIT 5""",
+            (sid, rid, sid, int(turn.msg.root_id)),
+        ).fetchall()
+        return {"messages": [body for (body,) in reversed(rows)]}
+    if name == "recall":
+        row = db.execute(
+            """SELECT body,version FROM native_memory
+              WHERE scope_id=%s AND resource_id=%s AND name=%s""",
+            (sid, rid, query.key),
+        ).fetchone()
+        return {"value": row[0], "version": row[1]} if row else {"error": "not_found"}
+    if name == "remember":
+        key = (sid, rid, query.key)
+        if not query.value.strip():
+            return {"error": "invalid_arguments"}
+        if query.expected_version == 0:
+            row = db.execute(
+                """INSERT INTO native_memory(scope_id,resource_id,name,body)
+                VALUES(%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING version""",
+                (*key, query.value),
+            ).fetchone()
+        else:
+            row = db.execute(
+                """UPDATE native_memory SET body=%s,version=version+1 WHERE
+               scope_id=%s AND resource_id=%s AND name=%s AND version=%s RETURNING version""",
+                (query.value, *key, query.expected_version),
+            ).fetchone()
+        return {"version": row[0]} if row else {"error": "version_conflict"}
+    raise Denied
