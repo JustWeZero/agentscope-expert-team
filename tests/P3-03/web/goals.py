@@ -77,6 +77,7 @@ def exercise(page, url, owner, run, server, emit, out):
     button(panel, "添加到新目标").click()
     expect(page.get_by_test_id("message")).to_be_focused()
     attach(page, "补充材料.txt")
+    page.get_by_role("checkbox", name="本次只读").check()
     page.get_by_test_id("message").fill("合并前次成果和新材料")
     accepted = []
 
@@ -94,6 +95,9 @@ def exercise(page, url, owner, run, server, emit, out):
     assert accepted == [replay.value.json()]
     elapsed = round((perf_counter() - start) * 1000)
     newest = accepted[0]["root_id"]
+    assert owner.execute(
+        "SELECT count(*) FROM read_only_goal WHERE root_id=%s", (int(newest),)
+    ).fetchone()[0] == 1
     expect(page.get_by_test_id("question")).to_have_text("合并前次成果和新材料")
     run(newest)
     expect(page.get_by_test_id("answer")).to_have_text("受控任务完成。", timeout=15000)
