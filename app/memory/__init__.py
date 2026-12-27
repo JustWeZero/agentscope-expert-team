@@ -89,6 +89,8 @@ def history(db, sid, root, rid, before=None, limit=10):
            JOIN expert_output o ON (o.scope_id,o.task_id,o.attempt_no)=(t.scope_id,t.task_id,t.attempt_no)
            JOIN preset_release p ON (p.scope_id,p.resource_id,p.version)=(t.scope_id,t.resource_id,t.version)
            WHERE (anchor.scope_id,anchor.root_id,t.resource_id)=(%s,%s,%s) AND p.available AND t.state='done'
+             AND t.task_id=(SELECT min(a.task_id) FROM task a WHERE
+                  (a.scope_id,a.root_id,a.revision_no)=(r.scope_id,r.root_id,r.revision_no))
              AND (%s::bigint IS NULL OR o.event_id<%s)
            ORDER BY o.event_id DESC LIMIT %s""",
         (sid, root, rid, before, before, limit + 1),

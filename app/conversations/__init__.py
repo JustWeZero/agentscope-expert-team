@@ -122,7 +122,7 @@ def preview(db, auth, user, body):
             """SELECT c.entry_mode,t.resource_id,t.version FROM conversation c
                     JOIN root_task r USING(scope_id,conversation_id)
                     JOIN task t USING(scope_id,root_id,revision_no)
-                    WHERE c.scope_id=%s AND c.conversation_id=%s ORDER BY r.root_id LIMIT 1""",
+                    WHERE c.scope_id=%s AND c.conversation_id=%s ORDER BY r.root_id,t.task_id LIMIT 1""",
             (sid, int(selected.conversation_id)),
         ).fetchone()
         if not existing:
