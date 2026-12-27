@@ -55,6 +55,7 @@ class Connection:
     temperature: float | None = None
     max_output_tokens: int | None = None
     effort: Effort = "default"
+    supports_images: bool = False
 
     def __post_init__(self):
         if self.protocol not in PATHS or self.effort not in get_args(Effort):
@@ -96,6 +97,8 @@ class Connection:
             or not self.provider.strip()
             or not self.provider.isprintable()
             or type(self.stream) is not bool
+            or type(self.supports_images) is not bool
+            or (self.supports_images and self.mode == "deterministic")
             or type(self.include_usage) is not bool
             or (self.include_usage and (not self.stream or self.protocol != "chat"))
             or (self.temperature is not None and (
@@ -126,6 +129,8 @@ class Connection:
         ):
             temp = None if self.temperature is None else float(self.temperature)
             parts.extend([self.protocol, temp, self.max_output_tokens, self.effort])
+        if self.supports_images:
+            parts.append("image_input")
         return sha256(json.dumps(parts, separators=(",", ":")).encode()).digest()
 
 

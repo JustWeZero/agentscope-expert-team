@@ -113,7 +113,13 @@ def public(row):
             status="unknown",
             reason="验证未返回结果。请先核对服务端记录，系统不会自动重试。",
         )
-    return dict(id=str(row["id"]), **result)
+    report = row.get("report") or {}
+    target = targets().get(row["provider"]) if report.get("images") is True else None
+    result["supports_images"] = bool(
+        target and target.base == row["base"] and row["model"] in target.image_models
+        and row["status"] in ("verified", "published")
+    )
+    return {"id": str(row["id"]), **result}
 
 
 _READ = """SELECT *,status='verifying' AND verification_started <
@@ -199,6 +205,10 @@ def open_gateway(row, scope, sealed, context):
         row["temperature"],
         row["max_output_tokens"],
         row["effort"],
+        supports_images=(
+            row["model"] in target.image_models
+            and (row["status"] == "draft" or (row.get("report") or {}).get("images") is True)
+        ),
     )
     try:
         secret = SecretStr(unseal(sealed, context))
@@ -272,17 +282,11 @@ def check_connection(session, key, version, *, shared=False):
         result = asyncio.run(
             verify(gateway, route, recheck=recheck, context_limit=row["context_limit"])
         )
-        report = Jsonb(
-            {
-                k: result[k]
-                for k in (
-                    "request_ids",
-                    "provider_request_ids",
-                    "generation_ids",
-                    "first_ms",
-                )
-            }
-        )
+        fields = ("request_ids", "provider_request_ids", "generation_ids", "first_ms")
+        proof = {k: result[k] for k in fields}
+        if route.supports_images:
+            proof["images"] = True
+        report = Jsonb(proof)
         status = "verified"
     except Blocked as exc:
         if exc.code in {"timeout", "transport_unknown", "upstream_unknown"}:

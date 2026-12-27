@@ -177,6 +177,9 @@ function provider(id) {
               <span v-if="manage"> · {{ item.references }} 个成员引用</span>
             </p>
             <p v-if="item.capabilities?.length" class="meta">{{ item.capabilities.map(c => capabilities[c]).join(' · ') }}</p>
+            <p v-if="['verified', 'published'].includes(item.status)" class="meta">
+              {{ item.supports_images ? '支持文本与图像输入' : '仅支持文本输入' }}
+            </p>
             <details><summary>参数详情</summary>
               <p class="meta">温度 {{ item.temperature ?? '默认' }} · 最大输出 {{ item.max_output_tokens ?? '默认' }} ·
                 推理强度 {{ efforts[item.effort] }}</p>
