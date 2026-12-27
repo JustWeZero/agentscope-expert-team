@@ -129,12 +129,10 @@ def _prepare(turn, checkpoint, budget, step, binding, expected):
             sealed_remote = tools.uses_gateway(binding) and mcp.sealed_dispatch(
                 turn, pending.id, digest
             )
-            sealed_trial = (
-                isinstance(binding, native.Native)
-                and binding.name == "remember"
-                and native.trial_effect_receipt(turn, pending.id) is not None
+            sealed_effect = isinstance(binding, native.Native) and native.sealed_effect(
+                turn, binding.name, pending.id
             )
-            if not (sealed_remote or sealed_trial):
+            if not (sealed_remote or sealed_effect):
                 raise ValueError("missing sealed tool receipt")
             require_one(
                 turn.db.execute(

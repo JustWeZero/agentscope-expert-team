@@ -209,6 +209,14 @@ def question(turn, scope, call_id, query):
     return None
 
 
+def sealed_effect(turn, name, call_id):
+    if name == "file_edit":
+        from app.tools.managed import receipt
+
+        return receipt(turn, call_id) is not None
+    return name == "remember" and trial_effect_receipt(turn, call_id) is not None
+
+
 def trial_effect_receipt(turn, call_id):
     if not turn.db.execute(
         "SELECT to_regclass('public.agent_trial_effect')"
