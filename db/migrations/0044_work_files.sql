@@ -22,7 +22,7 @@ CREATE TABLE work_version (
     version integer CHECK(version>0),
     base_version integer CHECK(base_version>0 AND base_version<version),
     conflict boolean NOT NULL DEFAULT false,
-    merged_into integer CHECK(conflict AND merged_into>version),
+    merged_into integer CHECK(merged_into IS NULL OR (conflict AND merged_into>version)),
     object_key text NOT NULL UNIQUE CHECK(object_key ~ '^inputs/v1/[0-9a-f]{32}$'),
     digest digest256 NOT NULL,
     size_bytes integer NOT NULL CHECK(size_bytes BETWEEN 0 AND 4194304),
