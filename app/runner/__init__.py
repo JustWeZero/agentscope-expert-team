@@ -10,14 +10,14 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from app.catalog.presets import load
 from app.checkpoints import Blocked as CheckpointError
-from app.checkpoints import Checkpoints
+from app.checkpoints import Checkpoints, State
 from app.context import prepare
 from app.gateway import ModelRequest, Turn, failure, verified_state
 from app.models.gateway import prompt_size
 from contracts.models import Blocked, Prompt
 
 
-async def generate(pool, turn, gateway, prompt: Prompt):
+async def generate(pool, turn, gateway, checkpoint, prompt: Prompt):
     wire = turn.ticket.model_dump(mode="json")
     interval = pool.hello["interval"]
     renew_at = monotonic() + interval
@@ -43,9 +43,7 @@ async def generate(pool, turn, gateway, prompt: Prompt):
         return await prompt_size(turn.broker, route, expert, candidate, turn.limit)
 
     async def summarize(chunk):
-        if chunk.step_no == 2:
-            turn.context_event("context.compacting")
-        result = await generate(pool, turn, gateway, chunk)
+        result = await request(chunk)
         if result.outcome != "completed":
             raise Blocked(
                 result.outcome
@@ -59,16 +57,37 @@ async def generate(pool, turn, gateway, prompt: Prompt):
             or not content[0].text.strip()
         ):
             raise Blocked("summary_failed")
-        return content[0].text
+        text = content[0].text
+        state = State(
+            context={"request_id": str(result.request_id), "summary": text},
+            results={},
+            pending=[],
+            watermark=int(turn.msg.event_id),
+        )
+        if not checkpoint.save(
+            chunk.step_no, {}, state, chunk.call_path, request_id=result.request_id
+        ):
+            raise Blocked("already_registered")
+        summaries.append(result.request_id)
+        renew()
+        return text
 
-    if not prompt.compact:
-        prompt, cut = await prepare(prompt, turn.limit, measure, summarize)
-        if cut:
-            turn.compaction = (turn.roots[cut - 1], prompt.summary)
-            turn.context_event("context.compacted")
-            pool.call("renew", ticket=wire)
-            renew_at = monotonic() + interval
+    async def request(candidate):
+        renew()
+        if not checkpoint.begin(
+            candidate.step_no, candidate.input_hash(), candidate.call_path
+        ):
+            raise Blocked("already_registered")
+        return await _call(turn, gateway, candidate, progress, reasoning, renew)
 
+    summaries = []
+    prompt, cut = await prepare(prompt, turn.limit, measure, summarize)
+    if cut:
+        turn.compaction = (turn.roots[cut - 1], prompt.summary, summaries[-1])
+    return prompt, await request(prompt)
+
+
+async def _call(turn, gateway, prompt, progress, reasoning, renew):
     job = asyncio.create_task(
         gateway.call(
             turn.db,
@@ -99,7 +118,7 @@ async def execute(pool, db, gateway, store, ticket):
     wire = ticket.model_dump(mode="json")
     handle = None
     try:
-        expert, prompt, digest = turn.read()
+        expert, prompt = turn.read()
         message = prompt.message
         store.client.head_bucket(Bucket=store.bucket)
         handle, _ = pool.call("open", ticket=wire)
@@ -114,10 +133,8 @@ async def execute(pool, db, gateway, store, ticket):
         )
         if request.message != message:
             return "invalid_candidate"
-        if not checkpoint.begin(1, digest):
-            return "model_unknown"
         pool.call("renew", ticket=wire)
-        result = await generate(pool, turn, gateway, prompt)
+        prompt, result = await generate(pool, turn, gateway, checkpoint, prompt)
         response = result.response
         if result.outcome != "completed" or not response or not response.is_last:
             return failure(result.outcome)
@@ -134,9 +151,11 @@ async def execute(pool, db, gateway, store, ticket):
         pool.call("release", handle=handle)
         handle = None
         if not checkpoint.save(
-            1,
+            prompt.step_no,
             {},
             state,
+            prompt.call_path,
+            request_id=result.request_id,
             on_publish=lambda scope: turn.publish(
                 scope, answer=text, request_id=result.request_id
             ),

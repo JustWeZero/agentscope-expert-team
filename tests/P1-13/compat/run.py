@@ -41,6 +41,9 @@ def reject(action):
 
 
 async def run(before):
+    if not before:
+        from lab import probe
+
     with lab() as fixture, peer() as a, peer(parts=("独立", "来源")) as b:
         admin, _, db = fixture
 
@@ -65,7 +68,11 @@ async def run(before):
             s.scenario = scenario
             count = len(s.book)
             deltas = []
-            prompt = Prompt(step_no=step, message="Reply OK.")
+            prompt = (
+                Prompt(step_no=step, message="Reply OK.")
+                if before
+                else probe(admin, ticket, step)
+            )
             res = await gw.call(
                 db, *ticket, prompt, lambda d: deltas.append(d.content[0].text)
             )
@@ -77,6 +84,8 @@ async def run(before):
             assert s.secret not in repr(res) and s.secret not in "".join(deltas)
             again = await gw.call(db, *ticket, prompt, lambda _: None)
             assert again.outcome == "already_registered" and len(s.book) == count + 1
+            if not before:
+                assert again.request_id == res.request_id and again.response is None
             emit(
                 scenario,
                 request=s.book[-1],
@@ -191,7 +200,7 @@ async def run(before):
             patch("httpx.AsyncClient.stream") as post,
         ):
             denied = await Gateway(public).call(
-                db, *auth, Prompt(step_no=1, message="Revoked"), lambda _: None
+                db, *auth, probe(admin, auth, 1, "Revoked"), lambda _: None
             )
             assert denied.outcome == "binding_revoked" and not post.called
             emit(

@@ -91,7 +91,7 @@ def prior_turns(
             FROM root_task r
             JOIN revision rev USING(scope_id,root_id,revision_no)
             JOIN task t USING(scope_id,root_id,revision_no)
-            LEFT JOIN turn_stats usage USING(scope_id,task_id,attempt_no,lease_epoch)
+            LEFT JOIN turn_stats usage USING(scope_id,task_id)
             LEFT JOIN event e ON (e.scope_id,e.task_id,e.attempt_no,e.lease_epoch)=
                 (t.scope_id,t.task_id,t.attempt_no,t.lease_epoch)
                 AND e.kind='task.done' AND r.state='done' AND t.state='done'
@@ -127,10 +127,11 @@ def prior_turns(
 
 def context_usage(db, scope, conversation, root, limit):
     used, total, partial, compressed, working = db.execute(
-        """SELECT CASE WHEN count(*) FILTER(WHERE answer)=0 THEN 0
-                  ELSE (array_agg(tokens ORDER BY root_id DESC) FILTER (WHERE answer))[1] END,
+        """SELECT CASE WHEN count(*) FILTER(WHERE answer IS NOT FALSE)=0 THEN 0
+                  ELSE (array_agg(CASE WHEN answer THEN tokens END ORDER BY root_id DESC)
+                        FILTER (WHERE answer IS NOT FALSE))[1] END,
                   sum(tokens)::bigint, coalesce(bool_or(missing),false),
-                  count(*) FILTER (WHERE compressed), coalesce(bool_or(compressing),false)
+                  count(DISTINCT root_id) FILTER (WHERE compressed), coalesce(bool_or(compressing),false)
            FROM context_calls WHERE scope_id=%s AND conversation_id=%s AND root_id<=%s""",
         (scope, conversation, root),
     ).fetchone()
@@ -161,7 +162,7 @@ def snapshot(db: Connection, s: int, root_id: int) -> Snapshot:
             JOIN task t USING (scope_id,root_id,revision_no)
             JOIN resource_version v USING (scope_id,resource_id,version)
             LEFT JOIN context_capacity cap USING(scope_id,resource_id,version)
-            LEFT JOIN turn_stats usage USING(scope_id,task_id,attempt_no,lease_epoch)
+            LEFT JOIN turn_stats usage USING(scope_id,task_id)
             LEFT JOIN LATERAL (
                 SELECT max(o.body) FILTER (WHERE e.kind='task.done' AND t.state='done') AS answer,
                     string_agg(o.body,'' ORDER BY e.event_id) FILTER

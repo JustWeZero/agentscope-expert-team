@@ -2,7 +2,9 @@ GRANT USAGE ON SCHEMA public TO aet_tasks;
 GRANT SELECT ON membership, resource, resource_version, conversation, root_task,
     revision, task, attempt, event, outbox, receipt TO aet_tasks;
 GRANT UPDATE (scope_id) ON membership, resource_version, conversation TO aet_tasks;
-GRANT INSERT ON conversation, root_task, revision, task, attempt, event, outbox, receipt TO aet_tasks;
+GRANT INSERT ON conversation, root_task, revision, task, attempt, outbox, receipt TO aet_tasks;
+REVOKE INSERT ON event FROM aet_tasks;
+GRANT INSERT(scope_id,task_id,attempt_no,kind) ON event TO aet_tasks;
 GRANT UPDATE (state, stop_epoch) ON root_task TO aet_tasks;
 GRANT UPDATE (state, holder, claimed_at, due) ON task TO aet_tasks;
 GRANT UPDATE (consumed_at) ON outbox TO aet_tasks;

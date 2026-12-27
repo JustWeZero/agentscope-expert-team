@@ -1,0 +1,2 @@
+{"case": "expired", "suite": "tests/P1-13/faults.py", "utc": "2026-12-27T13:34:01.411890+00:00", "expected": "lost", "error": "AssertionError: expected lease loss when only response delay was injected", "fix": "drop post-dispatch renewals to force real expiry", "recheck": "regression.jsonl"}
+{"case": "source_changed_during_bridge", "suite": "tests/P1-12/bridge.py", "utc": "2026-12-27T13:37:39.738128+00:00", "error": "AssertionError: versions == sources()", "fix": "rerun after optimization completed", "recheck": "regression.jsonl"}

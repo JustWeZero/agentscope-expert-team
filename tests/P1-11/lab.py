@@ -15,6 +15,7 @@ from psycopg import sql
 from app.scheduler import queue
 from app.storage import Scope, migrate, scoped
 from app.tasks.commands import submit
+from contracts.models import Prompt
 from contracts.tasks import Submit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -48,6 +49,7 @@ def upgrade(db):
         "0010_conversations.sql",
         "0011_context.sql",
         "0012_reasoning.sql",
+        "0013_requests.sql",
     ]
     assert migrate.migrate(db) == []
 
@@ -116,3 +118,29 @@ def start(admin, task, scheduler, scope, expert, *, duration=120):
     ticket = queue.claim(scheduler, holder, offer, timedelta(seconds=duration))
     assert ticket and queue.apply(scheduler, holder, ticket, "start")
     return holder, ticket
+
+
+def probe(admin, session, request_no, message="Reply OK.", *, begin=True):
+    """Each independent protocol probe has its own first step, without a predecessor."""
+    prompt = Prompt(
+        step_no=1,
+        call_path=f"probe-{request_no}",
+        request_no=request_no,
+        purpose="initial",
+        message=message,
+    )
+    if begin:
+        msg = session[1].offer.message
+        admin.execute(
+            """INSERT INTO step(scope_id,task_id,attempt_no,call_path,step_no,input_hash)
+               VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+            (
+                int(msg.scope_id),
+                int(msg.task_id),
+                msg.attempt_no,
+                prompt.call_path,
+                prompt.step_no,
+                prompt.input_hash(),
+            ),
+        )
+    return prompt

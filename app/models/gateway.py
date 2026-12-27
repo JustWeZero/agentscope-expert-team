@@ -4,6 +4,7 @@ import asyncio
 import socket
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from hashlib import sha256
 from ipaddress import ip_address
 from time import perf_counter
 from uuid import UUID
@@ -33,16 +34,63 @@ class Result:
     provider_ms: float = 0
     elapsed_ms: float = 0
     response: ChatResponse | None = field(default=None, repr=False)
+    retry_safe: bool = False
+
+
+def register(db, msg, epoch, prompt: Prompt, mode: Mode) -> tuple[UUID, str]:
+    """The execution transaction holds the task lock across lookup and insert."""
+    key = (
+        int(msg.scope_id),
+        int(msg.task_id),
+        msg.revision_no,
+        prompt.call_path,
+        prompt.request_no,
+    )
+    intent = (
+        prompt.step_no,
+        prompt.input_hash(),
+        msg.binding_ref,
+        prompt.purpose,
+        prompt.retry_of,
+    )
+    # Skip the BEFORE INSERT checks for a replay of an already sealed step.
+    # The usual first registration takes one round trip.
+    row = db.execute(
+        """INSERT INTO model_call(scope_id,task_id,revision_no,call_path,request_no,
+               step_no,input_hash,binding_ref,purpose,retry_of,attempt_no,lease_epoch,mode)
+           SELECT %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
+           WHERE NOT EXISTS (SELECT FROM model_call WHERE scope_id=%s AND task_id=%s
+               AND revision_no=%s AND call_path=%s AND request_no=%s)
+           ON CONFLICT DO NOTHING RETURNING request_id""",
+        (*key, *intent, msg.attempt_no, epoch, mode, *key),
+    ).fetchone()
+    if row:
+        return row[0], "sending"
+    row = db.execute(
+        """SELECT request_id,step_no,input_hash,binding_ref,purpose,retry_of
+           FROM model_call WHERE scope_id=%s AND task_id=%s AND revision_no=%s
+             AND call_path=%s AND request_no=%s""",
+        key,
+    ).fetchone()
+    if not row:
+        raise Blocked("ledger_conflict")
+    return row[0], "already_registered" if row[1:] == intent else "ledger_conflict"
 
 
 def finish(db, result, final=None):
     usage = final.usage if final else None
+    response_hash = None
+    if final and len(final.content) == 1 and isinstance(final.content[0], TextBlock):
+        response_hash = sha256(final.content[0].text.encode()).digest()
     row = db.execute(
         """UPDATE model_call SET finished_at=clock_timestamp(),outcome=%s,
+               response_hash=%s,retry_safe=%s,
                provider_request_id=%s,generation_id=%s,input_tokens=%s,output_tokens=%s,first_ms=%s,provider_ms=%s
            WHERE request_id=%s AND outcome='sending'""",
         (
             result.outcome,
+            response_hash,
+            result.retry_safe,
             result.provider_request_id,
             result.generation_id,
             usage.input_tokens if usage else None,
@@ -210,25 +258,15 @@ class Gateway:
                 check_deadline()
 
         try:
+            prompt = Prompt.model_validate(prompt)
             with execution(db, holder, ticket) as scope:
                 expert, route = load(db, scope, msg, self.broker)
                 check_deadline()
-                row = db.execute(
-                    """INSERT INTO model_call(scope_id,task_id,attempt_no,lease_epoch,step_no,binding_ref,mode)
-                    VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING request_id""",
-                    (
-                        scope.scope_id,
-                        int(msg.task_id),
-                        msg.attempt_no,
-                        int(ticket.offer.lease_epoch),
-                        prompt.step_no,
-                        msg.binding_ref,
-                        route.mode,
-                    ),
-                ).fetchone()
-                if not row:
-                    raise Blocked("already_registered")
-                result.request_id = row[0]
+                result.request_id, result.outcome = register(
+                    db, msg, int(ticket.offer.lease_epoch), prompt, route.mode
+                )
+            if result.outcome != "sending":
+                return result
             reserved = True
             check_deadline()
             if route.mode == "deterministic":
@@ -308,7 +346,12 @@ class Gateway:
     async def _request(
         self, route, expert, prompt, result, delta, elapsed, recheck, reasoning
     ):
-        key = self.broker.authorize(route).get_secret_value()
+        try:
+            key = self.broker.authorize(route).get_secret_value()
+        except Blocked as exc:
+            # Credential loss during later rechecks can follow a billable POST.
+            result.retry_safe = exc.code == "credential_unavailable"
+            raise
         stream = Stream(route.model, key)
         payload = chat_payload(route, expert, prompt)
         headers = {

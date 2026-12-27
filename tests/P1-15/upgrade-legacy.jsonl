@@ -1,0 +1,6 @@
+{"utc": "2026-12-27T13:33:47.834084+00:00", "case": "legacy_read", "source": "P1-14/app/tasks/queries.py", "sha256": "b2fa5aa3b96f54552dd53568ea22ad52d455622a63e2945a018b88b95dc229b1"}
+{"utc": "2026-12-27T13:33:49.455471+00:00", "case": "snapshot", "database": "populated", "upgraded": false, "history": 1, "context": {"limit": 2048, "used": 25, "cumulative": 88, "partial": false, "compressions": 1, "compressing": false}, "stats": [22, 3], "member_status": 404}
+{"utc": "2026-12-27T13:33:49.855463+00:00", "case": "committed", "version": 13}
+{"utc": "2026-12-27T13:33:50.270698+00:00", "case": "snapshot", "database": "restored", "upgraded": false, "history": 1, "context": {"limit": 2048, "used": 25, "cumulative": 88, "partial": false, "compressions": 1, "compressing": false}, "stats": [22, 3], "member_status": 404}
+{"utc": "2026-12-27T13:33:50.281733+00:00", "case": "restored", "version": 12, "old_queries": true, "requests_preserved": 9}
+{"utc": "2026-12-27T13:33:54.044834+00:00", "case": "PASS"}

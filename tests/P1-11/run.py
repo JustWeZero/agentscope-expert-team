@@ -11,6 +11,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from statistics import median
+from unittest.mock import patch
 from uuid import uuid4
 
 import agentscope
@@ -22,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
 
-from lab import ADMIN, MEMBER, lab, slot, start
+from lab import ADMIN, MEMBER, lab, probe, slot, start
 from peer import MODEL, provider
 
 from app.catalog.presets import publish
@@ -87,7 +88,13 @@ async def verify(
         if observer:
             observer()
 
-    prompt = Prompt(step_no=step, message="Reply OK.")
+    skip_step = expected in {
+        "already_registered",
+        "binding_revoked",
+        "model_disabled",
+        "execution_revoked",
+    }
+    prompt = probe(admin, session, step, begin=observer is not None or not skip_step)
     t0 = time.perf_counter_ns()
     result = await gateway.call(db, holder, ticket, prompt, receive)
     t1 = time.perf_counter_ns()
@@ -96,9 +103,10 @@ async def verify(
     msg = ticket.offer.message
     row = admin.execute(
         """SELECT request_id,mode,provider_request_id,generation_id,outcome,input_tokens,output_tokens,
-                        started_at,finished_at FROM model_call WHERE request_id=%s""",
+                        started_at,finished_at,response_hash,retry_safe FROM model_call WHERE request_id=%s""",
         (result.request_id,),
     ).fetchone()
+    replay = result.outcome == "already_registered"
     sample = {
         "total_ms": result.elapsed_ms,
         "provider_ms": result.provider_ms,
@@ -113,16 +121,21 @@ async def verify(
         attempt=msg.attempt_no,
         epoch=ticket.offer.lease_epoch,
         binding=msg.binding_ref,
-        step=step,
+        step=prompt.step_no,
+        request_no=prompt.request_no,
+        call_path=prompt.call_path,
+        request_id=result.request_id,
         outcome=result.outcome,
         expected=expected,
-        db=row,
+        db=row[:9] if row and not replay else None,
         terminal=result.response is not None,
         ns=[t0, *frames, t1],
         **sample,
     )
     assert result.outcome == expected, (expected, result.outcome)
-    if result.request_id:
+    if replay:
+        assert row and row[0] == result.request_id and not frames
+    elif result.request_id:
         assert row[:5] == (
             result.request_id,
             broker.mode,
@@ -130,6 +143,11 @@ async def verify(
             result.generation_id,
             expected,
         )
+        blocks = result.response.content if result.response else []
+        digest = None
+        if len(blocks) == 1 and blocks[0].type == "text":
+            digest = hashlib.sha256(blocks[0].text.encode()).digest()
+        assert row[9:] == (digest, False)
     if expected == "completed":
         assert result.response.is_last and result.generation_id == result.response.id
         if result.response.usage:
@@ -216,7 +234,7 @@ async def takeover(fixture, preset, broker, peer):
     admin, _task, db = fixture
     before = len(peer.book)
     session = start(*fixture, MEMBER, preset, duration=0.8)
-    await verify(admin, db, broker, session, 1, "completed")
+    original, _ = await verify(admin, db, broker, session, 1, "completed")
     await asyncio.sleep(0.85)
 
     def claim():
@@ -229,7 +247,8 @@ async def takeover(fixture, preset, broker, peer):
 
     replacement = claim()
     await verify(admin, db, broker, session, 2, "execution_revoked")
-    await verify(admin, db, broker, replacement, 1, "already_registered")
+    replay, _ = await verify(admin, db, broker, replacement, 1, "already_registered")
+    assert replay.request_id == original.request_id
     task = int(session[1].offer.message.task_id)
     with admin.transaction():
         admin.execute(
@@ -251,10 +270,71 @@ async def takeover(fixture, preset, broker, peer):
             (task, event),
         )
     retry = claim()
-    await verify(admin, db, broker, retry, 1, "already_registered")
+    replay, _ = await verify(admin, db, broker, retry, 1, "already_registered")
+    assert replay.request_id == original.request_id
     await verify(admin, db, broker, replacement, 2, "execution_revoked")
     assert len(peer.book) == before + 1
     emit("takeover", task=task, requests=1, attempts=2, leases=3)
+
+
+async def credential_retry(admin, db, broker, session, peer):
+    gateway = Gateway(broker, audit=audit)
+    before = len(peer.book)
+    authorize = broker.authorize
+    first = probe(admin, session, 82)
+    late = probe(admin, session, 85)
+
+    def unavailable(route):
+        # Fail only after a committed reservation, or after the peer has seen the POST.
+        if (
+            len(peer.book) > before
+            or admin.execute(
+                "SELECT 1 FROM model_call WHERE call_path=%s AND outcome='sending'",
+                (first.call_path,),
+            ).fetchone()
+        ):
+            raise Blocked("credential_unavailable")
+        return authorize(route)
+
+    async def call(prompt):
+        return await gateway.call(db, *session, prompt, lambda _: None)
+
+    with patch.object(broker, "authorize", unavailable):
+        early = await call(first)
+    assert early.outcome == "credential_unavailable" and early.retry_safe
+    repeat = await call(first)
+    assert (
+        repeat.outcome == "already_registered" and repeat.request_id == early.request_id
+    )
+    assert len(peer.book) == before
+    retry = first.model_copy(update={"request_no": 83, "retry_of": early.request_id})
+    success = await call(retry)
+    assert success.outcome == "completed" and success.request_id != early.request_id
+    assert (
+        await call(retry.model_copy(update={"request_no": 84}))
+    ).outcome == "ledger_conflict"
+    assert len(peer.book) == before + 1
+    before = len(peer.book)
+    with patch.object(broker, "authorize", unavailable):
+        sent = await call(late)
+    assert sent.outcome == "credential_unavailable" and not sent.retry_safe
+    unsafe = late.model_copy(update={"request_no": 86, "retry_of": sent.request_id})
+    assert (await call(unsafe)).outcome == "ledger_conflict"
+    assert len(peer.book) == before + 1
+    rows = admin.execute(
+        """SELECT request_id,retry_of,retry_safe FROM model_call
+           WHERE call_path IN (%s,%s) ORDER BY request_no""",
+        (first.call_path, late.call_path),
+    ).fetchall()
+    assert rows == [
+        (early.request_id, None, True),
+        (success.request_id, early.request_id, False),
+        (sent.request_id, None, False),
+    ]
+    emit(
+        "credential_retry", ledger=rows, pre_post=0, explicit_posts=1, unsafe_reposts=0
+    )
+    return early.request_id
 
 
 async def controlled(fixture):
@@ -264,7 +344,12 @@ async def controlled(fixture):
         second, key2 = control(b, ADMIN)
         broker = Broker("controlled", [(route, key), (second, key2)])
         forbidden(lambda: publish(admin, MEMBER, broker, route), PermissionError)
-        forbidden(lambda: Prompt(step_no=1, message="x", model=MODEL), ValidationError)
+        forbidden(
+            lambda: Prompt(
+                step_no=1, request_no=1, purpose="initial", message="x", model=MODEL
+            ),
+            ValidationError,
+        )
         forbidden(
             lambda: task.execute("SELECT * FROM model_call"),
             psycopg.errors.InsufficientPrivilege,
@@ -392,7 +477,7 @@ async def controlled(fixture):
             Gateway(broker, audit=audit).call(
                 db,
                 *session,
-                Prompt(step_no=70, message="cancel"),
+                probe(admin, session, 70),
                 lambda _: started.set(),
             )
         )
@@ -405,7 +490,7 @@ async def controlled(fixture):
         except asyncio.CancelledError:
             pass
         assert admin.execute(
-            "SELECT outcome FROM model_call WHERE step_no=70"
+            "SELECT outcome FROM model_call WHERE request_no=70"
         ).fetchone() == ("cancelled",)
         await verify(admin, db, broker, session, 70, "already_registered")
         emit("cancel", step=70, outcome="cancelled")
@@ -428,6 +513,7 @@ async def controlled(fixture):
             observer=lambda: time.sleep(0.3),
             timeout=0.2,
         )
+        skipped = await credential_retry(admin, db, broker, session, a)
         await takeover(fixture, preset, broker, a)
         fake = Connection(MEMBER, uuid4(), "fixture", MODEL, "deterministic")
         deterministic = Broker("deterministic", [(fake, None)])
@@ -472,7 +558,7 @@ async def controlled(fixture):
             "SELECT request_id::text FROM model_call WHERE mode='controlled'"
         ).fetchall()
         assert sorted(k for (k,) in calls) == sorted(
-            item["gateway"] for item in a.book + b.book
+            [str(skipped), *(item["gateway"] for item in a.book + b.book)]
         )
         assert all(item["authorized"] for item in a.book + b.book)
         emit("peer", A=a.book, B=b.book, disabled_calls=0, duplicate_calls=0)
@@ -501,7 +587,7 @@ def main():
             httpx=httpx.__version__,
             postgres=fixture[0].execute("SHOW server_version").fetchone()[0],
             agentscope=agentscope.__version__,
-            migration="rollback 6; upgraded 7 through 12; replay []",
+            migration="rollback 6; upgraded 7 through 13; replay []",
             source={
                 p.relative_to(ROOT).as_posix(): hashlib.sha256(
                     p.read_text("utf8").encode()

@@ -1,9 +1,8 @@
-"""Matched P1-11 controlled requests on one loopback peer and one isolated database."""
+"""Matched controlled requests on one loopback peer, each version on its own schema."""
 
 import asyncio
 import cProfile
 import hashlib
-import importlib.util
 import json
 import os
 import platform
@@ -28,36 +27,26 @@ def emit(case, **fields):
     print(json.dumps(dict(case=case, **fields), default=str), flush=True)
 
 
-def load_current(name):
-    qualified = f"app.models.{name}"
-    spec = importlib.util.spec_from_file_location(
-        qualified, ROOT / "app/models" / f"{name}.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[qualified] = module
-    spec.loader.exec_module(module)
-    return module
+def load_runner(folder):
+    # Keep each gateway paired with the contracts, fixtures and migrations it shipped.
+    for name in tuple(sys.modules):
+        if name.split(".")[0] in {"app", "contracts", "lab", "peer", "run"}:
+            del sys.modules[name]
+    sys.path[:0] = [str(folder), str(folder / "tests/P1-11")]
+    import run
+
+    assert Path(run.Gateway.call.__code__.co_filename).is_relative_to(folder)
+    return run
 
 
 def span(samples):
     return [min(samples), median(samples), max(samples)]
 
 
-async def compare(run, archived):
-    old_gateway, old_stream, old_broker = (
-        sys.modules[f"app.models.{name}"] for name in ("gateway", "stream", "broker")
-    )
-    new_broker = load_current("broker")
-    new_stream = load_current("stream")
-    new_gateway = load_current("gateway")
-    assert (
-        old_gateway.Stream is old_stream.Stream
-        and new_gateway.Stream is new_stream.Stream
-    )
-    assert (
-        old_gateway.Broker is old_broker.Broker
-        and new_gateway.Broker is new_broker.Broker
-    )
+async def compare(archived):
+    old = load_runner(archived)
+    new = load_runner(ROOT)
+    runners = {"old": old, "new": new}
     versions = {}
     for variant, folder in (("old", archived), ("new", ROOT)):
         versions[variant] = {
@@ -76,7 +65,7 @@ async def compare(run, archived):
         cores=os.cpu_count(),
         sources=versions,
         python_packages={
-            m.__name__: m.__version__ for m in (run.agentscope, run.httpx, run.psycopg)
+            m.__name__: m.__version__ for m in (new.agentscope, new.httpx, new.psycopg)
         },
     )
     # Only the packaged PostgreSQL binaries and their runtime directory live outside the archive.
@@ -85,45 +74,56 @@ async def compare(run, archived):
         ROOT / cluster_path
     ).read_text("utf8")
     cluster = runpy.run_path(str(ROOT / cluster_path))
+    launch = subprocess.run
+
+    def separate_logs(command, **kwargs):
+        # Windows pg_ctl opens the log exclusively. Keep it in the temporary cluster.
+        if Path(command[0]).name == "pg_ctl.exe" and "-l" in command:
+            data = Path(command[command.index("-D") + 1])
+            command[command.index("-l") + 1] = data.parent / "server.log"
+        return launch(command, **kwargs)
+
     with (
         patch("lab.runpy.run_path", return_value=cluster),
-        run.lab() as fixture,
-        run.provider("A") as peer,
+        patch("subprocess.run", separate_logs),
+        old.lab() as baseline,
+        new.lab() as candidate,
+        old.provider("A") as peer,
     ):
-        admin, _, db = fixture
-        migrations = admin.execute(
-            "SELECT version FROM schema_migrations ORDER BY version"
-        ).fetchall()
-        assert [n for (n,) in migrations] == list(range(1, 8))
-        route, key = run.control(peer, run.MEMBER)
-        current_route = new_broker.Connection(**vars(route))
-        brokers = {
-            "old": old_broker.Broker("controlled", [(route, key)]),
-            "new": new_broker.Broker("controlled", [(current_route, key)]),
+        fixtures = {"old": baseline, "new": candidate}
+        route, key = old.control(peer, old.MEMBER)
+        routes = {
+            "old": route,
+            "new": new.Connection(**(vars(route) | {"scope": new.MEMBER})),
         }
-        assert brokers["old"].signature(route) == brokers["new"].signature(
-            current_route
-        )
-        gateways = {"old": old_gateway.Gateway, "new": new_gateway.Gateway}
-        preset = run.publish(admin, run.ADMIN, brokers["old"], route)
-        session = run.start(*fixture, run.MEMBER, preset)
         grouped = {"old": [], "new": []}
-        legacy_prompt = run.Prompt
-
-        class SingleTurn(legacy_prompt):
-            history: tuple = ()
-            effort: str = "default"
-            summary: str | None = None
-            compact: bool = False
+        brokers, sessions = {}, {}
+        for variant, run in runners.items():
+            fixture = fixtures[variant]
+            migrations = (
+                fixture[0]
+                .execute("SELECT version FROM schema_migrations ORDER BY version")
+                .fetchall()
+            )
+            assert [n for (n,) in migrations] == list(
+                range(1, 8 if variant == "old" else 14)
+            )
+            r = routes[variant]
+            broker = brokers[variant] = run.Broker("controlled", [(r, key)])
+            preset = run.publish(fixture[0], run.ADMIN, broker, r)
+            sessions[variant] = run.start(*fixture, run.MEMBER, preset)
+        assert brokers["old"].signature(route) == brokers["new"].signature(
+            routes["new"]
+        )
 
         async def sample(variant, phase, pair):
-            run.Gateway = gateways[variant]
-            run.Prompt = legacy_prompt if variant == "old" else SingleTurn
+            run = runners[variant]
+            admin, _, db = fixtures[variant]
             step = len(peer.book) + 1
             events = []
             run.emit = lambda case, **fields: events.append((case, fields))
             result, times = await run.verify(
-                admin, db, brokers[variant], session, step, "completed"
+                admin, db, brokers[variant], sessions[variant], step, "completed"
             )
             assert len(peer.book) == step
             post, response, ledger = events
@@ -162,7 +162,7 @@ async def compare(run, archived):
             )
             return times
 
-        for variant in gateways:
+        for variant in runners:
             await sample(variant, "warmup", 0)
         for pair in range(1, ROUNDS + 1):
             order = ("old", "new") if pair % 2 else ("new", "old")
@@ -178,7 +178,7 @@ async def compare(run, archived):
                 batches=batches,
                 range_median={k: span([row[k] for row in batches]) for k in FIELDS},
             )
-        for variant in gateways:
+        for variant in runners:
             profiler = cProfile.Profile()
             with profiler:
                 await sample(variant, "profile", 0)
@@ -195,9 +195,12 @@ async def compare(run, archived):
                 sql_calls=sum(row[1] for _, row in sql),
                 sql_cumulative_ms=sum(row[3] for _, row in sql) * 1000,
             )
-        count = admin.execute(
-            "SELECT count(*) FROM model_call WHERE outcome='completed'"
-        ).fetchone()[0]
+        count = sum(
+            admin.execute(
+                "SELECT count(*) FROM model_call WHERE outcome='completed'"
+            ).fetchone()[0]
+            for admin, _, _ in fixtures.values()
+        )
         assert count == len(peer.book) == 10 * ROUNDS + 4
         assert all(
             len({r[field] for r in peer.book}) == count
@@ -237,11 +240,7 @@ def main():
         )
         with ZipFile(bundle) as z:
             z.extractall(archived)
-        sys.path[:0] = [str(archived), str(archived / "tests/P1-11")]
-        import run
-
-        assert Path(run.Gateway.call.__code__.co_filename).is_relative_to(archived)
-        asyncio.run(compare(run, archived))
+        asyncio.run(compare(archived))
 
 
 if __name__ == "__main__":

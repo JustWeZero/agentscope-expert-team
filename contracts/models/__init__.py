@@ -1,21 +1,50 @@
 """Platform-facing turn input. No runtime model, URL, key or mode."""
 
+import json
+from hashlib import sha256
 from typing import Literal
+from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from contracts.tasks import Effort, Message, Version, Wire
 
 Mode = Literal["live", "controlled", "deterministic"]
 
 
-class Prompt(Wire, frozen=True):
+class Prompt(Wire, frozen=True, revalidate_instances="always"):
     step_no: Version
+    request_no: Version
+    purpose: Literal["initial", "summary", "continuation"]
     message: Message
-    history: list[tuple[Message, Message]] = Field(default_factory=list, repr=False)
+    call_path: str = Field(default="root", pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    retry_of: UUID | None = None
+    history: tuple[tuple[Message, Message], ...] = Field(default=(), repr=False)
     effort: Effort = "default"
     summary: Message | None = Field(default=None, repr=False)
-    compact: bool = False
+
+    @field_validator("history", mode="before")
+    @classmethod
+    def freeze_history(cls, value):
+        if isinstance(value, list):
+            return tuple(
+                tuple(pair) if isinstance(pair, list) else pair for pair in value
+            )
+        return value
+
+    @property
+    def compact(self) -> bool:
+        return self.purpose == "summary"
+
+    def input_hash(self) -> bytes:
+        body = self.model_dump(
+            mode="json", exclude={"step_no", "request_no", "call_path", "retry_of"}
+        )
+        return sha256(
+            json.dumps(
+                body, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            ).encode()
+        ).digest()
 
 
 REASONS = frozenset(

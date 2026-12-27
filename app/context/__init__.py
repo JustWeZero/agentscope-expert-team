@@ -10,7 +10,7 @@ async def prepare(prompt, limit, measure, summarize):
     cost = await measure(prompt)
     if cost * 10 < limit * 7:
         return prompt, 0
-    bare = prompt.model_copy(update={"history": [], "summary": None})
+    bare = prompt.model_copy(update={"history": (), "summary": None})
     reserve = {"high": 448, "medium": 256, "low": 128}.get(prompt.effort, 64)
     if not prompt.history:
         if cost + reserve > limit:
@@ -29,12 +29,17 @@ async def prepare(prompt, limit, measure, summarize):
     # A very long single answer can itself span almost the entire window.
     source = "\n".join(f"用户：{q}\n助手：{a}" for q, a in prompt.history[:cut])
     previous = prompt.summary
-    step = 2
+    step, request = prompt.step_no, prompt.request_no
     while source:
         length = min(len(source), 32000)
         while True:
             chunk = Prompt(
-                step_no=step, message=source[:length], summary=previous, compact=True
+                step_no=step,
+                request_no=request,
+                call_path=prompt.call_path,
+                purpose="summary",
+                message=source[:length],
+                summary=previous,
             )
             size = await measure(chunk)
             if size + 256 <= limit:
@@ -44,9 +49,15 @@ async def prepare(prompt, limit, measure, summarize):
                 raise Blocked("context_full")
         previous = await summarize(chunk)
         step += 1
+        request += 1
         source = source[length:].lstrip()
     reduced = prompt.model_copy(
-        update={"summary": previous, "history": prompt.history[cut:]}
+        update={
+            "step_no": step,
+            "request_no": request,
+            "summary": previous,
+            "history": prompt.history[cut:],
+        }
     )
     if await measure(reduced) + reserve > limit:
         raise Blocked("context_full")

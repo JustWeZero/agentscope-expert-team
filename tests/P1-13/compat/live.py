@@ -17,7 +17,6 @@ from lab13 import connect_model, emit
 from app.catalog.presets import publish
 from app.models.gateway import Gateway
 from app.models.stream import Stream
-from contracts.models import Prompt
 from deploy.dev.first_run import validate_local_model
 
 fixture = runpy.run_path(str(HERE.parents[1] / "P1-11/lab.py"))
@@ -47,7 +46,7 @@ async def exercise(case, database):
     message = "只回答一句中文，杭州西湖位于哪里？"
     if case == "tools":
         message = "Call lookup once for the weather in Hangzhou. Use exactly Hangzhou for city."
-    prompt = Prompt(step_no=1, message=message)
+    prompt = fixture["probe"](admin, ticket, 1, message)
     send = httpx.AsyncClient.stream
     parse = Stream._tool
 
@@ -101,6 +100,7 @@ async def exercise(case, database):
         "completed",
     )
     assert min(rows[0][-2:]) > 0 and result.response.is_last
+    assert duplicate.request_id == result.request_id and duplicate.response is None
     assert duplicate.outcome == "already_registered" and [r[0] for r in records] == [
         "post",
         "response",

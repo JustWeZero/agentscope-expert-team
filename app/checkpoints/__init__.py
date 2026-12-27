@@ -93,6 +93,31 @@ def _validate(owner, path, head):
             raise Blocked("invalid object scope")
 
 
+def _model_result(raw: bytes, request_id: UUID):
+    """Derive the receipt from the exact bytes uploaded, never a caller-supplied hash."""
+    state = State.model_validate_json(raw)
+    if state.context.get("request_id") != str(request_id):
+        raise Blocked("wrong model request")
+    if state.agent_state is None:
+        text = state.context.get("summary")
+        if not isinstance(text, str) or not text.strip() or state.reply_id:
+            raise Blocked("missing summary")
+    else:
+        from agentscope.message import TextBlock
+        from agentscope.state import AgentState
+
+        reply = AgentState.model_validate(state.agent_state).get_reply_message()
+        if (
+            not reply
+            or reply.role != "assistant"
+            or len(reply.content) != 1
+            or not isinstance(reply.content[0], TextBlock)
+        ):
+            raise Blocked("missing model reply")
+        text = reply.content[0].text
+    return request_id, sha256(text.encode()).digest(), state.reply_id
+
+
 class Checkpoints:
     """One authenticated caller, one idle database connection, no automatic retries."""
 
@@ -221,6 +246,7 @@ class Checkpoints:
         state: State,
         path: str = "root",
         *,
+        request_id: UUID | None = None,
         on_publish: Callable[[Scope], None] | None = None,
     ) -> bool:
         """Return True for the winner, False for an identical committed replay."""
@@ -233,6 +259,11 @@ class Checkpoints:
         start = perf_counter_ns()
         self.timings = {}
         data = payload(files, state)
+        receipt = (
+            _model_result(data["state"], request_id)
+            if request_id is not None
+            else (None, None, None)
+        )
         contents = {
             name: [sha256(body).hexdigest(), len(body)] for name, body in data.items()
         }
@@ -292,7 +323,9 @@ class Checkpoints:
                 self.key[:2],
             ).fetchone():
                 raise Blocked("unresolved external operation")
-            self._publish(ident, entries, writes, manifest_key, digest, len(body))
+            self._publish(
+                ident, entries, writes, manifest_key, digest, len(body), receipt
+            )
             if on_publish is not None:
                 on_publish(current_scope)
         self.timings = {
@@ -313,7 +346,7 @@ class Checkpoints:
             return False
         raise Blocked("step content or predecessor changed")
 
-    def _publish(self, ident, entries, writes, manifest, digest, size):
+    def _publish(self, ident, entries, writes, manifest, digest, size, receipt):
         db = self.db
         with db.cursor() as cur:
             cur.executemany(
@@ -334,8 +367,11 @@ class Checkpoints:
             (*self.key, epoch),
         ).fetchone()[0]
         db.execute(
-            "INSERT INTO checkpoint VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-            (*ident, epoch, manifest, size, digest, FORMAT, FRAMEWORK, event),
+            """INSERT INTO checkpoint(scope_id,task_id,attempt_no,call_path,step_no,lease_epoch,
+               manifest_key,bytes,sha256,format_version,framework_version,event_id,
+               request_id,response_hash,reply_id)
+               VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (*ident, epoch, manifest, size, digest, FORMAT, FRAMEWORK, event, *receipt),
         )
         db.execute(
             """INSERT INTO outbox(scope_id,task_id,attempt_no,action,action_version,event_id)

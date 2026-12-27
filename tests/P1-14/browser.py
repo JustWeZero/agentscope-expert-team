@@ -139,7 +139,8 @@ def run(mode, n):
         def capture(page, name):
             if mode == "deterministic":
                 return
-            page.screenshot(path=HERE / f"{mode}-{name}.png", animations="disabled")
+            output = Path(os.environ.get("AET_TEST_SCREENSHOTS", HERE))
+            page.screenshot(path=output / f"{mode}-{name}.png", animations="disabled")
 
         def submit(page, message):
             page.get_by_test_id("message").fill(message)

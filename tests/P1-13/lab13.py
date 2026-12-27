@@ -123,10 +123,11 @@ def lab(mode, *, lease=30, owner_password=None):
             peer() if mode == "controlled" else nullcontext() as server,
         ):
             applied = migrate.migrate(admin)
-            assert applied[-3:] == [
+            assert applied[-4:] == [
                 "0010_conversations.sql",
                 "0011_context.sql",
                 "0012_reasoning.sql",
+                "0013_requests.sql",
             ] and not migrate.migrate(admin)
             emit("migrated", versions=applied)
             f = lab_env.live.fixture

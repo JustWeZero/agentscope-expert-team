@@ -86,6 +86,7 @@ def upgrade(db, emit):
         "0010_conversations.sql",
         "0011_context.sql",
         "0012_reasoning.sql",
+        "0013_requests.sql",
     ]
     assert migrate.migrate(db) == []
     emit(

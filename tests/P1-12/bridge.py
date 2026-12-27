@@ -68,6 +68,7 @@ def upgrade(db):
         "0010_conversations.sql",
         "0011_context.sql",
         "0012_reasoning.sql",
+        "0013_requests.sql",
     ] and not migrate.migrate(db)
     emit(
         "upgraded",
@@ -129,13 +130,18 @@ def exercise(db, service, conn, user, store, peer):
                 pass
             return receipt, wire, ticket, Checkpoints(conn, holder, ticket, store)
 
+        def prompt(step):
+            return Prompt(
+                step_no=step, request_no=step, purpose="summary", message="Reply OK."
+            )
+
         def ask(ticket, step, receive=lambda _: None):
             return asyncio.run(
                 gateway.call(
                     conn,
                     holder,
                     ticket,
-                    Prompt(step_no=step, message="Reply OK."),
+                    prompt(step),
                     receive,
                 )
             )
@@ -148,16 +154,19 @@ def exercise(db, service, conn, user, store, peer):
             data = base64.b64decode(
                 worker.call("read", handle=handle, path=FILE), validate=True
             )
-            assert cp.begin(1, hashlib.sha256(data).digest())
+            assert cp.begin(1, prompt(1).input_hash())
             result = ask(ticket, 1)
             assert result.outcome == "completed"
             state = State(
-                context={"model_request": str(result.request_id)},
+                context={
+                    "request_id": str(result.request_id),
+                    "summary": result.response.content[0].text,
+                },
                 results={},
                 pending=[],
                 watermark=i,
             )
-            assert cp.save(1, {FILE: data}, state)
+            assert cp.save(1, {FILE: data}, state, request_id=result.request_id)
             worker.call("release", handle=handle)
             assert not inventory("released")
             t0 = time.perf_counter_ns()
@@ -171,7 +180,7 @@ def exercise(db, service, conn, user, store, peer):
             assert restored.state == state and pin == original
             assert info["restored"]["sha256"] == pin["sha256"]
             assert worker.call("read", handle=fresh, path=FILE) == encoded(data)
-            assert not cp.begin(1, hashlib.sha256(data).digest())
+            assert not cp.begin(1, prompt(1).input_hash())
             assert not apply(conn, holder, ticket, "finish")
             assert cp.begin(2, hashlib.sha256(b"non-model").digest())
             assert cp.save(2, {FILE: data}, state)
@@ -201,7 +210,7 @@ def exercise(db, service, conn, user, store, peer):
             )
         for reason in ("missing_done", "revoked"):
             receipt, wire, ticket, cp = claim("block-" + reason)
-            assert cp.begin(1, hashlib.sha256(b"intent").digest())
+            assert cp.begin(1, prompt(1).input_hash())
             peer.scenario = "missing_done" if reason == "missing_done" else "ok"
 
             def premature(_, cp=cp):

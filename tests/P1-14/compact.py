@@ -14,7 +14,7 @@ from lab13 import emit, lab
 from deploy.dev.first_run import background
 
 
-def run(mode):
+def run(mode, *, reconcile=None):
     assert mode in ("controlled", "live")
     with (
         lab(mode) as (admin, db, pool, gateway, store, _, server, api, accounts, _),
@@ -23,6 +23,8 @@ def run(mode):
     ):
         if server:
             server.capture_turn = True
+        requests = []
+        gateway.audit = lambda *record: requests.append(record)
         browser = pw.chromium.launch()
         context = browser.new_context(viewport={"width": 1280, "height": 810})
         page = context.new_page()
@@ -92,6 +94,16 @@ def run(mode):
                 "SELECT sum(input_tokens+output_tokens) FROM model_call"
             ).fetchone()[0]
         )
+        final, billed = admin.execute(
+            """SELECT sum(input_tokens+output_tokens) FILTER (WHERE final_request_id IS NOT NULL),
+                      sum(input_tokens+output_tokens)
+               FROM model_call m LEFT JOIN expert_output o ON o.final_request_id=m.request_id
+               WHERE m.task_id=%s""",
+            (int(two["task"]["task_id"]),),
+        ).fetchone()
+        assert two["context"]["used"] == final
+        assert two["stats"]["input_tokens"] + two["stats"]["output_tokens"] == billed
+        assert billed > final
         assert two["context"]["used"] < two["context"]["limit"]
         if server:
             assert summary[0][0] in server.last_messages[1]["content"]
@@ -108,6 +120,8 @@ def run(mode):
         assert admin.execute("SELECT count(*) FROM model_call").fetchone()[0] == (
             5 if server else 4
         )
+        if reconcile:
+            reconcile(admin, requests, server, two, three)
         if server:
             assert filler not in str(server.last_messages) and len(server.book) == 5
             observer = context.new_page()

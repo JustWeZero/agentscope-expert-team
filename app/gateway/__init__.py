@@ -109,7 +109,7 @@ class Turn:
         with self.authorized() as scope:
             expert, _ = load(self.db, scope, self.msg, self.broker)
             row = self.db.execute(
-                """SELECT message,input_hash,effort,conversation_id,context_limit FROM revision
+                """SELECT message,effort,conversation_id,context_limit FROM revision
                    JOIN root_task USING(scope_id,root_id,revision_no)
                    JOIN model_binding USING(scope_id)
                    WHERE scope_id=%s AND root_id=%s AND revision_no=%s AND binding_ref=%s""",
@@ -122,7 +122,7 @@ class Turn:
             ).fetchone()
             if not row or not row[0]:
                 raise Blocked("binding_invalid")
-            message, digest, effort, conversation_id, self.limit = row
+            message, effort, conversation_id, self.limit = row
             cached = self.db.execute(
                 """SELECT cs.through_root,cs.body FROM context_summary cs
                    JOIN root_task r USING(scope_id,root_id)
@@ -154,29 +154,23 @@ class Turn:
             self.roots = [int(t.root_id) for t in completed]
             prompt = Prompt(
                 step_no=1,
+                request_no=1,
+                purpose="initial",
                 message=message,
                 effort=effort,
                 history=[(t.message, t.answer) for t in completed],
                 summary=summary,
             )
-            return expert, prompt, digest
+            return expert, prompt
 
-    def context_event(self, kind):
-        with self.authorized() as scope:
-            load(self.db, scope, self.msg, self.broker)
-            self.db.execute(
-                """INSERT INTO event(scope_id,task_id,attempt_no,lease_epoch,kind)
-                   VALUES(%s,%s,%s,%s,%s)""",
-                (*self.key, self.epoch, kind),
-            )
-
-    def _record(self, kind, body=None, reason=None):
+    def _record(self, kind, body=None, reason=None, request_id=None):
         self.db.execute(
             """WITH added AS (
               INSERT INTO event(scope_id,task_id,attempt_no,lease_epoch,kind)
               VALUES (%s,%s,%s,%s,%s) RETURNING scope_id,task_id,attempt_no,event_id
-            ) INSERT INTO expert_output SELECT added.*,%s,%s FROM added""",
-            (*self.key, self.epoch, kind, body, reason),
+            ) INSERT INTO expert_output(scope_id,task_id,attempt_no,event_id,body,failure,final_request_id)
+              SELECT added.*,%s,%s,%s FROM added""",
+            (*self.key, self.epoch, kind, body, reason, request_id),
         )
 
     def reasoning(self, part):
@@ -202,24 +196,25 @@ class Turn:
                 not answer
                 or not self.db.execute(
                     """SELECT 1 FROM model_call m JOIN current_checkpoint c
-                       USING(scope_id,task_id,attempt_no,step_no,lease_epoch)
-                       WHERE (m.scope_id,m.task_id,m.attempt_no,m.lease_epoch)=(%s,%s,%s,%s)
+                       USING(scope_id,task_id,attempt_no,call_path,step_no,request_id,response_hash)
+                       WHERE (m.scope_id,m.task_id,m.attempt_no,m.revision_no)=(%s,%s,%s,%s)
                        AND m.request_id=%s AND m.outcome='completed'
-                       AND m.step_no=1 AND c.call_path='root'""",
-                    (*self.key, self.epoch, request_id),
+                       AND m.purpose<>'summary' AND c.call_path='root' AND c.reply_id IS NOT NULL
+                       AND c.response_hash=sha256(convert_to(%s,'UTF8'))""",
+                    (*self.key, self.msg.revision_no, request_id, answer),
                 ).fetchone()
             ):
                 raise PermissionError
             if self.compaction:
                 self.db.execute(
-                    """INSERT INTO context_summary(scope_id,root_id,through_root,body)
-                       VALUES(%s,%s,%s,%s)""",
+                    """INSERT INTO context_summary(scope_id,root_id,through_root,body,request_id)
+                       VALUES(%s,%s,%s,%s,%s)""",
                     (scope.scope_id, int(self.msg.root_id), *self.compaction),
                 )
             state = "done"
         else:
             state = "failed"
-        self._record("task." + state, answer, reason)
+        self._record("task." + state, answer, reason, request_id)
         if (
             self.db.execute(
                 """UPDATE task SET state=%s,holder=NULL,due=NULL,claimed_at=NULL

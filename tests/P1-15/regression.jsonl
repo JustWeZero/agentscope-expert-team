@@ -1,0 +1,55 @@
+{"case": "suite", "command": "tests/P1-14/stream.mjs", "source_lf": "997405d08feff267d29b95edd1c2f564e00b3cdc7455ac99a4956b6e37173a94"}
+{"case": "PASS", "duplicate": 1, "reversed": 1, "gaps": 1, "late": 2, "wrongTaskOrAttempt": 2, "reasoning": true}
+{"case": "suite", "command": "tests/P1-14/reasoning.py", "source_lf": "53d63869ff9464dde9fe9e411d42ebf56a7bf5225c04ae61c757f8f1a51af192"}
+{"case": "PASS", "aliases": 2, "wire_formats": 2, "secret_boundaries": 8, "duplicate_alias": true}
+{"case": "suite", "command": "tests/P1-13/run.py controlled", "source_lf": "6278b4d95fd0581a87cdbf1931298375b0f1729fee4575b6f8386e2f0c10ad59"}
+{"utc": "2026-12-27T13:41:24.867677+00:00", "case": "ok", "result": {"task": "1", "epoch": "1", "outcome": "done", "elapsed_ms": 3937.000000005355}, "state": "done", "ms": 4340.076299995417, "call_count": 1}
+{"utc": "2026-12-27T13:41:28.950934+00:00", "case": "ok", "result": {"task": "2", "epoch": "1", "outcome": "done", "elapsed_ms": 3546.9999999913853}, "state": "done", "ms": 3868.3079999755137, "call_count": 1}
+{"utc": "2026-12-27T13:41:33.305215+00:00", "case": "ok", "result": {"task": "3", "epoch": "1", "outcome": "done", "elapsed_ms": 3750.0}, "state": "done", "ms": 4130.953999992926, "call_count": 1}
+{"utc": "2026-12-27T13:41:37.228447+00:00", "case": "ok", "result": {"task": "4", "epoch": "1", "outcome": "done", "elapsed_ms": 3389.999999984866}, "state": "done", "ms": 3744.515500002308, "call_count": 1}
+{"utc": "2026-12-27T13:41:41.463233+00:00", "case": "ok", "result": {"task": "5", "epoch": "1", "outcome": "done", "elapsed_ms": 3719.0000000118744}, "state": "done", "ms": 4046.6864999907557, "call_count": 1}
+{"utc": "2026-12-27T13:41:45.264249+00:00", "case": "drop", "result": {"task": "6", "epoch": "1", "outcome": "model_incomplete", "elapsed_ms": 3265.00000001397}, "state": "failed", "ms": 3632.514099997934, "call_count": 1, "failure": "model_incomplete"}
+{"utc": "2026-12-27T13:41:49.338256+00:00", "case": "incomplete", "result": {"task": "7", "epoch": "1", "outcome": "model_incomplete", "elapsed_ms": 3546.9999999913853}, "state": "failed", "ms": 3890.0264999829233, "call_count": 1, "failure": "model_incomplete"}
+{"utc": "2026-12-27T13:41:53.133213+00:00", "case": "tools", "result": {"task": "8", "epoch": "1", "outcome": "tool_denied", "elapsed_ms": 3296.9999999913853}, "state": "failed", "ms": 3622.6206999854185, "call_count": 1, "failure": "tool_denied"}
+{"utc": "2026-12-27T13:41:56.922328+00:00", "case": "swap", "result": {"task": "9", "epoch": "1", "outcome": "model_incomplete", "elapsed_ms": 3281.0000000172295}, "state": "failed", "ms": 3601.449199981289, "call_count": 1, "failure": "model_incomplete"}
+{"utc": "2026-12-27T13:41:57.405128+00:00", "case": "missing_store", "result": {"task": "10", "epoch": "1", "outcome": "storage_unavailable", "elapsed_ms": 16.00000000325963}, "state": "failed", "ms": 363.32090001087636, "call_count": 0, "failure": "storage_unavailable"}
+{"utc": "2026-12-27T13:41:57.406034+00:00", "case": "summary", "mode": "controlled", "samples": [4340.076299995417, 3868.3079999755137, 4130.953999992926, 3744.515500002308, 4046.6864999907557], "median": 4046.6864999907557, "peer": 9}
+{"utc": "2026-12-27T13:41:59.423941+00:00", "case": "PASS", "mode": "controlled", "shutdown": true}
+{"case": "suite", "command": "tests/P1-13/faults.py", "source_lf": "f81977c9262ccbd091957a4071830aad87f8ca8a62a7b95919faca995e6d7f7c"}
+{"utc": "2026-12-27T13:39:55.171728+00:00", "case": "basic_only", "status": 503, "posts": 0}
+{"utc": "2026-12-27T13:40:03.967773+00:00", "case": "wrong_context", "result": {"task": "1", "epoch": "1", "outcome": "invalid_candidate", "elapsed_ms": 4016.0000000032596}, "rows": [0, 0, 0, "completed"], "posts": 1, "renewals_s": [3.812000000005355], "state": "failed", "failure": "invalid_candidate"}
+{"utc": "2026-12-27T13:40:08.499087+00:00", "case": "late_cancel", "result": {"task": "2", "epoch": "1", "outcome": "lost", "elapsed_ms": 4078.0000000086147}, "rows": [0, 0, 0, "completed"], "posts": 1, "renewals_s": [3.562000000005355], "state": "cancelled"}
+{"utc": "2026-12-27T13:40:13.452435+00:00", "case": "rollback_after_terminal", "result": {"task": "3", "epoch": "1", "outcome": "invalid_candidate", "elapsed_ms": 4453.000000008615}, "rows": [0, 0, 0, "completed"], "posts": 1, "renewals_s": [4.030999999988126, 4.217999999993481], "state": "failed", "failure": "invalid_candidate"}
+{"utc": "2026-12-27T13:40:17.981814+00:00", "case": "timeout", "result": {"task": "4", "epoch": "1", "outcome": "model_unknown", "elapsed_ms": 4094.0000000118744}, "rows": [0, 0, 0, "timeout"], "posts": 1, "renewals_s": [3.577999999979511], "state": "failed", "failure": "model_unknown"}
+{"utc": "2026-12-27T13:40:31.613445+00:00", "case": "long_stream", "result": {"task": "5", "epoch": "1", "outcome": "done", "elapsed_ms": 13030.999999988126}, "rows": [1, 1, 1, "completed"], "posts": 1, "renewals_s": [3.7969999999913853, 6.75, 9.687000000005355, 12.625, 12.921999999991385], "state": "done"}
+{"utc": "2026-12-27T13:40:43.831375+00:00", "case": "expired_lease", "result": {"task": "6", "epoch": "1", "outcome": "lost", "elapsed_ms": 11718.99999998277}, "partial_visible": false}
+{"utc": "2026-12-27T13:40:47.754124+00:00", "case": "expired", "result": {"task": "6", "epoch": "2", "outcome": "model_unknown", "elapsed_ms": 3406.0000000172295}, "rows": [0, 0, 0, "cancelled"], "posts": 1, "renewals_s": [3.7969999999913853], "state": "failed", "failure": "model_unknown"}
+{"utc": "2026-12-27T13:40:51.104808+00:00", "case": "pipe_loss", "result": {"task": "7", "epoch": "1", "outcome": "sandbox_unavailable", "elapsed_ms": 2891.0000000032596}, "rows": [0, 0, 0, null], "posts": 0, "renewals_s": [], "state": "failed", "failure": "sandbox_unavailable"}
+{"utc": "2026-12-27T13:40:54.018495+00:00", "case": "PASS", "shutdown": true}
+{"case": "suite", "command": "tests/P1-13/driver_fault.py", "source_lf": "b60be79135e82db4eb756164006efad116d9d0c5523c2f356902c2063a21143e"}
+{"utc": "2026-12-27T13:35:57.869264+00:00", "case": "driver_lost", "error": "RuntimeError", "slot_exit": 0, "remaining": 0, "posts": 0, "next_status": 503}
+{"utc": "2026-12-27T13:36:00.147754+00:00", "case": "PASS", "shutdown": true}
+{"case": "suite", "command": "tests/P1-14/browser.py controlled --rounds 1", "source_lf": "f800a3d73901e32120539c0ba1cecebd4281b35a3a4196136935c2498b29c004"}
+{"utc": "2026-12-27T13:39:10.448391+00:00", "case": "reconnect", "streams": ["api/v1/tasks/1/stream?after=9007199254740993", "api/v1/tasks/1/stream?after=9007199254740999"], "snapshot_503": 1}
+{"utc": "2026-12-27T13:39:11.135596+00:00", "case": "interaction", "root": "1", "trial": 0, "ms": [4396.800000011921, 8863.40000000596, 175.5, 265.7999999821186], "refresh": {"start": 8.700000017881393, "message": 100.59999999403954, "question": 184.2000000178814, "answer": 184.2000000178814}, "reopen": {"start": 5.800000011920929, "message": 130.59999999403954, "question": 271.5, "answer": 271.59999999403954}, "additional_calls": 0}
+{"utc": "2026-12-27T13:39:16.063590+00:00", "case": "cancel", "ms": 177.69999998807907}
+{"utc": "2026-12-27T13:39:19.543961+00:00", "case": "other_denied", "status": 404}
+{"utc": "2026-12-27T13:39:28.674325+00:00", "case": "receipt_recovered", "root": "3", "extra_posts": 0, "submit_status": 503}
+{"utc": "2026-12-27T13:39:44.113670+00:00", "case": "revoked", "root": "4", "cleared": true, "previous_cleared": true}
+{"utc": "2026-12-27T13:39:46.611355+00:00", "case": "PASS", "mode": "controlled", "shutdown": true}
+{"case": "suite", "command": "tests/P1-14/turns.py controlled", "source_lf": "dc488ad8f7a7fdadea8e59d0e613a49712691ae78188b983af031edaed4267c6"}
+{"utc": "2026-12-27T13:42:17.871046+00:00", "case": "done", "index": 0, "level": "off", "elapsed_ms": 899, "input_tokens": 5, "output_tokens": 3}
+{"utc": "2026-12-27T13:42:24.680005+00:00", "case": "done", "index": 1, "level": "low", "elapsed_ms": 1452, "input_tokens": 5, "output_tokens": 3}
+{"utc": "2026-12-27T13:42:24.691949+00:00", "case": "reasoning", "mode": "controlled", "chars": 7, "separate": true}
+{"utc": "2026-12-27T13:42:25.769367+00:00", "case": "continuation", "first_ms": 5563, "second_ms": 5922, "recall": true, "reopened": true, "mobile": true, "renamed": true, "context": true}
+{"utc": "2026-12-27T13:42:36.214431+00:00", "case": "done", "index": 3, "level": "high", "elapsed_ms": 642, "input_tokens": 5, "output_tokens": 3}
+{"utc": "2026-12-27T13:42:37.757129+00:00", "case": "PASS", "mode": "controlled", "calls": 4, "cancelled": true, "deleted": true, "isolation": true}
+{"case": "suite", "command": "tests/P1-12/bridge.py", "source_lf": "b97ed383312a1e2283fa3ca37d60398b9759fc52f464aa03ed19b51a0328a8a7"}
+{"case": "blocked", "utc": "2026-12-27T13:39:20.446421+00:00", "reason": "sending", "sqlstate": "23514"}
+{"case": "blocked", "utc": "2026-12-27T13:39:20.587040+00:00", "reason": "sending", "sqlstate": "23514"}
+{"case": "blocked", "utc": "2026-12-27T13:39:20.690523+00:00", "reason": "missing_done", "sqlstate": "23514", "task": "6"}
+{"case": "blocked", "utc": "2026-12-27T13:39:21.516057+00:00", "reason": "sending", "sqlstate": "23514"}
+{"case": "blocked", "utc": "2026-12-27T13:39:21.604287+00:00", "reason": "sending", "sqlstate": "23514"}
+{"case": "blocked", "utc": "2026-12-27T13:39:21.690798+00:00", "reason": "revoked", "sqlstate": "23514", "task": "7"}
+{"case": "reconciled", "utc": "2026-12-27T13:39:22.201818+00:00", "counts": [10, 10, 10, 0, 7, 0], "ms": [3320.0517, 3395.1984, 3693.0264]}
+{"case": "PASS", "utc": "2026-12-27T13:39:24.478784+00:00", "shutdown": true}
