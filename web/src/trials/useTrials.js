@@ -90,7 +90,7 @@ export function useTrials(props, emit) {
     active.value = result
     mode.value = result.trial.mode
     const item = items.value.find(item => item.id === id)
-    if (item) item.state = result.snapshot.state
+    if (item) item.status = result.snapshot.state
   }
 
   function fresh() {

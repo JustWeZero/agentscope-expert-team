@@ -14,6 +14,10 @@ const { items, plan, mode, message, pending, error, notice, hidden, retry,
   inspect, send, submit, stop, clear, resetPlan } = useTrials(props, emit)
 const states = { active: '执行中', waiting: '等待中', done: '已完成', failed: '失败', cancelled: '已停止', partial: '部分完成' }
 const modes = { simulate: '模拟试跑', live: '真实试跑' }
+const fields = {
+  instructions: '提示词', message: '本次输入', trial_history: '本次试跑历史',
+  permitted_tool_definitions: '已授权工具说明', tool_results: '工具结果', authorized_mcp_arguments: '已授权的 MCP 参数',
+}
 const titles = {
   'step.completed': '步骤完成', 'expert.intermediate': '中间结果', 'tool.started': '开始调用',
   'tool.delta': '工具进度', 'tool.finished': '调用结束', 'question.waiting': '等待答复', 'question.resumed': '收到答复',
@@ -63,7 +67,7 @@ function open() {
             <button v-for="row in items" :key="row.id" :aria-pressed="current?.id === row.id"
               :disabled="locked" @click="select(row.id)">
               <strong>#{{ row.id }} · {{ modes[row.mode] }}</strong>
-              <small>修订 {{ row.revision }} · {{ states[row.state] || '查看记录' }}</small>
+              <small>修订 {{ row.revision }} · {{ states[row.status] || '查看记录' }}</small>
             </button>
           </div>
         </aside>
@@ -115,7 +119,7 @@ function open() {
           <div v-if="plan" ref="review" class="plan" tabindex="-1">
             <h3>{{ modes[plan.mode] }} · 修订 {{ plan.revision }}</h3>
             <Permissions :summary="plan.permissions" />
-            <p>外发字段　{{ plan.external_fields.join('、') || '无' }}</p>
+            <p>外发字段　{{ plan.external_fields.map(f => fields[f] || f).join('、') || '无' }}</p>
             <p>权限确认有效至 {{ new Date(plan.expires_at).toLocaleString() }}</p>
             <div class="toolbar">
               <button class="solid" :disabled="locked" @click="submit">{{ current ? '继续试跑' : '开始' + modes[plan.mode] }}</button>
