@@ -463,7 +463,7 @@ onBeforeUnmount(() => {
         </div>
         <template v-else-if="waiting">
           <p role="status" class="activity" data-testid="waiting">
-            <CirclePause />{{ questions.length ? '等待你补充信息，回复后继续。' : '工具结果待核实，已暂停且不会自动重发。' }}
+            <CirclePause />{{ questions.length ? '等待你补充信息，回复后继续。' : task.blocked?.reason || '工具结果待核实，已暂停且不会自动重发。' }}
           </p>
           <Reply v-for="q in questions" :key="questionId(q)" :question="q" :disabled="!!(locked || pendingReceipt || offline)"
             @reply="action($event, 'tasks/' + task.root_id + '/replies')" />

@@ -30,7 +30,8 @@ for (const step_no of [2, 4]) {
   assert.equal(view.state, 'active')
   assert.equal(view.answer, null)
 }
-assert.equal(view.activity.length, 8)
+assert.equal(view.activity.length, 6)
+assert.equal(view.activity.filter(row => row.kind === 'tool.delta').length, 0)
 for (const kind of ['question.waiting', 'question.resumed', 'task.waiting', 'task.done', 'task.cancelled']) {
   assert.equal(applyEvent(view, frame(kind)), 'reload')
 }
@@ -38,6 +39,6 @@ view.state = 'cancelled'
 assert.equal(applyEvent(view, frame('expert.delta', { delta: '迟到答复' })), 'ignore')
 assert.equal(applyEvent(view, frame('task.started', { root_id: '19' })), 'reload')
 assert.equal(applyEvent(view, frame('task.done', { root_id: '11', event_id: '55' })), 'ignore')
-assert.equal(view.activity.length, 8)
+assert.equal(view.activity.length, 6)
 assert.equal(view.answer, null)
 console.log(JSON.stringify({ case: 'PASS', calls: 2, activities: view.activity.length, duplicates: 0, late_answers: 0 }))

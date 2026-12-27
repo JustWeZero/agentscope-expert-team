@@ -24,7 +24,7 @@ function submit() {
 
 <style scoped>
 form { margin: 12px 0 0 42px; padding: 16px; border: 1px solid #cce3da; background: #f5faf8; border-radius: 14px; }
-label { display: block; white-space: pre-wrap; line-height: 1.6; }
+label { display: block; margin: 0; white-space: pre-wrap; line-height: 1.6; font-size: 15px; }
 textarea { width: 100%; padding: 10px; margin: 10px 0; border: 1px solid #c1d9d1; border-radius: 9px; resize: vertical; color: inherit; font: inherit; }
 textarea:focus { outline: 2px solid var(--accent); }
 button { margin-left: auto; font-size: 14px; background: var(--accent); color: white; padding: 9px 16px; }

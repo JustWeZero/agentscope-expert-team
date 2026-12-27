@@ -41,6 +41,9 @@ export function applyEvent(task, event) {
     const item = { kind, event_id, step_no, delta, task_id, attempt_no, call_ref, call_path, call_no, ordinal, wait_version }
     if (modelStep) item.purpose = event.purpose
     if (event.tool) item.tool = event.tool
+    if (kind === 'tool.finished' && call_ref) {
+      task.activity = task.activity.filter(row => row.kind !== 'tool.delta' || row.call_ref !== call_ref)
+    }
     task.activity.push(item)
   }
   task.cursor = event.event_id
