@@ -8,13 +8,13 @@ from psycopg import Connection
 from psycopg.errors import UniqueViolation
 
 from app.identity import Rejected
-from contracts.tasks import Cancel, Receipt, Reply, Retry, ReviseInput, Submit
+from contracts.tasks import Cancel, Receipt, Reopen, Reply, Retry, ReviseInput, Submit
 
 _RECEIPT = """
     SELECT command, receipt_id, conversation_id, root_id, input_hash
     FROM receipt JOIN root_task USING (scope_id, root_id)
     JOIN conversation USING (scope_id, conversation_id)
-    WHERE scope_id=%s AND command IN ('submit','cancel','reply','retry','revise')
+    WHERE scope_id=%s AND command IN ('submit','cancel','reply','retry','revise','reopen')
       AND (command<>'reply' OR state<>'cancelled')
 """
 
@@ -106,7 +106,7 @@ def delete_conversation(db: Connection, s: int, conversation_id: int) -> None:
 def _execute(
     db: Connection,
     s: int,
-    body: Submit | Cancel | Reply | Retry | ReviseInput,
+    body: Submit | Cancel | Reply | Retry | ReviseInput | Reopen,
     key: str,
     *,
     admission_open: bool = False,
@@ -133,7 +133,13 @@ def _execute(
 
     try:
         with db.transaction():
-            if isinstance(body, Submit):
+            if isinstance(body, Reopen):
+                from app import goals
+
+                if not admission_open:
+                    raise Rejected(409, "admission_closed", "任务准入已关闭，请联系部署方。")
+                root_id, conversation_id = goals.create(db, s, body, digest, authorize)
+            elif isinstance(body, Submit):
                 if body.conversation_id is not None:
                     visible = db.execute(
                         """SELECT coalesce(to_jsonb(c)->>'entry_mode','chat') FROM conversation c WHERE scope_id=%s

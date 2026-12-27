@@ -1,5 +1,6 @@
 """Publish a native expert's output only on the platform, under the current lease."""
 
+from contextlib import contextmanager
 from typing import Literal
 
 from agentscope.message import TextBlock
@@ -103,17 +104,24 @@ class Turn:
         self.epoch = int(ticket.offer.lease_epoch)
         self.compaction = None
         self.instance_id = None
+        self.has_sources = False
         self.files: dict[str, bytes] = {}
 
+    @contextmanager
     def authorized(self):
-        return execution(self.db, self.holder, self.ticket)
+        with execution(self.db, self.holder, self.ticket) as scope:
+            if self.has_sources:
+                from app.goals.runtime import require
+
+                require(self.db, scope.scope_id, int(self.msg.root_id))
+            yield scope
 
     def read(self):
         with self.authorized() as scope:
             expert, _ = load(self.db, scope, self.msg, self.broker)
             row = self.db.execute(
                 """SELECT message,effort,conversation_id,context_limit,to_regclass('input_draft') IS NOT NULL,
-                          to_jsonb(root_task)->>'instance_id' FROM revision
+                          to_jsonb(root_task)->>'instance_id',to_regclass('goal_origin') IS NOT NULL FROM revision
                    JOIN root_task USING(scope_id,root_id,revision_no)
                    JOIN model_binding USING(scope_id)
                    WHERE scope_id=%s AND root_id=%s AND revision_no=%s AND binding_ref=%s
@@ -129,7 +137,7 @@ class Turn:
             ).fetchone()
             if not row or not row[0]:
                 raise Blocked("binding_invalid")
-            message, effort, conversation_id, self.limit, inputs, instance = row
+            message, effort, conversation_id, self.limit, inputs, instance, goals = row
             self.instance_id = int(instance) if instance else None
             cached = self.db.execute(
                 """SELECT cs.through_root,cs.body FROM context_summary cs
@@ -201,8 +209,20 @@ class Turn:
             from app.conversations import files
 
             attachments = files.references(self.db, self.msg)
-        if attachments:
-            data = files.materialize(attachments)
+            documents, selected = (), []
+            if goals:
+                from app.goals.runtime import references
+
+                documents, selected = references(
+                    self.db, scope.scope_id, int(self.msg.root_id)
+                )
+                self.has_sources = bool(documents or selected)
+        if attachments or selected or documents:
+            inputs = attachments + selected
+            data = (
+                files.materialize(inputs) if inputs else {"images": (), "documents": ()}
+            )
+            data["documents"] = documents + data["documents"]
             with self.authorized() as scope:
                 if files.references(self.db, self.msg) != attachments:
                     raise Blocked("binding_invalid")

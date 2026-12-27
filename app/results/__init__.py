@@ -29,19 +29,19 @@ RESULTS = """
 def _source_files(db, sid, root):
     rows = db.execute(
         """
-        SELECT DISTINCT w.task_id,w.file_id,w.version,f.name
-        FROM work_recipients w JOIN work_file f USING(scope_id,root_id,file_id)
+        SELECT DISTINCT w.task_id,w.attempt_no,w.file_id,w.version,f.name
+        FROM work_deliveries w JOIN work_file f USING(scope_id,root_id,file_id)
         JOIN work_version v ON (v.scope_id,v.root_id,v.file_id,v.version)=
           (w.scope_id,w.root_id,w.file_id,w.version)
-        WHERE w.scope_id=%s AND w.root_id=%s AND w.recipient='model'
+        WHERE w.scope_id=%s AND w.root_id=%s AND w.recipient='model' AND NOT v.conflict
           AND (v.writer_task IS NULL OR EXISTS(
             SELECT FROM work_authors a WHERE (a.scope_id,a.root_id,a.task_id)=(w.scope_id,w.root_id,v.writer_task) AND a.editable))
         ORDER BY w.task_id,w.file_id,w.version""",
         (sid, root),
     )
     files = {}
-    for task, fid, version, name in rows:
-        files.setdefault(task, []).append(
+    for task, attempt, fid, version, name in rows:
+        files.setdefault((task,attempt), []).append(
             dict(file_id=str(fid), version=version, name=name)
         )
     return files
@@ -102,7 +102,7 @@ def read(db, sid, root, artifact=None, version=None):
             error=error,
             size_bytes=size,
             kind=kind,
-            files=files.get(task, []) if answer is not None else [],
+            files=files.get((task,attempt), []) if answer is not None else [],
             inline=text if size <= INLINE_LIMIT else None,
         )
         if artifact is not None:
