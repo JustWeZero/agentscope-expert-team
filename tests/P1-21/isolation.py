@@ -2,12 +2,14 @@
 
 import base64
 import json
+import os
 import sys
 from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 from statistics import median
 from time import perf_counter_ns
+from unittest.mock import patch
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -50,15 +52,22 @@ def baseline():
         for _ in range(2)
     ]
     emit("environment", **slots[0].preflight())
-    with launch(slots[0], "101") as first, launch(slots[1], "102") as second:
+    with (
+        patch.dict(os.environ, AET_MASTER_KEY="fixture-only", X07_TOKEN="host-only"),
+        launch(slots[0], "101") as first,
+        launch(slots[1], "102") as second,
+    ):
         assert first.cid != second.cid
         for box, instance in ((first, "101"), (second, "102")):
             actual = box.exchange({"op": "shell", "command": "instance"})
             assert actual == {"stdout": instance}, actual
+            config, = json.loads(slots[0]._docker("container", "inspect", box.cid))
+            names = {line.partition("=")[0] for line in config["Config"]["Env"]}
+            assert not {"AET_MASTER_KEY", "X07_TOKEN"} & names
         write(first, b"first")
         write(second, b"second")
         assert read(first) == b"first" and read(second) == b"second"
-    emit("isolation", path=PATH, independent_containers=2, variable="AET_INSTANCE")
+    emit("isolation", path=PATH, independent_containers=2, host_variables_inherited=False)
 
     recovery = []
     for _ in range(5):
