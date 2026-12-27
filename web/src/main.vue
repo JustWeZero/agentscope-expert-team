@@ -18,13 +18,17 @@ const titles = {
 }
 const recovery = '组织或账号信息不完整。请联系部署方修复数据，修复后再检查系统状态。'
 
-async function request(path, body, key, method = body ? 'POST' : 'GET') {
+async function request(path, body, key, method = body ? 'POST' : 'GET', user) {
   const response = await fetch('/api/v1/' + path, {
     signal: AbortSignal.timeout(15000),
     cache: 'no-store',
     headers: {
       ...(method !== 'GET' && { 'Content-Type': 'application/json', 'X-Requested-With': 'aet-web' }),
       ...(key && { 'Idempotency-Key': key }),
+      ...(user && {
+        'X-Expected-Principal-Id': user.principal_id,
+        'X-Workspace-Id': user.workspace_id,
+      }),
     },
     method,
     body: body ? JSON.stringify(body) : undefined,
@@ -40,7 +44,21 @@ async function request(path, body, key, method = body ? 'POST' : 'GET') {
 
 function home(user) {
   if (!user.workspaces.some(space => space.workspace_id === user.workspace_id)) throw new Error()
-  return { view: 'home', user }
+  const url = new URL(location.href)
+  if (url.searchParams.has('workspace')) {
+    if (url.searchParams.get('workspace') !== user.workspace_id) url.searchParams.delete('task')
+    url.searchParams.delete('workspace')
+    history.replaceState(null, '', url)
+  }
+  return {
+    view: 'home', user,
+    request: (path, body, key, method) => request(path, body, key, method, user),
+  }
+}
+
+function linkedSpace() {
+  const value = new URLSearchParams(location.search).get('workspace')
+  if (/^[1-9]\d{0,18}$/.test(value) && BigInt(value) < 2n ** 63n) return value
 }
 
 async function check() {
@@ -48,13 +66,21 @@ async function check() {
   switch (info.setup_state) {
     case 'required': return { view: 'setup', needsKey: info.setup_key_required }
     case 'recovery': return { view: 'recovery', error: recovery }
-    case 'ready': return home(await request('auth/me'))
+    case 'ready': {
+      const user = await request('auth/me')
+      const target = linkedSpace()
+      if (target && target !== user.workspace_id && user.workspaces.some(s => s.workspace_id === target)) {
+        return submit('workspace', { workspace_id: target })
+      }
+      return home(user)
+    }
     default: throw new Error()
   }
 }
 
 async function submit(action, body) {
   try {
+    if (action === 'login') body = { ...body, workspace_id: linkedSpace() }
     const user = await request('auth/' + action, body)
     if (action === 'workspace' || action === 'logout') history.replaceState(null, '', '/')
     return action === 'logout' ? { view: 'login' } : home(user)
@@ -172,7 +198,7 @@ onMounted(() => run('check'))
         <Conversation
           v-else-if="page.view === 'home'"
           :key="[page.user.principal_id, page.user.workspace_id].join('-')"
-          :request="request"
+          :request="page.request"
           :user="page.user"
           :pending="page.pending"
           @expired="run('check')"

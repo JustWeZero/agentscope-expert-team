@@ -6,6 +6,7 @@ import {
 } from 'lucide-vue-next'
 import Workspace from '../login/Workspace.vue'
 import WorkspaceName from '../login/WorkspaceName.vue'
+import SpacePanel from '../spaces/SpacePanel.vue'
 import RegistrationManager from '../registration/RegistrationManager.vue'
 import RecentActions from './RecentActions.vue'
 import ContextMeter from './ContextMeter.vue'
@@ -76,6 +77,7 @@ async function checkAccess() {
     const user = await props.request('auth/me')
     if (id === generation && (user.org_id !== props.user.org_id || user.principal_id !== props.user.principal_id
       || user.workspace_id !== props.user.workspace_id)) clearAccess()
+    else if (id === generation && JSON.stringify(user) !== JSON.stringify(props.user)) emit('expired')
   } catch (e) {
     if (id === generation && ['unauthenticated', 'forbidden', 'recovery'].includes(e.code)) clearAccess()
   }
@@ -313,6 +315,8 @@ onBeforeUnmount(() => {
       </div>
     </nav>
     <div class="identity">
+      <SpacePanel :user="user" :space="space" :request="request" :disabled="!!locked"
+        @select="emit('select', $event)" @expired="clearAccess" />
       <RegistrationManager v-if="['owner', 'admin'].includes(user.role)" :request="request"
         :disabled="!!pending" @expired="clearAccess" />
       <Workspace :user="user" :pending="pending" @select="emit('select', $event)" @logout="emit('logout')" />
