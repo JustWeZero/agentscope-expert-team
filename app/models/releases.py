@@ -180,6 +180,10 @@ def create(db, user, draft: Draft):
 def connection(row, scope):
     if row["scope_id"] != scope.scope_id:
         raise Blocked("forbidden")
+    return open_gateway(row, scope, row["sealed"], binding(row))
+
+
+def open_gateway(row, scope, sealed, context):
     target = provider(row["provider"], row["base"])
     route = Connection(
         scope,
@@ -197,7 +201,7 @@ def connection(row, scope):
         row["effort"],
     )
     try:
-        secret = SecretStr(unseal(row["sealed"], binding(row)))
+        secret = SecretStr(unseal(sealed, context))
     except CredentialUnavailable:
         raise Blocked("credential_unavailable") from None
     return target.gateway(route, secret), route
@@ -210,8 +214,7 @@ def published(db, scope, key, version):
     return connection(row, scope)
 
 
-def change(db, user, key, version, operation):
-    row = lookup(db, key, version, lock=True)
+def next_status(row, operation):
     status = public(row)["status"]
     if operation == "publish" and status == "verified":
         provider(row["provider"], row["base"])
@@ -222,14 +225,26 @@ def change(db, user, key, version, operation):
         raise Rejected(
             409, "invalid_state", "当前版本无法执行此操作，请刷新并核对验证状态。"
         )
+    return new
+
+
+def change(db, user, key, version, operation):
+    row = lookup(db, key, version, lock=True)
+    new = next_status(row, operation)
     db.execute("UPDATE model_release SET status=%s,reason=NULL WHERE id=%s", (new, key))
     audit(db, user, "api", "model." + operation, True, key, version)
     return public(lookup(db, key))
 
 
-def check_connection(session, key, version):
+def check_connection(session, key, version, *, shared=False):
+    from app.catalog import space_models
+
+    read = space_models.lookup if shared else lookup
+    view = space_models.public if shared else public
+    table = "space_release" if shared else "model_release"
+    kind = "space_model." if shared else "model."
     with session() as (db, user):
-        row = lookup(db, key, version, lock=True)
+        row = read(db, key, version, lock=True)
         if row["status"] != "draft":
             raise Rejected(
                 409, "invalid_state", "此版本已经验证或正在验证，请刷新列表。"
@@ -237,25 +252,26 @@ def check_connection(session, key, version):
         owner = user.scope
         provider(row["provider"], row["base"])
         db.execute(
-            """UPDATE model_release SET status='verifying',verification_started=clock_timestamp()
+            f"""UPDATE {table} SET status='verifying',verification_started=clock_timestamp()
                       WHERE id=%s""",
             (key,),
         )
-        audit(db, user, "api", "model.verify", True, key, version)
+        audit(db, user, "api", kind + "verify", True, key, version)
+        if shared:
+            row["sealed"] = space_models.secret(db, key)
 
     def recheck():
         with session() as (db, actor):
-            if (
-                actor.scope != owner
-                or lookup(db, key, version)["status"] != "verifying"
-            ):
+            if actor.scope != owner or read(db, key, version)["status"] != "verifying":
                 raise Blocked("forbidden")
             provider(row["provider"], row["base"])
 
     report = reason = None
     try:
-        gateway, route = connection(row, owner)
-        result = asyncio.run(verify(gateway, route, recheck=recheck))
+        gateway, route = (space_models.connection if shared else connection)(row, owner)
+        result = asyncio.run(
+            verify(gateway, route, recheck=recheck, context_limit=row["context_limit"])
+        )
         report = Jsonb(
             {
                 k: result[k]
@@ -275,8 +291,12 @@ def check_connection(session, key, version):
         else:
             status = "failed"
             reason = "验证未通过，请检查凭据、模型协议和工具调用能力后新建版本。"
+            if exc.code == "configuration_changed":
+                reason = (
+                    "连接或上下文窗口与服务不一致，请核对部署配置、凭据和 Token 上限。"
+                )
     with session() as (db, actor):
-        current = lookup(db, key, version, lock=True)
+        current = read(db, key, version, lock=True)
         if (
             actor.scope != owner
             or current["status"] != "verifying"
@@ -286,8 +306,8 @@ def check_connection(session, key, version):
                 409, "verification_changed", "验证已失效，请刷新列表核对状态。"
             )
         db.execute(
-            "UPDATE model_release SET status=%s,reason=%s,report=%s WHERE id=%s",
+            f"UPDATE {table} SET status=%s,reason=%s,report=%s WHERE id=%s",
             (status, reason, report, key),
         )
-        audit(db, actor, "api", "model." + status, True, key, version)
-        return public(lookup(db, key))
+        audit(db, actor, "api", kind + status, True, key, version)
+        return view(read(db, key))

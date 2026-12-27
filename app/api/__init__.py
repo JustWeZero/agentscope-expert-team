@@ -618,6 +618,7 @@ def receipt(receipt_id: uuid.UUID, request: Request) -> tasks.Receipt:
 
 
 app.include_router(models.routes(connect, current_identity))
+app.include_router(models.routes(connect, current_identity,shared=True))
 app.include_router(variables.routes(connect, current_identity))
 
 

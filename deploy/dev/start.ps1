@@ -1,5 +1,5 @@
 #Requires -Version 7.2
-param([switch]$VerifyModels)
+param([switch]$VerifyModels, [switch]$VerifySpaceModels)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $run = 'aet-qwen-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
@@ -53,7 +53,9 @@ try {
             if ($status.StatusCode -eq 200) { break }
         } catch { Start-Sleep -Seconds 3 }
     }
-    if ($VerifyModels) {
+    if ($VerifySpaceModels) {
+        & .venv/Scripts/python.exe -B -X utf8 tests/P1-25/onsite.py $run --live
+    } elseif ($VerifyModels) {
         & .venv/Scripts/python.exe -B -X utf8 tests/P1-20/releases_api.py $run --live
     } else {
         uv run --frozen python -X utf8 deploy/dev/first_run.py

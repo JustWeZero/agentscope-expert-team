@@ -11,7 +11,7 @@ from uuid import uuid4
 import httpx
 
 from app.models.broker import Connection
-from app.models.gateway import Gateway, Result, assistant_message
+from app.models.gateway import Gateway, Result, assistant_message, prompt_size
 from contracts.models import Blocked, Prompt
 from contracts.models.chat import parse_json
 from contracts.tools import ReadTool
@@ -33,7 +33,7 @@ def read_number() -> str:
 
 
 async def verify(
-    gateway: Gateway, route: Connection, *, recheck: Callable[[], None]
+    gateway: Gateway, route: Connection, *, recheck: Callable[[], None], context_limit: int | None = None
 ) -> dict:
     requests = []
 
@@ -61,6 +61,9 @@ async def verify(
         step_no=1, request_no=1, purpose="initial", tools=(TOOL.declaration(),),
         message="请调用 read_record 查询 object_id 为 lab 的 short 字段。只回答返回的八位数字编号。",
     )
+    if context_limit is not None and route.mode == "live" and route.provider == "local-vllm":
+        recheck()
+        await prompt_size(gateway.broker, route, Probe, first, context_limit)
     message = await send(first)
     calls = message.get("tool_calls", [])
     if len(calls) != 1:

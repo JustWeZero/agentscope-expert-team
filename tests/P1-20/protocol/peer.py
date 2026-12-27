@@ -43,7 +43,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200 if self.authorized() else 401)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.send({"count": 512, "max_model_len": 8192}, document=True)
+            self.send({"count": 512, "max_model_len": s.context_limit}, document=True)
             return
         protocol = "responses" if self.path.endswith("/responses") else "chat"
         last = body.get("messages", body.get("input"))[-1]
@@ -192,6 +192,7 @@ def peer(model=MODEL):
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as service:
         service.base = f"http://127.0.0.1:{service.server_port}/v1"
         service.model = model
+        service.context_limit = 8192
         service.secret = secrets.token_hex(24)
         service.book = []
         service.tokenizations = []

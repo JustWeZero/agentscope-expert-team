@@ -173,6 +173,7 @@ def check(name):
         browser = pw.chromium.launch()
         emit("browser", chromium=browser.version, contexts=2,
              script_lf=hashlib.sha256(Path(__file__).read_bytes().replace(b"\r\n", b"\n")).hexdigest())
+        service.context_limit = 16384
         first = member(browser, url, "first")
         second = member(browser, url, "second")
         measure(first, emit)

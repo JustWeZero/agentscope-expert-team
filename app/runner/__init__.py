@@ -9,6 +9,7 @@ from agentscope.message import TextBlock
 from botocore.exceptions import BotoCoreError, ClientError
 
 from app.catalog.presets import load
+from app.catalog.space_models import for_execution
 from app.checkpoints import Blocked as CheckpointError
 from app.checkpoints import Checkpoints, State
 from app.context import prepare
@@ -192,6 +193,9 @@ async def execute(pool, db, gateway, store, ticket, *, limits=None, lookup=None)
     wire = ticket.model_dump(mode="json")
     handle = None
     try:
+        with turn.authorized() as scope:
+            gateway = for_execution(db,scope,turn.msg,gateway)
+            turn.broker = gateway.broker
         expert, prompt = turn.read()
         budget = Budget(turn, **(limits or {}))
         message = prompt.message

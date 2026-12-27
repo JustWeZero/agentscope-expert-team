@@ -34,3 +34,13 @@ GRANT SELECT, INSERT (org_id,workspace_id,owner_id,name), UPDATE (version), DELE
 GRANT SELECT (variable_id,org_id,workspace_id,host),
     INSERT (variable_id,org_id,workspace_id,host,ciphertext), DELETE
     ON runtime_variable_grant TO aet_identity;
+
+GRANT SELECT,INSERT ON space_resource TO aet_identity;
+GRANT SELECT, INSERT (org_id,workspace_id,asset_id,version,settings,content_hash,
+    base,route_ref,credential_version), UPDATE (status,verification_started,report,reason)
+    ON space_release TO aet_identity;
+GRANT INSERT ON space_credential TO aet_identity;
+GRANT SELECT ON space_reference TO aet_identity;
+GRANT EXECUTE ON FUNCTION in_space(bigint,bigint,boolean),space_model_secret(bigint),
+    space_model_impact(bigint),copy_space_model(bigint,bytea),
+    attach_space_model(bigint,uuid,bytea) TO aet_identity;

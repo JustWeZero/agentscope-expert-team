@@ -211,4 +211,5 @@ if __name__ == "__main__":
         )
     else:
         with peer() as local:
+            local.context_limit = 2048
             exercise(sys.argv[1], local, False)
