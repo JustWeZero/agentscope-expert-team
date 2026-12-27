@@ -6,6 +6,7 @@ from hashlib import sha256
 from uuid import UUID
 
 from app import operations, tools
+from app.gateway.mcp import sealed_dispatch
 from app.checkpoints import Blocked, Snapshot
 from app.gateway.candidate import last_assistant
 from app.models.gateway import assistant_hash
@@ -120,6 +121,11 @@ def _tools(turn, expert, prompt, state, generations):
             raise Blocked("wrong tool source")
         result = (state.receipts if current else state.results).get(call["id"])
         if row[7] and row[8] is None:
+            if (
+                current and result is None and isinstance(binding, tools.capabilities.Binding)
+                and sealed_dispatch(turn, call["id"], row[6])
+            ):
+                continue
             raise UnknownOperation
         expected = sha256(result.encode()).digest() if result is not None else None
         consumed = None if current else generations[i + 1].request_id

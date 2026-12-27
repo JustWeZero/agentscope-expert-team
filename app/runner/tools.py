@@ -1,12 +1,15 @@
 """One synchronous tool per generation. The next inference consumes its receipt."""
 
+from dataclasses import dataclass
 from hashlib import sha256
 
 import psycopg
 
 from app import tools
-from app.checkpoints.payload import encode
+from app.checkpoints.payload import Pending, Snapshot, State, encode
 from app.gateway.candidate import last_assistant, verify_feedback
+from app.gateway import mcp, variables
+from app.tools import capabilities
 
 
 def require_one(cursor):
@@ -60,8 +63,19 @@ def seal(turn, scope, state, step, request_id, previous, binding):
             )
 
 
-def invoke(turn, checkpoint, budget, step, binding, expected):
-    """Never dispatch from an uncommitted candidate or deliver a volatile result."""
+@dataclass(frozen=True)
+class Prepared:
+    snapshot: Snapshot
+    state: State
+    pending: Pending
+    call: dict
+    ident: tuple[int, int, int, str, str, bytes]
+
+
+PREDICATE = """scope_id=%s AND task_id=%s AND attempt_no=%s AND reply_id=%s AND call_id=%s AND input_hash=%s"""
+
+
+def _prepare(turn, checkpoint, budget, step, binding, expected):
     saved = checkpoint.restore()
     if not saved or saved.step != step - 1 or saved.state != expected:
         raise ValueError("pending checkpoint mismatch")
@@ -73,7 +87,6 @@ def invoke(turn, checkpoint, budget, step, binding, expected):
         raise ValueError("wrong source or duplicate delivery")
     digest = tools.digest(pending.source, call)
     ident = (*turn.key, state.reply_id, pending.id, digest)
-    predicate = """scope_id=%s AND task_id=%s AND attempt_no=%s AND reply_id=%s AND call_id=%s AND input_hash=%s"""
 
     def start(scope):
         tools.authorize(turn, scope, binding)
@@ -82,7 +95,7 @@ def invoke(turn, checkpoint, budget, step, binding, expected):
         budget.check()
         require_one(
             turn.db.execute(
-                f"""UPDATE tool_call SET writer_epoch=%s,started_at=clock_timestamp() WHERE {predicate}
+                f"""UPDATE tool_call SET writer_epoch=%s,started_at=clock_timestamp() WHERE {PREDICATE}
                  AND started_at IS NULL AND step_no=%s AND request_id=%s
                  AND source_id=%s AND source_version=%s""",
                 (
@@ -98,13 +111,29 @@ def invoke(turn, checkpoint, budget, step, binding, expected):
         turn._record("tool.started", step=step, call_id=pending.id)
 
     if not checkpoint.begin(step, digest, on_begin=start):
-        raise ValueError("already dispatched")
+        if not isinstance(binding, capabilities.Binding):
+            raise ValueError("already dispatched")
+        with turn.authorized() as scope:
+            tools.authorize(turn, scope, binding)
+            if not mcp.sealed_dispatch(turn, pending.id, digest):
+                raise ValueError("missing sealed MCP receipt")
+            require_one(turn.db.execute(
+                f"""UPDATE tool_call SET writer_epoch=%s WHERE {PREDICATE}
+                    AND started_at IS NOT NULL AND finished_at IS NULL""",
+                (turn.epoch, *ident),
+            ))
+    return Prepared(saved, state, pending, call, ident)
+
+
+def invoke(turn, checkpoint, budget, step, binding, expected):
+    """Never dispatch from an uncommitted candidate or deliver a volatile result."""
+    prepared = _prepare(turn, checkpoint, budget, step, binding, expected)
     try:
         # The read itself shares the short authorization transaction: no
         # network I/O or guest execution under locks.
         with turn.authorized() as scope:
             tools.authorize(turn, scope, binding)
-            query = tools.validate(binding, call)
+            query = tools.validate(binding, prepared.call)
             budget.check()
             data = (
                 tools.lookup(turn.db, scope.scope_id, binding, query)
@@ -118,14 +147,29 @@ def invoke(turn, checkpoint, budget, step, binding, expected):
         with turn.authorized():
             require_one(
                 turn.db.execute(
-                    f"UPDATE tool_call SET writer_epoch=%s,wait_version=1 WHERE {predicate} AND finished_at IS NULL",
-                    (turn.epoch, *ident),
+                    f"UPDATE tool_call SET writer_epoch=%s,wait_version=1 WHERE {PREDICATE} AND finished_at IS NULL",
+                    (turn.epoch, *prepared.ident),
                 )
             )
-            turn._record("task.waiting", step=step, call_id=pending.id)
+            turn._record("task.waiting", step=step, call_id=prepared.pending.id)
             turn.close("waiting")
         return None
+    return _publish(turn, checkpoint, budget, step, binding, prepared, data, query)
 
+
+async def invoke_remote(turn, checkpoint, budget, step, binding, expected):
+    prepared = _prepare(turn, checkpoint, budget, step, binding, expected)
+    budget.check()
+    try:
+        result = await mcp.invoke(turn, binding.ref, prepared.state.reply_id, prepared.call)
+    except (capabilities.CapabilityDenied, variables.VariableDenied) as exc:
+        raise tools.Denied from exc
+    budget.check()
+    return _publish(turn, checkpoint, budget, step, binding, prepared, result)
+
+
+def _publish(turn, checkpoint, budget, step, binding, prepared, data, query=None):
+    saved, state, pending, ident = prepared.snapshot, prepared.state, prepared.pending, prepared.ident
     output = encode(data).decode()
     state.receipts = {pending.id: output}
     budget.stamp(state)
@@ -136,7 +180,7 @@ def invoke(turn, checkpoint, budget, step, binding, expected):
         require_one(
             turn.db.execute(
                 f"""UPDATE tool_call SET writer_epoch=%s,finished_at=clock_timestamp(),result_hash=%s
-                WHERE {predicate} AND finished_at IS NULL AND wait_version IS NULL""",
+                WHERE {PREDICATE} AND finished_at IS NULL AND wait_version IS NULL""",
                 (turn.epoch, result_hash, *ident),
             )
         )
@@ -169,7 +213,7 @@ def invoke(turn, checkpoint, budget, step, binding, expected):
     with turn.authorized() as scope:
         tools.authorize(turn, scope, binding)
         if not turn.db.execute(
-            f"SELECT 1 FROM tool_call WHERE {predicate} AND result_hash=%s AND consumed_by IS NULL",
+            f"SELECT 1 FROM tool_call WHERE {PREDICATE} AND result_hash=%s AND consumed_by IS NULL",
             (*ident, result_hash),
         ).fetchone():
             raise ValueError("unverified receipt")

@@ -13,6 +13,8 @@ from app.checkpoints.payload import encode
 from contracts.models import Blocked
 from contracts.tools import ReadInput, ReadTool
 
+from . import capabilities
+
 
 class Denied(Exception):
     pass
@@ -96,11 +98,26 @@ def visible(db, scope, expert):
         if tool.fingerprint() != fingerprint or name != tool.name:
             raise Blocked("definition_changed")
         bindings[name] = Binding(rid, version, tool)
+    if db.execute("SELECT to_regclass('public.capability_expert_pin')").fetchone()[0]:
+        refs, _ = capabilities.expert_refs(db, scope, expert.resource_id, expert.version)
+        for ref in refs:
+            try:
+                binding = capabilities.definition(db, scope, ref)
+            except capabilities.CapabilityDenied:
+                continue
+            if binding.tool.load == "preload":
+                if ref.name in bindings:
+                    raise Blocked("definition_changed")
+                bindings[ref.name] = binding
     return bindings
 
 
+def _spec(binding):
+    return binding.tool.spec if isinstance(binding, capabilities.Binding) else binding.tool
+
+
 def declarations(bindings):
-    return tuple(b.tool.declaration() for b in bindings.values())
+    return tuple(_spec(binding).declaration() for binding in bindings.values())
 
 
 def check_prompt(db, scope, expert, prompt, msg):
@@ -145,14 +162,19 @@ def check_prompt(db, scope, expert, prompt, msg):
 
 def authorize(turn, scope, binding):
     expert, _ = load(turn.db, scope, turn.msg, turn.broker)
-    if visible(turn.db, scope, expert).get(binding.tool.name) != binding:
+    if visible(turn.db, scope, expert).get(_spec(binding).name) != binding:
         raise Denied
 
 
 def validate(binding, call):
-    if call["function"]["name"] != binding.tool.name:
+    tool = _spec(binding)
+    if call["function"]["name"] != tool.name:
         raise Denied
     args = json.loads(call["function"]["arguments"])
+    if isinstance(binding, capabilities.Binding):
+        if not isinstance(args, dict):
+            raise Denied
+        return args if tool.accepts(args) else None
     # The adapter never interprets extra controls as a correctable read.
     if args.keys() - {"field", "object_id"}:
         raise Denied
