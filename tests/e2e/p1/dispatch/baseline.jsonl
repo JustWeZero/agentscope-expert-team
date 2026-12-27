@@ -1,0 +1,71 @@
+{"case": "source", "commit": "e40e5ce8948486890d6cec001cabe31137dc8fbf"}
+{"case": "environment", "postgres": 150020, "migrations": ["0001_initial.sql", "0002_identity.sql", "0003_revision_message.sql", "0004_dispatch.sql", "0005_sandbox.sql", "0006_checkpoints.sql", "0007_models.sql", "0008_expert.sql", "0009_turns.sql", "0010_conversations.sql", "0011_context.sql", "0012_reasoning.sql", "0013_requests.sql", "0014_tools.sql", "0015_tool_display.sql", "0016_registration.sql", "0017_recovery.sql", "0018_activity.sql", "0019_public_signup.sql", "0020_spaces.sql", "0021_personal_keys.sql", "0022_settings.sql", "0023_personal_models.sql", "0024_variables.sql", "0025_recovery.sql", "0026_space_models.sql", "0027_native_tools.sql", "0028_capabilities.sql", "0029_batch_results.sql", "0030_capability_discovery.sql", "0031_lazy_results.sql"]}
+{"case": "http", "test": "read", "path": "conversations", "status": 200, "code": null, "request": "98d965296b454fffb10798365d0e34a8"}
+{"case": "http", "test": "unconfigured", "path": "tasks", "status": 404, "code": "not_found", "request": "b9af8b21390444e39edf77125d337a69"}
+{"case": "unconfigured", "experts": 0, "tasks": 0, "events": 0}
+{"case": "http", "test": "read", "path": "conversations", "status": 200, "code": null, "request": "e4be8bf64e8745e0a0c1869149f5ad74"}
+{"case": "http", "test": "no_pool", "path": "tasks", "status": 503, "code": "executor_unavailable", "request": "fb0c969fd17e4472a644c1e7a17ad5c1"}
+{"case": "role_denied", "role": "aet_tasks", "query": "SELECT * FROM executor", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_tasks", "query": "SELECT * FROM scheduler_candidates", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_tasks", "query": "SELECT * FROM active_leases", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_scheduler", "query": "SELECT message FROM revision", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_scheduler", "query": "SELECT * FROM login_session", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_scheduler", "query": "SELECT * FROM receipt", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_scheduler", "query": "UPDATE membership SET enabled=true", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_scheduler", "query": "UPDATE queue_policy SET enabled=true", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_scheduler", "query": "SELECT * FROM admission_status()", "expected": "42501", "actual": "42501"}
+{"case": "scheduler", "pid": 36996, "health_s": 9, "lease_s": 2.4, "port": 61780}
+{"case": "workers", "pids": [49700, 23056], "holders": ["a724d40c-3597-4909-b2c4-298ed87e63b4", "ac1a7edd-6c1a-4789-88fd-fef99afc94e1"]}
+{"case": "http", "test": "switch", "path": "tasks", "status": 409, "code": "admission_closed", "request": "900ecedb441d4a65983a53cb403b85bd"}
+{"case": "http", "test": "incompatible", "path": "tasks", "status": 503, "code": "executor_unavailable", "request": "34335d5f50764133808c2560512435b6"}
+{"case": "http", "test": "full", "path": "tasks", "status": 429, "code": "queue_full", "request": "4ab3ad3f98f949538826148a8885a0aa"}
+{"case": "http", "test": "cancel", "path": "tasks/1", "status": 200, "code": null, "request": "c39037fa15a74f768f8db8e23eb78eea"}
+{"case": "http", "test": "cancel", "path": "tasks/1/cancel", "status": 200, "code": null, "request": "0f9680d0830641639fcf8d368003750f"}
+{"case": "limits", "rejected_writes": 0, "replay": true}
+{"case": "compete", "claims": 2, "accepted": 1}
+{"case": "offer_redelivery", "passed": true}
+{"case": "lost_notify_skip_locked", "claims": 2, "accepted": 1}
+{"case": "timing", "mode": "listen", "iteration": 0, "pid": 49700, "task": 6, "ms": {"oldest_ready_ms": 34.051, "queue_to_send_ms": 164.009, "send_to_claim_ms": 80.458, "schedule_ms": 244.46699999999998, "claim_to_start_ms": 66.79499999999999, "client_to_start_ack_ms": 441.8239}}
+{"case": "timing", "mode": "missed", "iteration": 0, "pid": 49700, "task": 7, "ms": {"oldest_ready_ms": 20.472, "queue_to_send_ms": 156.74099999999999, "send_to_claim_ms": 79.116, "schedule_ms": 235.857, "claim_to_start_ms": 53.115, "client_to_start_ack_ms": 411.691}}
+{"case": "timing", "mode": "listen", "iteration": 1, "pid": 23056, "task": 8, "ms": {"oldest_ready_ms": 21.241, "queue_to_send_ms": 124.584, "send_to_claim_ms": 73.44399999999999, "schedule_ms": 198.02800000000002, "claim_to_start_ms": 64.558, "client_to_start_ack_ms": 386.9556}}
+{"case": "timing", "mode": "missed", "iteration": 1, "pid": 23056, "task": 9, "ms": {"oldest_ready_ms": 23.708, "queue_to_send_ms": 194.79, "send_to_claim_ms": 83.255, "schedule_ms": 278.04499999999996, "claim_to_start_ms": 88.677, "client_to_start_ack_ms": 500.6938}}
+{"case": "timing", "mode": "listen", "iteration": 2, "pid": 49700, "task": 10, "ms": {"oldest_ready_ms": 35.2, "queue_to_send_ms": 77.344, "send_to_claim_ms": 129.768, "schedule_ms": 207.112, "claim_to_start_ms": 97.05999999999999, "client_to_start_ack_ms": 476.1545}}
+{"case": "timing", "mode": "missed", "iteration": 2, "pid": 49700, "task": 11, "ms": {"oldest_ready_ms": 32.827, "queue_to_send_ms": 260.974, "send_to_claim_ms": 115.185, "schedule_ms": 376.15900000000005, "claim_to_start_ms": 97.32499999999999, "client_to_start_ack_ms": 628.7332}}
+{"case": "timing", "mode": "listen", "iteration": 3, "pid": 23056, "task": 12, "ms": {"oldest_ready_ms": 48.083, "queue_to_send_ms": 112.68, "send_to_claim_ms": 147.343, "schedule_ms": 260.023, "claim_to_start_ms": 124.477, "client_to_start_ack_ms": 612.2751}}
+{"case": "timing", "mode": "missed", "iteration": 3, "pid": 23056, "task": 13, "ms": {"oldest_ready_ms": 45.476, "queue_to_send_ms": 369.707, "send_to_claim_ms": 143.057, "schedule_ms": 512.764, "claim_to_start_ms": 111.293, "client_to_start_ack_ms": 841.1664}}
+{"case": "timing", "mode": "listen", "iteration": 4, "pid": 49700, "task": 14, "ms": {"oldest_ready_ms": 40.992, "queue_to_send_ms": 251.397, "send_to_claim_ms": 119.36, "schedule_ms": 370.757, "claim_to_start_ms": 105.298, "client_to_start_ack_ms": 682.0002}}
+{"case": "timing", "mode": "missed", "iteration": 4, "pid": 49700, "task": 15, "ms": {"oldest_ready_ms": 43.047, "queue_to_send_ms": 393.586, "send_to_claim_ms": 136.36599999999999, "schedule_ms": 529.952, "claim_to_start_ms": 133.522, "client_to_start_ack_ms": 872.3149}}
+{"case": "summary", "mode": "listen", "n": 5, "min_median_max": {"oldest_ready_ms": [21.241, 35.2, 48.083], "queue_to_send_ms": [77.344, 124.584, 251.397], "send_to_claim_ms": [73.444, 119.36, 147.343], "schedule_ms": [198.028, 244.467, 370.757], "claim_to_start_ms": [64.558, 97.06, 124.477], "client_to_start_ack_ms": [386.956, 476.154, 682.0]}, "errors": 0}
+{"case": "summary", "mode": "missed", "n": 5, "min_median_max": {"oldest_ready_ms": [20.472, 32.827, 45.476], "queue_to_send_ms": [156.741, 260.974, 393.586], "send_to_claim_ms": [79.116, 115.185, 143.057], "schedule_ms": [235.857, 376.159, 529.952], "claim_to_start_ms": [53.115, 97.325, 133.522], "client_to_start_ack_ms": [411.691, 628.733, 872.315]}, "errors": 0}
+{"case": "takeover", "renewals": 5, "delay_ms": 489.41499999999996, "old_writes": 0, "rejected": {"start": false, "renew": false, "finish": false}}
+{"case": "http", "test": "cancel", "path": "tasks/17", "status": 200, "code": null, "request": "406dbc8d5fb34036be3867bc3d69feb6"}
+{"case": "http", "test": "cancel", "path": "tasks/17/cancel", "status": 200, "code": null, "request": "66a8c4a0ccc340acb04beaf24820e4db"}
+{"case": "invalidated", "cause": "member", "accepted": {"start": false, "renew": false, "finish": false}, "writes": 0}
+{"case": "http", "test": "cancel", "path": "tasks/18", "status": 200, "code": null, "request": "84a612db5a8845f1bf8aaa7f90e002c1"}
+{"case": "http", "test": "cancel", "path": "tasks/18/cancel", "status": 200, "code": null, "request": "02234fbbd2bb40a0bdacf6d5daa63cba"}
+{"case": "invalidated", "cause": "attempt", "accepted": {"start": false, "renew": false, "finish": false}, "writes": 0}
+{"case": "http", "test": "read", "path": "tasks/19", "status": 200, "code": null, "request": "87d9fc889a184f7588dbbd3839d1736e"}
+{"case": "http", "test": "cancel", "path": "tasks/19/cancel", "status": 200, "code": null, "request": "67c4b3abb30e40a3ad69e56fe3f77611"}
+{"case": "http", "test": "replay_cancel", "path": "tasks/19/cancel", "status": 200, "code": null, "request": "8b8a92270a114d2b8511098f30cb42b2"}
+{"case": "http", "test": "stale_cancel", "path": "tasks/19/cancel", "status": 409, "code": "stale_action", "request": "1b6cce2f880545f9b52c7b255df79c51"}
+{"case": "killed", "lost": 49700, "survivor": 23056, "task": "19", "attempt": 1, "epoch": 2, "delay_ms": 387.591, "resubmitted": true, "cancel_replayed": true, "revived": false}
+{"case": "http", "test": "outage", "path": "tasks", "status": 503, "code": "executor_unavailable", "request": "0bbd79d667d24ad68d5afaeceecf2bac"}
+{"case": "http", "test": "replay", "path": "tasks", "status": 200, "code": null, "request": "30115a5c3c2249048ae9fda4a582f882"}
+{"case": "http", "test": "conflict", "path": "tasks", "status": 409, "code": "idempotency_conflict", "request": "cfe5799454b34fc7ac716a5a86984643"}
+{"case": "http", "test": "read", "path": "task-receipts?command=submit", "status": 200, "code": null, "request": "d7b477f8b685412693175c6d3142851e"}
+{"case": "http", "test": "read", "path": "task-receipts/9bc098e9-9061-4711-8455-8cbd5e809654", "status": 200, "code": null, "request": "2b0dde375a3c4172a31774db64068269"}
+{"case": "http", "test": "read", "path": "tasks/21", "status": 200, "code": null, "request": "50a7241d18f84123a1e85753b71d76d7"}
+{"case": "http", "test": "read", "path": "tasks/21/events", "status": 200, "code": null, "request": "f6353b654c2e49d3a2c8f8aa77c99d96"}
+{"case": "http", "test": "replay", "path": "tasks", "status": 200, "code": null, "request": "fac09f3f4e0b45dab3e38c0cfe5463f7"}
+{"case": "http", "test": "conflict", "path": "tasks", "status": 409, "code": "idempotency_conflict", "request": "1e981af216e74559a924c6abb94b0c4b"}
+{"case": "http", "test": "read", "path": "task-receipts?command=submit", "status": 200, "code": null, "request": "c8857d5ee3ca47ceb0b4c087cd056303"}
+{"case": "http", "test": "read", "path": "task-receipts/d19f9d2c-bb26-4131-9c40-7e3ffc1dc6d9", "status": 200, "code": null, "request": "799786bbadb5427abdddeae1c11e66a7"}
+{"case": "http", "test": "read", "path": "tasks/20", "status": 200, "code": null, "request": "0d65626d2b3b48aabb903231e6cbd5d5"}
+{"case": "http", "test": "read", "path": "tasks/20/events", "status": 200, "code": null, "request": "9941384af82b4a4983ccb8c6921aae2b"}
+{"case": "http", "test": "cancel", "path": "tasks/20", "status": 200, "code": null, "request": "e8d828b3b0ed41beb5573c909fb2cd8e"}
+{"case": "http", "test": "cancel", "path": "tasks/20/cancel", "status": 200, "code": null, "request": "501a9d9b5b784b2ab730a393ccdacf39"}
+{"case": "http", "test": "cancel", "path": "tasks/21", "status": 200, "code": null, "request": "cdb2db100d6948f3b1ab0942fc86028a"}
+{"case": "http", "test": "cancel", "path": "tasks/21/cancel", "status": 200, "code": null, "request": "9e15f360582745d2a9a764051c03d1bd"}
+{"case": "all_offline", "killed": [23056, 49468], "active_and_ready_unchanged": true, "cancelled": [20, 21]}
+{"case": "delivery", "task_attempt_dispatch_claim_start_done": [[1, 1, 1, 0, 0, 0], [2, 1, 1, 1, 1, 1], [3, 1, 1, 1, 1, 1], [4, 1, 1, 1, 1, 1], [5, 1, 1, 1, 1, 1], [6, 1, 1, 1, 1, 1], [7, 1, 1, 1, 1, 1], [8, 1, 1, 1, 1, 1], [9, 1, 1, 1, 1, 1], [10, 1, 1, 1, 1, 1], [11, 1, 1, 1, 1, 1], [12, 1, 1, 1, 1, 1], [13, 1, 1, 1, 1, 1], [14, 1, 1, 1, 1, 1], [15, 1, 1, 1, 1, 1], [16, 1, 1, 2, 2, 1], [17, 1, 1, 1, 1, 0], [18, 1, 1, 1, 1, 0], [18, 2, 0, 0, 0, 0], [19, 1, 1, 2, 2, 0], [20, 1, 1, 1, 1, 0], [21, 1, 1, 0, 0, 0]], "dispatches": 21, "done": 15, "control_plane_completions": 0, "max_per_attempt": 1, "model_calls": 0, "expert_outputs": 0}
+{"case": "PASS", "shutdown": true}
