@@ -7,11 +7,11 @@ import os
 import secrets
 import subprocess
 import sys
-from time import perf_counter
 from contextlib import contextmanager
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from time import perf_counter
 from unittest.mock import patch
 from uuid import uuid4
 from zipfile import ZipFile
@@ -274,16 +274,24 @@ def run(*, lazy=False, drift=False):
             outcome = asyncio.run(execute(guest, runner, model, Objects(), ticket))
         if drift:
             assert not calls
+            if lazy:
+                assert outcome == "tool_denied", outcome
             assert db.execute("SELECT drifted FROM capability_release WHERE package_id=%s",
                               (published["package_id"],)).fetchone() == (True,)
-            assert db.execute("SELECT count(*) FROM capability_dispatch").fetchone() == (0,)
+            # A lazy invocation records the local inventory and two inspections.
+            # None may be a dispatch to the changed remote tool.
+            controls = db.execute(
+                """SELECT target_id,result->>'operation' FROM capability_dispatch
+                   ORDER BY result->>'operation'"""
+            ).fetchall()
+            assert controls == ([(None, "inspect"), (None, "inspect"), (None, "list")] if lazy else [])
             authentication["changed"] = False
             with psycopg.connect(runner.info.dsn, password=runner.info.password,
                                  autocommit=True) as restarted, scoped(restarted, scope):
                 assert capabilities.catalog(restarted, scope, (tool,)) == {"tools": [], "skills": []}
                 with pytest.raises(capabilities.CapabilityDenied):
                     capabilities.definition(restarted, scope, tool)
-            record("drift", result=outcome, restarted="denied", same_name="isolated", calls=0)
+            record("drift", result=outcome, restarted="denied", same_name="isolated", calls=0, local=len(controls))
             record("PASS")
             return
         assert outcome == "done", outcome

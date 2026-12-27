@@ -24,11 +24,23 @@ READ_ONLY_NATIVE = frozenset(
 def preview_options(options):
     from contracts.agents import NativeRef
 
-    return [
-        item
-        for item in options
-        if not isinstance(item.ref, NativeRef) or item.ref.name in READ_ONLY_NATIVE
-    ]
+    selected = []
+    for item in options:
+        if isinstance(item.ref, NativeRef) and item.ref.name not in READ_ONLY_NATIVE:
+            continue
+        # A supervisor receives a summary of each candidate, not its tool refs.
+        # Retain the candidate and remote receivers, but no write effects.
+        if item.kind is not None and item.writable_objects:
+            receivers = [
+                name
+                for name in item.recipients
+                if name == item.label or name != "任务发起人"
+            ]
+            item = item.model_copy(
+                update={"writable_objects": [], "recipients": receivers}
+            )
+        selected.append(item)
+    return selected
 
 
 @dataclass(frozen=True)
