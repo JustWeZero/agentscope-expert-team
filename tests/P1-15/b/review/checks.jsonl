@@ -1,0 +1,3 @@
+{"utc":"2026-12-27T15:43:17.085838+00:00","case":"activity_projection","synthetic_events":true,"member_status":404,"private_body_visible":false,"waiting_cancelled":true,"budget_checked":true}
+{"case":"PASS","scopes":2,"versions":2,"revoked_old":true,"wrong_target_reads":0,"runner_record_writes":false,"api_private_tables":false}
+{"case":"pytest","result":"34 passed in 2.59s"}

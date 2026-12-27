@@ -32,8 +32,13 @@ def digest(root):
 
 
 def reconstruct(directory):
-    for name, content in sources(ROOT).items():
+    # The original P1-14 inverse patch applies to the P1-15a tree.
+    from b.perf_b import restore
+
+    restore(directory)
+    for name, content in sources(directory).items():
         if name == "db/migrations/0013_requests.sql":
+            (directory / name).unlink()
             continue
         target = directory / name
         target.parent.mkdir(parents=True, exist_ok=True)

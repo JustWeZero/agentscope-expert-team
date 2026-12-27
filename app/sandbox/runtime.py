@@ -52,7 +52,7 @@ PROXIES = (
 START_TIMEOUT = 30
 TIMEOUT = 5
 LINE_LIMIT = 352 * 1024
-AGENT_REPLY_LIMIT = 640 * 1024  # user text, assistant text twice, plus AgentState
+AGENT_REPLY_LIMIT = 640 * 1024  # AgentState, tool interactions and current reply
 CID = re.compile("[0-9a-f]{64}")
 
 
@@ -81,7 +81,7 @@ def _exchange(
     timer.start()
     try:
         if body is not None:
-            agent_call = body.get("op") in ("infer", "complete")
+            agent_call = body.get("op") in ("infer", "complete", "feedback")
             data = (
                 json.dumps(
                     body,
@@ -96,7 +96,9 @@ def _exchange(
             proc.stdin.write(data)
             proc.stdin.flush()
         limit = (
-            AGENT_REPLY_LIMIT if body and body.get("op") == "complete" else LINE_LIMIT
+            AGENT_REPLY_LIMIT
+            if body and body.get("op") in ("complete", "feedback")
+            else LINE_LIMIT
         )
         line = proc.stdout.readline(limit + 1)
         if len(line) > limit or not line.endswith(b"\n"):

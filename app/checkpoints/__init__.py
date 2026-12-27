@@ -98,10 +98,32 @@ def _model_result(raw: bytes, request_id: UUID):
     state = State.model_validate_json(raw)
     if state.context.get("request_id") != str(request_id):
         raise Blocked("wrong model request")
-    if state.agent_state is None:
+    if (
+        "transcript" in state.context
+        and state.agent_state is not None
+        and "summary" not in state.context
+    ):
+        from app.gateway.candidate import last_assistant
+        from app.models.gateway import assistant_hash
+
+        return request_id, assistant_hash(last_assistant(state)), state.reply_id
+    if state.agent_state is None or "summary" in state.context:
+        if state.agent_state is not None:
+            from app.gateway.candidate import last_assistant
+
+            last_assistant(state)
+            if (
+                not state.pending
+                or not state.receipts
+                or not state.context.get("pending_request_id")
+            ):
+                raise Blocked("missing pending tool result")
+        elif state.reply_id:
+            raise Blocked("unexpected summary reply")
         text = state.context.get("summary")
-        if not isinstance(text, str) or not text.strip() or state.reply_id:
+        if not isinstance(text, str) or not text.strip():
             raise Blocked("missing summary")
+        return request_id, sha256(text.encode()).digest(), None
     else:
         from agentscope.message import TextBlock
         from agentscope.state import AgentState
@@ -160,7 +182,14 @@ class Checkpoints:
             raise Blocked("incompatible checkpoint")
         return _Head(*row[:-2])
 
-    def begin(self, step: int, input_hash: bytes, path: str = "root") -> bool:
+    def begin(
+        self,
+        step: int,
+        input_hash: bytes,
+        path: str = "root",
+        *,
+        on_begin: Callable[[Scope], None] | None = None,
+    ) -> bool:
         """Only True means newly dispatched. On False inspect the original operation ledger."""
         if (
             type(step) is not int
@@ -172,7 +201,7 @@ class Checkpoints:
             raise ValueError("expected SHA-256 bytes")
         ident = (*self.key, path, step)
         verified = self._verified(path)[0] if step > 1 else None
-        with execution(self.db, self.holder, self.ticket):
+        with execution(self.db, self.holder, self.ticket) as scope:
             row = self.db.execute(
                 "SELECT input_hash FROM step WHERE scope_id=%s AND task_id=%s AND attempt_no=%s AND call_path=%s AND step_no=%s",
                 ident,
@@ -202,6 +231,8 @@ class Checkpoints:
             self.db.execute(
                 "INSERT INTO step VALUES(%s,%s,%s,%s,%s,%s)", (*ident, input_hash)
             )
+            if on_begin:
+                on_begin(scope)
             return True
 
     def _verified(self, path) -> tuple[_Head | None, Snapshot | None]:

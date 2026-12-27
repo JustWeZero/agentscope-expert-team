@@ -51,10 +51,15 @@ def dispatch(slot: Slot, request: dict):
     handle = parse(Handle, request.pop("handle"))
     if op == "release" and not request:
         return slot.release(handle)
-    if op == "infer" and request.keys() == {"name", "instructions", "message"}:
+    if op == "infer" and request.keys() in (
+        {"name", "instructions", "message"},
+        {"name", "instructions", "message", "tools"},
+    ):
         return slot.infer(handle, **request)
-    if op == "complete" and request.keys() == {"text"}:
-        return slot.complete(handle, request["text"])
+    if op == "complete" and request.keys() in ({"text"}, {"text", "tool_calls"}):
+        return slot.complete(handle, **request)
+    if op == "feedback" and request.keys() == {"reply_id", "results"}:
+        return slot.feedback(handle, **request)
     if op == "finish" and not request:
         return slot.finish(handle)
     if op == "read" and request.keys() == {"path"}:

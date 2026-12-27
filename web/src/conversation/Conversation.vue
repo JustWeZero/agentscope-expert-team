@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  ArrowUp, ChevronDown, CircleAlert, CircleStop, LoaderCircle, Menu, MessageSquare,
+  ArrowUp, ChevronDown, CircleAlert, CirclePause, CircleStop, LoaderCircle, Menu, MessageSquare,
   Orbit, RefreshCw, SquarePen, X,
 } from 'lucide-vue-next'
 import Workspace from '../login/Workspace.vue'
@@ -9,6 +9,7 @@ import RecentActions from './RecentActions.vue'
 import ContextMeter from './ContextMeter.vue'
 import TurnStats from './TurnStats.vue'
 import Reasoning from './Reasoning.vue'
+import ToolActivity from './ToolActivity.vue'
 import { subscribe } from '../task/stream.js'
 import './conversation.css'
 
@@ -30,7 +31,11 @@ const menu = ref(false)
 const input = ref(null)
 const thread = ref(null)
 const running = computed(() => task.value?.state === 'active')
-const canCancel = computed(() => running.value && task.value.allowed_actions.find(a => a.command === 'cancel'))
+const waiting = computed(() => task.value?.state === 'waiting')
+const unfinished = computed(() => running.value || waiting.value)
+const activity = computed(() => task.value?.activity || [])
+const querying = computed(() => running.value && activity.value.at(-1)?.kind === 'tool.started')
+const canCancel = computed(() => unfinished.value && task.value.allowed_actions.find(a => a.command === 'cancel'))
 const title = computed(() => recent.value.find(r => r.conversation_id === task.value?.conversation_id)?.expert || expert.value?.name || '预置专家')
 const suggestions = ['解释一个概念', '整理一段文字', '帮我拟个计划']
 const prompts = ['请用通俗的语言解释', '请整理下面的文字，提炼要点。\n', '请帮我制定一份计划，目标是']
@@ -148,7 +153,7 @@ async function open(root, keep = false) {
     loaded = true
     if (snapshot) selected.value = snapshot.task.resource_id
     loading.value = false
-    if (running.value) {
+    if (unfinished.value) {
       const current = fn => () => { if (id === generation) fn() }
       close = subscribe(task.value, {
         reload: current(() => open(root, true)),
@@ -251,7 +256,7 @@ function dismissReceipt() {
 }
 
 function send() {
-  if (!expert.value || !draft.value.trim() || running.value || pendingReceipt.value || loading.value) return
+  if (!expert.value || !draft.value.trim() || unfinished.value || pendingReceipt.value || loading.value) return
   const { resource_id, version } = task.value?.task || expert.value
   action({ command: 'submit', message: draft.value, resource_id, version,
     conversation_id: task.value?.conversation_id, effort: effort.value }, 'tasks')
@@ -264,7 +269,8 @@ function keydown(event) {
   }
 }
 
-watch(() => [task.value?.progress, task.value?.reasoning, task.value?.answer, task.value?.state], async () => {
+watch(() => [task.value?.progress, task.value?.reasoning, task.value?.answer, task.value?.state,
+  activity.value.at(-1)?.event_id], async () => {
   await nextTick()
   if (thread.value) thread.value.scrollTop = thread.value.scrollHeight
 })
@@ -334,6 +340,7 @@ onBeforeUnmount(() => {
         <div v-for="turn in task.history" :key="turn.root_id" class="past-turn" data-testid="history">
           <p class="question">{{ turn.message }}</p>
           <div class="byline"><Orbit />{{ title }}</div>
+          <ToolActivity v-if="turn.activity?.length" :turn="turn" historical />
           <template v-if="turn.state === 'done'">
             <Reasoning v-if="turn.reasoning" :text="turn.reasoning" />
             <p class="answer">{{ turn.answer }}</p>
@@ -344,14 +351,29 @@ onBeforeUnmount(() => {
         <p class="question" data-testid="question">{{ task.message }}</p>
         <div class="byline"><Orbit />{{ title }}</div>
         <Reasoning v-if="task.reasoning && (running || task.state === 'done')" :key="task.root_id"
-          :text="task.reasoning" :active="running && !task.progress" />
+          :text="task.reasoning" :active="running && !querying && !task.progress" />
+        <ToolActivity v-if="activity.length" :key="task.root_id" :turn="task" />
         <p v-if="task.state === 'done'" class="answer" data-testid="answer">{{ task.answer }}</p>
         <div v-else-if="running">
           <p v-if="task.progress" class="answer progress" data-testid="progress">{{ task.progress }}</p>
-          <p v-if="offline || !task.reasoning || task.progress" role="status" class="activity"><LoaderCircle class="spinner" />{{ offline ? '连接中断，正在恢复…' : task.task.state === 'ready' ? '正在排队…' : '正在生成…' }}</p>
+          <p v-if="offline || (!querying && (!task.reasoning || task.progress))" role="status" class="activity">
+            <LoaderCircle class="spinner" />{{ offline ? '连接中断，正在恢复…' : task.task.state === 'ready' ? '正在排队…' : task.context?.compressing ? '正在压缩上下文…' : activity.length ? '正在继续回答…' : '正在生成…' }}
+          </p>
         </div>
+        <p v-else-if="waiting" role="status" class="activity" data-testid="waiting">
+          <CirclePause />工具结果待核实，已暂停且不会自动重发。
+        </p>
         <p v-else-if="task.state === 'cancelled'" class="activity" role="status"><CircleStop />已取消生成</p>
-        <p v-else-if="task.blocked" class="error" role="alert"><CircleAlert />{{ task.blocked.reason }}{{ task.blocked.next_step }} 联系人：{{ task.blocked.responsible }}</p>
+        <div v-else-if="task.blocked" class="error" role="alert">
+          <CircleAlert />
+          <div>
+            <p>{{ task.blocked.reason }}</p>
+            <p v-if="task.budget" data-testid="budget">
+              停在第 {{ task.budget.step_no }} 步，剩余 {{ task.budget.remaining_steps }} 步、{{ task.budget.remaining_ms / 1000 }} 秒。
+            </p>
+            <p>{{ task.blocked.next_step }}<span v-if="task.blocked.responsible !== '用户'"> 请联系{{ task.blocked.responsible }}。</span></p>
+          </div>
+        </div>
         <TurnStats v-if="task.state === 'done'" :stats="task.stats" />
       </article>
     </div>
@@ -364,10 +386,10 @@ onBeforeUnmount(() => {
       </div>
       <form @submit.prevent="send">
         <textarea ref="input" aria-label="消息" data-testid="message" rows="2" v-model="draft" :readonly="!!locked"
-          maxlength="32000" :placeholder="task && !expert ? '专家不可用，请新建对话' : task ? '继续追问…' : '输入你的问题…'" @keydown="keydown" />
+          maxlength="32000" :placeholder="waiting ? '任务暂停，暂时无法追问' : task && !expert ? '专家不可用，请新建对话' : task ? '继续追问…' : '输入你的问题…'" @keydown="keydown" />
         <div class="controls">
           <label class="effort">思考强度
-            <select v-model="effort" aria-label="思考强度" :disabled="!!(locked || loading || running)">
+            <select v-model="effort" aria-label="思考强度" :disabled="!!(locked || loading || unfinished)">
               <option value="default">默认</option>
               <option value="off">关闭</option>
               <option value="low">低</option>
@@ -377,9 +399,9 @@ onBeforeUnmount(() => {
           </label>
           <span>Enter 发送 · Shift + Enter 换行</span>
           <button v-if="canCancel" type="button" class="cancel" data-testid="cancel" :disabled="locked"
-            @click="action(canCancel, 'tasks/' + task.root_id + '/cancel')"><CircleStop />取消生成</button>
+            @click="action(canCancel, 'tasks/' + task.root_id + '/cancel')"><CircleStop />{{ waiting ? '取消任务' : '取消生成' }}</button>
           <button v-else type="submit" class="send" aria-label="发送消息" data-testid="send"
-            :disabled="!!(locked || loading || !expert || !draft.trim() || pendingReceipt || running)"><ArrowUp /></button>
+            :disabled="!!(locked || loading || !expert || !draft.trim() || pendingReceipt || unfinished)"><ArrowUp /></button>
         </div>
       </form>
     </div>

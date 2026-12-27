@@ -43,6 +43,7 @@ def publish(
     *,
     name: str = NAME,
     context_limit: int | None = None,
+    tools=(),
 ) -> Expert:
     """Deployment-only entry. actor is the authenticated administrator, not task input."""
     target = route.scope
@@ -113,6 +114,12 @@ def publish(
                 context_limit,
             ),
         )
+        if tools:
+            from app.tools import bind
+
+            if not context_limit:
+                raise ValueError("tools require a known model window")
+            bind(db, sid, expert, tools)
         return expert
 
 

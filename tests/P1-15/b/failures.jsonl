@@ -1,0 +1,10 @@
+{"case":"migration_fk","error":"InvalidForeignKey","cause":"tool_call 的两处复合外键省略了 model_call 目标列，主键为单列 UUID","fix":"显式引用 scope_id、task_id、request_id","recheck":"upgrade.jsonl"}
+{"case":"upgrade_0012","error":"ObjectInUse","cause":"同一升级事务内 0013 回填后的延迟外键尚未校验，不能改动 expert_output","fix":"0014 先验证待校验的约束，再修改事件和失败码","recheck":"upgrade.jsonl"}
+{"case":"ledger","error":"NameError","cause":"拆分关闭任务方法后仍引用局部 scope","fix":"用已授权票据的 scope_id 关闭根任务","recheck":"ledger.jsonl"}
+{"case":"ui_fixture","error":"invalid root transition","cause":"原合成取消夹具没有增加 stop_epoch","fix":"改用正式取消命令","recheck":"ui.jsonl"}
+{"case":"browser_driver","error":"RuntimeError","cause":"同步 Playwright 上下文已有事件循环，不能在同一线程调用 asyncio.run","fix":"在独立受信驱动线程执行 run_once","recheck":"controlled.jsonl"}
+{"case":"intermediate_assertion","error":"AssertionError","cause":"页面包含中间说明标签，旧断言只匹配说明正文","fix":"核对有专用 testid 的说明含完整正文，另断言最终答案唯一","recheck":"controlled.jsonl"}
+{"case":"active_time","observed_step":2,"completed_steps":0,"model_posts":0,"cause":"首步已扣步数但未执行，仅凭已扣步数计算停止位置多算一步","fix":"按已提交检查点计算第一个未完成步骤","recheck":"faults.jsonl"}
+{"case":"perf_fixture","phase":"warmup","sqlstate":"42702","cause":"event 与 checkpoint 都有 step_no，旧对账语句的 USING 发生歧义","fix":"明确按 checkpoint 的步骤联接 object_ref","recheck":"perf-busy.jsonl"}
+{"case":"turns_concurrent","utc":"2026-12-27T14:24:14.830524+00:00","elapsed_ms":32656,"outcome":"lost","lease_s":30,"docker_start_utc":"2026-12-27T14:24:14.521473+00:00","docker_die_exit":137,"observed":"重叠运行多个隔离环境时，Docker 启动已超过启动时限和租约。执行槽停止，页面未收到思考事件。","action":"保持超时及资格规则不变，错开其他 Docker 测试重跑","recheck":"regression.jsonl"}
+{"case":"perf_busy","load_percent":78,"metric":"summary registration median ms","before":5.01805,"after":6.16055,"observed":"登记耗时超过建议的 1.2 倍。两侧各 12 次 psycopg 等待函数调用，完整摘要请求中位数在建议线内。","action":"保持源码、处理器掩码和样本数不变，错开其他测试复验","recheck":"perf.jsonl"}

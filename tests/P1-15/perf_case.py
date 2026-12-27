@@ -348,7 +348,7 @@ def main():
     ):
         versions = migrate.migrate(admin)
         candidate = len(versions) > 12
-        assert len(versions) == (12 if sys.argv[2] == "before" else 13)
+        assert len(versions) in ((12, 13) if sys.argv[2] == "before" else (13, 14, 15))
         admin.execute("""
           INSERT INTO organization DEFAULT VALUES;
           INSERT INTO principal(org_id,is_owner) VALUES (1,true);

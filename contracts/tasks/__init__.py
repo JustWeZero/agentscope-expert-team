@@ -142,7 +142,29 @@ class TurnStats(Wire):
     output_tokens: int | None
 
 
+class ToolDetail(Wire):
+    name: Key
+    field: Key | None = None
+    value: str | None = Field(default=None, max_length=32000, repr=False)
+    error: Literal["not_found", "invalid_arguments"] | None = None
+    elapsed_ms: int | None = Field(default=None, ge=0)
+
+
+class Activity(Wire):
+    """Public, ordered progress. No raw arguments, call IDs or raw receipts."""
+
+    event_id: Id
+    kind: Literal[
+        "step.completed", "expert.intermediate", "tool.started", "tool.finished"
+    ]
+    step_no: Version | None = None
+    purpose: Literal["initial", "continuation", "summary"] | None = None
+    tool: ToolDetail | None = None
+    delta: str | None = None
+
+
 class HistoryTurn(Wire):
+    activity: list[Activity] = Field(default_factory=list)
     root_id: Id
     state: Literal["active", "waiting", "done", "partial", "failed", "cancelled"]
     message: Message | None
@@ -161,6 +183,12 @@ class ContextUsage(Wire):
     compressing: bool
 
 
+class StopBudget(Wire):
+    step_no: Version
+    remaining_steps: int = Field(ge=0)
+    remaining_ms: int = Field(ge=0)
+
+
 class Snapshot(HistoryTurn):
     context: ContextUsage | None = None
     conversation_id: Id
@@ -168,6 +196,7 @@ class Snapshot(HistoryTurn):
     stop_epoch: Counter
     history: list[HistoryTurn] = Field(default_factory=list)
     progress: str | None = None
+    budget: StopBudget | None = None
     cursor: Counter
     task: Task
     blocked: Blocked | None
@@ -181,6 +210,9 @@ class Event(Attempt):
     kind: str
     occurred_at: datetime
     delta: str | None = None
+    step_no: Version | None = None
+    purpose: Literal["initial", "continuation", "summary"] | None = None
+    tool: ToolDetail | None = None
 
 
 class EventPage(Wire):

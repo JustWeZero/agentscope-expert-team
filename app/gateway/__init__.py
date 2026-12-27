@@ -161,9 +161,50 @@ class Turn:
                 history=[(t.message, t.answer) for t in completed],
                 summary=summary,
             )
+            from app.tools import declarations, visible
+
+            self.tools = visible(self.db, scope, expert)
+            if self.tools:
+                prompt = prompt.model_copy(update={"tools": declarations(self.tools)})
             return expert, prompt
 
-    def _record(self, kind, body=None, reason=None, request_id=None):
+    def _record(
+        self, kind, body=None, reason=None, request_id=None, *, step=None, call_id=None
+    ):
+        if reason == "budget_exhausted":
+            self.db.execute(
+                """WITH added AS (
+                   INSERT INTO event(scope_id,task_id,attempt_no,lease_epoch,kind,step_no,remaining_steps,remaining_ms)
+                   SELECT %s,%s,%s,%s,%s,coalesce((SELECT step_no+1 FROM current_checkpoint c
+                     WHERE c.scope_id=b.scope_id AND c.task_id=b.task_id AND c.call_path='root'
+                       AND c.attempt_no=%s),1),max_steps-used,
+                     greatest(0,active_ms-extract(epoch FROM clock_timestamp()-started_at)*1000)::int
+                   FROM execution_budget b WHERE scope_id=%s AND task_id=%s
+                   RETURNING scope_id,task_id,attempt_no,event_id
+                ) INSERT INTO expert_output(scope_id,task_id,attempt_no,event_id,failure)
+                  SELECT added.*,%s FROM added""",
+                (
+                    *self.key,
+                    self.epoch,
+                    kind,
+                    self.msg.attempt_no,
+                    *self.key[:2],
+                    reason,
+                ),
+            )
+            return
+        if step:
+            event = self.db.execute(
+                """INSERT INTO event(scope_id,task_id,attempt_no,lease_epoch,kind,step_no,call_id,ordinal)
+                   VALUES(%s,%s,%s,%s,%s,%s,%s,0) RETURNING event_id""",
+                (*self.key, self.epoch, kind, step, call_id),
+            ).fetchone()[0]
+            if body:
+                self.db.execute(
+                    "INSERT INTO expert_output(scope_id,task_id,attempt_no,event_id,body) VALUES(%s,%s,%s,%s,%s)",
+                    (*self.key, event, body),
+                )
+            return
         self.db.execute(
             """WITH added AS (
               INSERT INTO event(scope_id,task_id,attempt_no,lease_epoch,kind)
@@ -215,6 +256,9 @@ class Turn:
         else:
             state = "failed"
         self._record("task." + state, answer, reason, request_id)
+        self.close(state)
+
+    def close(self, state):
         if (
             self.db.execute(
                 """UPDATE task SET state=%s,holder=NULL,due=NULL,claimed_at=NULL
@@ -227,5 +271,5 @@ class Turn:
             raise PermissionError
         self.db.execute(
             "UPDATE root_task SET state=%s WHERE scope_id=%s AND root_id=%s",
-            (state, scope.scope_id, int(self.msg.root_id)),
+            (state, self.key[0], int(self.msg.root_id)),
         )

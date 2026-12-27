@@ -1,6 +1,7 @@
 """Trusted service API. No inference loop, transport credentials or DB access in Sandbox."""
 
 import asyncio
+import json
 import socket
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -11,7 +12,7 @@ from uuid import UUID
 
 import httpx
 import psycopg
-from agentscope.message import TextBlock
+from agentscope.message import TextBlock, ToolCallBlock
 from agentscope.model import ChatResponse
 
 from app.catalog.presets import load
@@ -77,11 +78,53 @@ def register(db, msg, epoch, prompt: Prompt, mode: Mode) -> tuple[UUID, str]:
     return row[0], "already_registered" if row[1:] == intent else "ledger_conflict"
 
 
-def finish(db, result, final=None):
+def assistant_message(content):
+    """Project the original candidate without framework metadata or reformatting JSON."""
+    if not content:
+        raise ValueError("empty assistant reply")
+    text = content[0].text if isinstance(content[0], TextBlock) else None
+    message = {"role": "assistant", "content": text}
+    calls = []
+    for block in content[1:] if text is not None else content:
+        if not isinstance(block, ToolCallBlock):
+            raise TypeError("unexpected assistant block")
+        calls.append(
+            {
+                "id": block.id,
+                "type": "function",
+                "function": {"name": block.name, "arguments": block.input},
+            }
+        )
+    if calls:
+        message["tool_calls"] = calls
+    return message
+
+
+def response_hash(content) -> bytes:
+    return assistant_hash(assistant_message(content))
+
+
+def assistant_hash(message: dict) -> bytes:
+    """Preserve legacy text hashes. A tool candidate can never hash as publishable text."""
+    if not message.get("tool_calls"):
+        return sha256(message["content"].encode()).digest()
+    raw = json.dumps(
+        message,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode()
+    return sha256(b"tool_calls\0" + raw).digest()
+
+
+def finish(db, result, final=None, *, declared=False):
     usage = final.usage if final else None
-    response_hash = None
-    if final and len(final.content) == 1 and isinstance(final.content[0], TextBlock):
-        response_hash = sha256(final.content[0].text.encode()).digest()
+    digest = None
+    if final and (
+        declared
+        or (len(final.content) == 1 and isinstance(final.content[0], TextBlock))
+    ):
+        digest = response_hash(final.content)
     row = db.execute(
         """UPDATE model_call SET finished_at=clock_timestamp(),outcome=%s,
                response_hash=%s,retry_safe=%s,
@@ -89,7 +132,7 @@ def finish(db, result, final=None):
            WHERE request_id=%s AND outcome='sending'""",
         (
             result.outcome,
-            response_hash,
+            digest,
             result.retry_safe,
             result.provider_request_id,
             result.generation_id,
@@ -149,7 +192,10 @@ def chat_payload(route, expert, prompt):
         messages.append({"role": "user", "content": question})
         messages.append({"role": "assistant", "content": answer})
     messages.append({"role": "user", "content": prompt.message})
+    messages.extend(prompt.exchanges)
     payload = {"model": route.model, "stream": route.stream, "messages": messages}
+    if prompt.tools:
+        payload["tools"] = list(prompt.tools)
     if route.include_usage:
         payload["stream_options"] = {"include_usage": True}
     effort = prompt.effort
@@ -175,16 +221,30 @@ def chat_payload(route, expert, prompt):
 
 
 async def prompt_size(broker, route, expert, prompt, limit):
+    if prompt.tools or prompt.exchanges:
+        prompt = Prompt.model_validate(prompt)
     payload = chat_payload(route, expert, prompt)
     if route.provider != "local-vllm" or route.mode != "live":
         # No additional endpoint is assumed for general Chat Completions servers.
-        return 8 + sum(
-            6 + len(item["content"].encode()) for item in payload["messages"]
-        )
+        size = 8
+        for item in payload["messages"]:
+            if "tool_calls" in item or item["role"] == "tool":
+                size += len(
+                    json.dumps(item, ensure_ascii=False, separators=(",", ":")).encode()
+                )
+            else:
+                size += 6 + len(item["content"].encode())
+        if prompt.tools:
+            size += len(
+                json.dumps(
+                    payload["tools"], ensure_ascii=False, separators=(",", ":")
+                ).encode()
+            )
+        return size
     key = broker.authorize(route).get_secret_value()
     body = {
         k: payload[k]
-        for k in ("model", "messages", "chat_template_kwargs")
+        for k in ("model", "messages", "tools", "chat_template_kwargs")
         if k in payload
     }
     try:
@@ -261,6 +321,10 @@ class Gateway:
             prompt = Prompt.model_validate(prompt)
             with execution(db, holder, ticket) as scope:
                 expert, route = load(db, scope, msg, self.broker)
+                if prompt.tools or prompt.exchanges:
+                    from app.tools import check_prompt
+
+                    check_prompt(db, scope, expert, prompt, msg)
                 check_deadline()
                 result.request_id, result.outcome = register(
                     db, msg, int(ticket.offer.lease_epoch), prompt, route.mode
@@ -298,7 +362,7 @@ class Gateway:
                 load(db, scope, msg, self.broker)
                 check_deadline()
                 result.outcome = "completed"
-                finish(db, result, final)
+                finish(db, result, final, declared=bool(prompt.tools))
                 check_deadline()
             reserved = False
             result.response = final
@@ -352,7 +416,15 @@ class Gateway:
             # Credential loss during later rechecks can follow a billable POST.
             result.retry_safe = exc.code == "credential_unavailable"
             raise
-        stream = Stream(route.model, key)
+        stream = Stream(
+            route.model,
+            key,
+            used_ids=(
+                item["tool_call_id"]
+                for item in prompt.exchanges
+                if item["role"] == "tool"
+            ),
+        )
         payload = chat_payload(route, expert, prompt)
         headers = {
             "Authorization": "Bearer " + key,

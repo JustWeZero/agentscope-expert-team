@@ -94,7 +94,10 @@ def readiness(runtime: Runtime) -> dict:
         if box.exchange({"op": "ping", "ttl": 3.0}) != {"ok": True}:
             raise RuntimeError("sandbox readiness failed")
         if runtime.agent_image:
-            if box.ready.get("agentscope") != "2.0.13":
+            if (
+                box.ready.get("agentscope") != "2.0.13"
+                or box.ready.get("external_execution") != 1
+            ):
                 raise RuntimeError("sandbox agent unavailable")
         elif box.exchange({"op": "shell", "command": "pwd"}) != {"stdout": "/work"}:
             raise RuntimeError("sandbox readiness failed")
@@ -306,7 +309,7 @@ class Slot(AbstractContextManager):
 
     def _request(self, handle: Handle, body: dict) -> dict:
         if body["op"] not in ("read", "write") and bool(self.runtime.agent_image) != (
-            body["op"] in ("infer", "complete")
+            body["op"] in ("infer", "complete", "feedback")
         ):
             raise PermissionError("operation unavailable")
         for key in ("path", "command"):
@@ -315,13 +318,19 @@ class Slot(AbstractContextManager):
         with self._guard():
             self._require(handle)
             self._check()
+            if (body.get("tools") or body["op"] == "feedback") and (
+                self._box.ready.get("external_execution") != 1
+            ):
+                raise PermissionError("unsupported external tool protocol")
             result = self._box.exchange(body)
             self._check(pulse=False)
             if "error" in result:
                 raise PermissionError("sandbox operation denied")
             return result
 
-    def infer(self, handle: Handle, name: str, instructions: str, message: str) -> dict:
+    def infer(
+        self, handle: Handle, name: str, instructions: str, message: str, tools=None
+    ) -> dict:
         return self._request(
             handle,
             {
@@ -329,11 +338,20 @@ class Slot(AbstractContextManager):
                 "name": name,
                 "instructions": instructions,
                 "message": message,
+                **({"tools": tools} if tools else {}),
             },
         )
 
-    def complete(self, handle: Handle, text: str) -> dict:
-        return self._request(handle, {"op": "complete", "text": text})
+    def complete(self, handle: Handle, text: str, tool_calls=None) -> dict:
+        body = {"op": "complete", "text": text}
+        if tool_calls is not None:
+            body["tool_calls"] = tool_calls
+        return self._request(handle, body)
+
+    def feedback(self, handle: Handle, reply_id: str, results: list) -> dict:
+        return self._request(
+            handle, {"op": "feedback", "reply_id": reply_id, "results": results}
+        )
 
     def read(self, handle: Handle, path: str) -> bytes:
         reply = self._request(handle, {"op": "read", "path": path})

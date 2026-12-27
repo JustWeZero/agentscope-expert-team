@@ -1,4 +1,4 @@
-"""Exercise 0013 on empty and populated databases in a disposable PostgreSQL cluster."""
+"""Exercise 0013 through 0015 on empty and populated databases in a disposable PostgreSQL cluster."""
 
 import asyncio
 import json
@@ -33,7 +33,7 @@ from contracts.models import Prompt
 from contracts.tasks import Submit
 
 cluster = runpy.run_path(str(ROOT / "tests/P1-04/cluster.py"))["cluster"]
-TARGET = "0013_requests.sql"
+TARGET = "0015_tool_display.sql"
 UNRESOLVED = ("sending", "transport_unknown")
 
 
@@ -46,7 +46,14 @@ def emit(case, **data):
 
 def grants(db, *, legacy=False):
     for name in ("task", "scheduler", "checkpoint", "model", "runner"):
-        if legacy and name == "model":
+        if legacy and name == "task":
+            admin_sql = (ROOT / "db/task_grants.sql").read_text("utf8")
+            db.execute(admin_sql.split("-- 0015")[0])
+        elif legacy and name == "runner":
+            db.execute(
+                (ROOT / "db/runner_grants.sql").read_text("utf8").split("-- 0014")[0]
+            )
+        elif legacy and name == "model":
             db.execute("""
                 GRANT SELECT, UPDATE(scope_id) ON model_binding TO aet_scheduler;
                 GRANT SELECT, INSERT(scope_id,task_id,attempt_no,lease_epoch,step_no,binding_ref,mode),
@@ -317,11 +324,11 @@ def interrupt(db):
     db.execute("""
         CREATE FUNCTION stop_upgrade() RETURNS event_trigger LANGUAGE plpgsql AS $$
         BEGIN
-            IF to_regclass('model_step') IS NOT NULL THEN
+            IF to_regclass('tool_call') IS NOT NULL THEN
                 RAISE EXCEPTION 'injected failure' USING ERRCODE='P0013';
             END IF;
         END $$;
-        CREATE EVENT TRIGGER stop_upgrade ON ddl_command_end WHEN TAG IN ('CREATE INDEX')
+        CREATE EVENT TRIGGER stop_upgrade ON ddl_command_end WHEN TAG IN ('CREATE TABLE')
             EXECUTE FUNCTION stop_upgrade()
     """)
     try:
@@ -442,10 +449,10 @@ def exercise(config, admin, name, broker, route, peer):
                 version=12 if cases else 0,
             )
             applied = migrate.migrate(db)
-            assert applied[-1] == TARGET and len(applied) == (1 if cases else 13)
+            assert applied[-1] == TARGET and len(applied) == (3 if cases else 15)
             assert migrate.migrate(db) == []
             history = db.execute("SELECT count(*) FROM schema_migrations").fetchone()
-            assert history == (13,)
+            assert history == (15,)
             emit("upgrade", database=database, applied=applied, rerun=[])
             if cases:
                 check_links(db, cases, rows)

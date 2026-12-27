@@ -1,6 +1,5 @@
 """Strict Chat Completions SSE to AgentScope public response blocks."""
 
-import json
 import re
 from time import perf_counter
 
@@ -8,13 +7,18 @@ from agentscope.message import TextBlock, ToolCallBlock
 from agentscope.model import ChatResponse, ChatUsage
 
 from contracts.models import Blocked
+from contracts.models.chat import IDENTIFIER, NAME, parse_json
 
 MAX_BYTES = 4 * 1024 * 1024
 
 
 def check_argument(value, secret):
-    if isinstance(value, str) and secret in value:
-        raise Blocked("sensitive_response")
+    if isinstance(value, str):
+        if secret in value:
+            raise Blocked("sensitive_response")
+        if "\0" in value:
+            raise Blocked("invalid_tool")
+        value.encode("utf8")
     if isinstance(value, dict):
         for k, v in value.items():
             check_argument(k, secret)
@@ -36,22 +40,11 @@ async def bounded(response):
 def identifier(value, secret):
     if (
         not isinstance(value, str)
-        or not re.fullmatch(r"[A-Za-z0-9._:-]{1,160}", value)
+        or not re.fullmatch(IDENTIFIER, value)
         or secret in value
     ):
         raise Blocked("invalid_identifier")
     return value
-
-
-def unique(pairs):
-    obj = dict(pairs)
-    if len(obj) != len(pairs):
-        raise Blocked("invalid_stream")
-    return obj
-
-
-def reject(_):
-    raise Blocked("invalid_stream")
 
 
 async def events(response):
@@ -74,7 +67,7 @@ async def events(response):
 
 
 class Stream:
-    def __init__(self, model, secret):
+    def __init__(self, model, secret, *, used_ids=()):
         self.model = model
         self.secret = secret
         self.generation = None
@@ -85,24 +78,30 @@ class Stream:
         self.reasoning_bytes = 0
         self.combined_pending = ""
         self.tools = {}
+        self.call_ids = set(used_ids)
         self.usage = None
         self.finish = None
         self.start = perf_counter()
 
     def _tool(self, tool):
-        idx = tool["index"]
+        if not isinstance(tool, dict) or not isinstance(tool.get("function"), dict):
+            raise Blocked("invalid_tool")
+        idx = tool.get("index")
         fn = tool["function"]
+        fragment = fn.get("arguments", "")
         if (
             type(idx) is not int
             or not (0 <= idx < 64)
             or tool.get("type", "function") not in ("function", None)
+            or not isinstance(fragment, str)
         ):
             raise Blocked("invalid_tool")
         if idx not in self.tools:
-            key = identifier(tool["id"], self.secret)
-            name = identifier(fn["name"], self.secret)
-            if any(block.id == key for block in self.tools.values()):
+            key = identifier(tool.get("id"), self.secret)
+            name = identifier(fn.get("name"), self.secret)
+            if not re.fullmatch(NAME, name) or key in self.call_ids:
                 raise Blocked("invalid_tool")
+            self.call_ids.add(key)
             self.tools[idx] = ToolCallBlock(id=key, name=name, input="")
         block = self.tools[idx]
         if tool.get("id") not in (None, block.id) or fn.get("name") not in (
@@ -110,18 +109,17 @@ class Stream:
             block.name,
         ):
             raise Blocked("invalid_tool")
-        block.input += fn.get("arguments", "")
+        if len(block.input) + len(fragment) > 32000:
+            raise Blocked("response_too_large")
+        block.input += fragment
         if self.secret in block.input:
             raise Blocked("sensitive_response")
 
     def ingest(self, line):
-        item = json.loads(line, object_pairs_hook=unique, parse_constant=reject)
-        return self._ingest(item)
+        return self._ingest(parse_json(line))
 
     def document(self, data):
-        item = json.loads(
-            data.decode("utf8"), object_pairs_hook=unique, parse_constant=reject
-        )
+        item = parse_json(data.decode("utf8"))
         (choice,) = item["choices"]
         if "delta" in choice or choice["message"]["role"] != "assistant":
             raise Blocked("invalid_stream")
@@ -254,11 +252,11 @@ class Stream:
         ):
             raise Blocked("incomplete")
         content = [TextBlock(id="text", text=self.text)] if self.text else []
+        if set(self.tools) != set(range(len(self.tools))):
+            raise Blocked("invalid_tool")
         for idx in range(len(self.tools)):
             block = self.tools[idx]
-            args = json.loads(
-                block.input, object_pairs_hook=unique, parse_constant=reject
-            )
+            args = parse_json(block.input)
             if not isinstance(args, dict):
                 raise Blocked("invalid_tool")
             check_argument(args, self.secret)

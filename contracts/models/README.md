@@ -1,4 +1,4 @@
-# 固定模型调用契约与 P1-15a 请求登记
+# 固定模型调用、请求登记与工具回填
 
 P1-11 发布预置定义，P1-13 接入原生专家。网关接受携带同一会话历史的 Chat Completions 的流式或非流式响应。个人连接导入、管理和完整多供应商验收留给 P1-20。依据[系统设计](../../02-Design.md)、[执行资格](../../docs/design/executor.md)、[AgentState](../../docs/decisions/agent-state.md)、[副作用边界](../../docs/decisions/operation.md)。
 
@@ -23,7 +23,7 @@ P1-11 发布预置定义，P1-13 接入原生专家。网关接受携带同一�
 
 ## 流与失败
 
-AgentScope 2.0.13 公开接口 ChatModelBase、OpenAIChatModel、ChatResponse、FinishedReason、ChatUsage、TextBlock、ToolCallBlock。ChatResponse.is_last 为真时表示累计内容。默认 finished_reason 为 COMPLETED，长度截断、过滤与中断须分别识别。usage=None 表示未知，不能补零。工具调用 id 与名称保持一致，input 为 JSON 字符串，按 index 拼接并检查对象完整性。保留合法调用块只供解析，不执行工具。
+AgentScope 2.0.13 公开接口 ChatModelBase、OpenAIChatModel、ChatResponse、FinishedReason、ChatUsage、TextBlock、ToolCallBlock。ChatResponse.is_last 为真时表示累计内容。默认 finished_reason 为 COMPLETED，长度截断、过滤与中断须分别识别。usage=None 表示未知，不能补零。工具调用 id 与名称保持一致，input 为 JSON 字符串，按 index 拼接并检查对象完整性。网关保留通过校验的调用块，执行权由受信驱动逐次核验。
 
 [本地实测](../../tests/P1-11/probe.jsonl)中缺 finish_reason 出现 EOFError，有 stop 但缺 [DONE] 则仍然给出完成帧。OpenAIChatModel 默认 max_retries=3，SDK 有独立重试，ChatModelBase 对正常迭代结束可自行合成最后一帧，取消也可能返回 INTERRUPTED。故网关在 HTTP 层关闭代理继承、重试和重定向，直接校验供应商 SSE 后再产生公开 ChatResponse。只接受同一生成号、同一模型、单个 choice、明确 stop 或 tool_calls、匹配的完整内容、可选尾部用量和 [DONE]。HTTP 200 或 EOF 单独不能确认完成。异常帧、拒答、长度截断、过滤、取消、超时、断流及不确定发送均不得给出成功终帧。请求有总时限。用量缺失时可成功但记为未知。
 
@@ -33,10 +33,10 @@ AgentScope 2.0.13 公开接口 ChatModelBase、OpenAIChatModel、ChatResponse、
 ## 平台内部接口
 
 1. 从部署端注入 Broker，按配置 UUID 固定 Connection 及 SecretStr。DeepSeek 官方路由固定，thinking 关闭。其他路由须由部署方显式授权。发布、执行需解析同一固定配置。不要把此对象、连接串或原始 HTTP 异常传进 Sandbox 或日志。用部署权限连接调用 [publish](../../app/catalog/presets/__init__.py)，返回 Expert。用独立身份系统验证过的管理员 Scope 作为 actor。角色权限变更在发布时按库中 is_owner 重查。成员只能拿 resource_id 和 version 提交任务。
-2. [Gateway.call](../../app/models/gateway.py) 接受独占的受信平台数据库连接、认证 holder、Ticket、[Prompt](./__init__.py)、同步流回调。平台固定正整数 step_no 和 request_no、调用路径 call_path、用途 purpose 及可选 retry_of。历史问答冻结为元组。有效输入按 message、history、effort、summary、purpose 的规范 JSON 计算 SHA-256。compact 由 purpose 推导。用户、模型和容器均不能指定登记信息。Result.mode 独立标识 live、controlled、deterministic。只有 outcome 为 completed 且 response.is_last 为真才得到本次模型候选结果。异步取消向调用方传播 CancelledError。普通失败返回固定错误码，response 为空。超时、断流、取消及 5xx 等均不能推断未计费。同一意图原样重放返回原 request_id 与 already_registered。输入或用途不符返回 ledger_conflict。两者均不返回模型正文。
+2. [Gateway.call](../../app/models/gateway.py) 接受独占的受信平台数据库连接、认证 holder、Ticket、[Prompt](./__init__.py)、同步流回调。平台固定正整数 step_no 和 request_no、调用路径 call_path、用途 purpose 及可选 retry_of。历史问答冻结为元组。有效输入按 message、history、effort、summary、purpose 的规范 JSON 计算 SHA-256。有工具时另计 tools 和 exchanges，二者均空沿用 0013 摘要。compact 由 purpose 推导。用户、模型和容器均不能指定登记信息。Result.mode 独立标识 live、controlled、deterministic。只有 outcome 为 completed 且 response.is_last 为真才得到本次模型候选结果。异步取消向调用方传播 CancelledError。普通失败返回固定错误码，response 为空。超时、断流、取消及 5xx 等均不能推断未计费。同一意图原样重放返回原 request_id 与 already_registered。输入或用途不符返回 ledger_conflict。两者均不返回模型正文。
 3. 正文和思考回调分别交付暂态文本增量。累计正文、工具块与用量仅出现在通过完整校验并完成账本提交的终帧。相同前缀的潜在凭据片段暂缓交付。回调不得执行外部副作用。返回工具块不代表工具授权。平台后续须核对工具候选、参数和回填身份。
 4. [0007](../../db/migrations/0007_models.sql) 和 [0013](../../db/migrations/0013_requests.sql) 复用 resource_version、task、attempt 和租约事务。校验模型授权时锁定绑定及两个发布版。模型调用固定到任务自身绑定。已完成的根路径步骤禁止重新调用，未完成的模型账目阻止同一根路径步骤发布。模型停用或撤权拒绝登记步骤、发布清单、登记外部操作或首次发送，已发的操作仍可核实。未接模型的旧协议不产生虚拟绑定。
-5. P1-13 的原生专家每次处理一轮文本，网关按顺序追加已完成的历史问答，收到工具候选即拒绝。平台按 P1-12 登记步骤、调用网关、保存结果、上传和发布。若账本已完成但结果正文未持久化，不能据此重建正文或自动重发。用户提示按固定错误归类，模型或预置分发失效联系管理员另发版本，配置或凭据丢失联系部署方恢复原配置，权限变化重新鉴权，未知请求按网关号核对对端记录。
+5. 无工具专家保留 P1-13 的 `tool_denied` 路径。P1-15b 为已授权的固定只读工具接通下述往返。平台按 P1-12 登记步骤、调用网关、保存结果、上传和发布。若账本已完成但结果正文未持久化，不能据此重建正文或自动重发。用户提示按固定错误归类，模型或预置分发失效联系管理员另发版本，配置或凭据丢失联系部署方恢复原配置，权限变化重新鉴权，未知请求按网关号核对对端记录。
 
 P1-14 的本机 Qwen 绑定 2,048 Token 窗口。用同一授权回环端点的 /tokenize 测量下一轮实际输入，计数不产生推理。达到 70% 且有完整历史时，以同一绑定生成增量摘要，尽量保留最近一轮原文。每段摘要独立登记并封存，原问题随后在下一步推理。每个调用均复核租约、授权和凭据。失败或取消不发布摘要，不重发或改用其他模型。
 
@@ -44,22 +44,24 @@ P1-14 的本机 Qwen 绑定 2,048 Token 窗口。用同一授权回环端点的 
 
 `initial` 指本任务首次推理，`continuation` 指工具后继续推理，`summary` 指上下文摘要。技术重试沿用原用途和步骤，用新序号和 `retry_of` 指向原号。当前只允许网关在发起 HTTP 前确知取凭据失败时显式登记后继。任何收到响应、调用中断、超时、取消或结果未知都不满足该条件。禁用自动重试。
 
-`request_id` 由平台数据库生成，作为 X-Client-Request-Id 发送。网关记录供应商请求号、生成号、用量和单文本终帧的摘要。账本不存正文。最终答复引用已封存的非摘要请求，窗口占用只读该请求。本轮和累计用量包含所有已报告的摘要与推理，不受当前租约限制。详见[数据库约束](../../docs/design/database.md#请求步骤与用量)和[验证记录](../../tests/P1-15/README.md)。
+`request_id` 由平台数据库生成，作为 X-Client-Request-Id 发送。网关记录供应商请求号、生成号、用量和候选摘要。单文本沿用正文 UTF-8 字节的 SHA-256。有声明且返回工具时，对 `tool_calls`、一个零字节及完整 assistant 消息的规范 JSON 依次合并计算 SHA-256。正文缺省时 content 为 null。保留原参数字符串及顺序，忽略框架时间戳。未声明工具的意外调用不产生可封存摘要。账本不存正文。最终答复引用已封存的非摘要请求，窗口占用只读该请求。本轮和累计用量包含所有已报告的摘要与推理，不受当前租约限制。详见[数据库约束](../../docs/design/database.md#请求步骤与用量)和[验证记录](../../tests/P1-15/README.md)。
 
 ## 工具声明与回填
 
-下表约定 P1-15 起的目标。沿用固定连接、终帧校验和不自动重发规则。请求号、用途和最终答复按[增量迁移](../../docs/design/database.md#多步请求与事件的增量迁移)登记。P1-15 先走正式 Chat Completions，P1-20 单独验证 Responses，不能在失败后换协议重试。
+[消息结构](chat.py)与[网关校验](../../app/models/gateway.py)沿用固定连接、终帧校验和不自动重发规则。请求号、用途和最终答复按[增量迁移](../../docs/design/database.md#多步请求与事件的增量迁移)登记。P1-15b 使用 Chat Completions。P1-20 单独验证 Responses，不能在失败后换协议重试。
 
 | 时点 | 受信网关构造或核对的内容 |
 |---|---|
-| 发起 | 平台为 `Prompt` 提供有序消息和允许声明的工具。由 `chat_payload` 写入 `tools`，含名称、说明和参数约束。只取冻结发布版与现行权限、目标策略、可用能力的交集。请求方不得自行传工具或端点 |
-| 收流 | 按序号拼接参数分片，核对生成 ID、名称、调用 ID 唯一性、完整 JSON 对象和协议终帧。正文可与调用共存。错配、截断、过滤或缺帧均不能执行。参数类型和业务授权交给[执行器](../../docs/design/executor.md#同一任务内调用工具)逐项判定 |
-| 继续 | 保留原 `assistant.tool_calls`，每项按原序追加一条 `role=tool` 消息，用 `tool_call_id` 匹配原 ID。错误也须配对。Responses 单独核对 `function_call` 和 `function_call_output` 的 `call_id`。两条路径都要证明模型实际读到结果 |
+| 发起 | 平台为 `Prompt.tools` 提供有序 function 声明，含名称、说明和 object 参数约束。登记前用 [check_prompt](../../app/tools/__init__.py) 重查绑定与当前可见集，`chat_payload` 仅在非空时发送 tools。请求方不得自行传工具或端点 |
+| 收流 | 按序号拼接参数分片，核对生成 ID、名称、序号连续性、调用 ID 唯一性、完整 JSON 对象和协议终帧。拒绝重复键、非有限数值和本轮已回填的调用 ID。正文可与调用共存。错配、截断、过滤或缺帧均不能执行。参数类型和业务授权交给[执行器](../../docs/design/executor.md#同一任务内调用工具)逐项判定 |
+| 继续 | 本轮 user 后追加 `Prompt.exchanges`。保留原 `assistant.tool_calls`，每项按原序追加一条 `role=tool` 消息，用 `tool_call_id` 匹配原 ID。错误也须配对。拒绝孤立、错序或缺失的结果。模型输入与可见历史分别构造 |
 | 发现 | P1-22 区分预加载和延迟发现。首次只给延迟项的授权目录，命中后才读取 Skill 正文或加载工具定义。每个请求前刷新可见集，停用、指纹变化或撤权使缓存失效。执行前再核验，禁止自动跟随新版 |
 
 ### 运行中的上下文
 
-每次推理前按实际序列化输入计入指令、历史、工具定义、调用与结果、当前补充及输出预留。超大结果先取受限片段和版本引用。摘要请求同样检查窗口，不声明工具。优先压缩较早的完整问答或已配对的整批调用，保留在途调用、最新更正、问题、文件版本及来源。压缩不能留下孤立结果，也不能改变原检查点。
+每次推理前都要计入指令、历史、工具定义、调用与结果、当前问题及输出预留。本机 vLLM 使用同一模型和模板的 `/tokenize`，传入实际 messages、tools 和模板参数。受控及未提供分词接口的连接沿用普通消息字节估算，工具声明和往返消息按紧凑 JSON 的 UTF-8 字节数另计，估算仅用于窗口判断。摘要预留 256，普通输出预留 64，low、medium、high 分别预留 128、256、448。即使未达 70% 软阈值也要核对剩余容量。
+
+P1-15b 只压缩较早的完整可见问答。摘要请求不声明工具，不读取本轮 exchanges。压缩后把本轮原始调用与结果整组保留再计量。无法容纳时以 `context_full` 阻断，禁止截断或丢掉其中一项。[受控单测](../../tests/P1-15/b/test_model.py)覆盖配对、失败和压缩边界。
 
 任务内摘要随步骤保存。可复用的会话摘要只来自用户可见问答，随最终答复提交。原始参数、内部回执、思考文本及敏感字段不能进入会话摘要、历史或搜索。摘要失败保留原文，重新计量仍超限则以 `context_full` 阻断。请求结果未知时遵守原调用核实规则。P3-11 增加分级后台压缩，并按来源版本、摘要版本和输入水位拒绝过时结果。
 

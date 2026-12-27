@@ -1,0 +1,250 @@
+"""Controlled failures in the real sandbox, not evidence of live model behavior."""
+
+from contextlib import ExitStack
+from time import sleep
+from unittest.mock import patch
+from uuid import uuid4
+
+import httpx
+from onsite_b import TOOL, Handler, Probe, emit, lab, login, question, reply, runner
+from playwright.sync_api import expect, sync_playwright
+
+
+def run():
+    with (
+        ExitStack() as stack,
+        lab(
+            "controlled",
+            tools=[(TOOL, {"short": "12345678", "details": "12345678 " + "x" * 830})],
+            lease=10,
+        ) as (admin, db, pool, gateway, store, expert, server, base, accounts, _),
+        httpx.Client(
+            base_url=base, headers={"X-Requested-With": "aet-web"}, trust_env=False
+        ) as api,
+        pool,
+    ):
+        api.post("auth/login", json=accounts["owner"]).raise_for_status()
+        stack.enter_context(patch.object(Handler, "reply", reply))
+        probe = Probe(admin, store)
+        probe.attach(stack, gateway)
+
+        def browser_check(case, root):
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch()
+                page = browser.new_page(viewport={"width": 390, "height": 844})
+                home = base.split("api/v1")[0]
+                login(page, home, accounts["owner"])
+                page.goto(home + "?task=" + root)
+                if case == "correct":
+                    test = page.get_by_test_id
+                    expect(test("tool-progress")).to_have_count(4)
+                    expect(test("tool-result")).to_have_count(2)
+                    expect(test("tool-result").first).to_contain_text("参数无效")
+                    expect(test("tool-result").last).to_have_text("12345678")
+                    test("tool-toggle").click()
+                    expect(test("tool-result").first).to_be_hidden()
+                    expect(test("answer")).to_be_visible()
+                    page.reload()
+                    expect(test("tool-result")).to_have_count(2)
+                    assert page.evaluate(
+                        "document.documentElement.scrollWidth<=innerWidth"
+                    )
+                    emit("multi_trace", calls=2, values=2, real_queries=1, width=390)
+                    return
+                if case == "unknown":
+                    expect(page.get_by_test_id("waiting")).to_contain_text(
+                        "不会自动重发"
+                    )
+                    expect(page.get_by_test_id("cancel")).to_be_enabled()
+                elif case in ("loop", "time"):
+                    step = 4 if case == "loop" else 1
+                    expect(page.get_by_test_id("budget")).to_contain_text(
+                        f"停在第 {step} 步"
+                    )
+                else:
+                    expect(page.get_by_role("alert")).to_contain_text("工具请求已拒绝")
+                expect(page.get_by_test_id("answer")).to_have_count(0)
+                assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+                browser.close()
+                emit("browser", scenario=case, width=390, answer=False)
+
+        original = pool.call
+        invoke = runner.invoke
+
+        def command(path, body):
+            return (
+                api.post(path, headers={"Idempotency-Key": uuid4().hex}, json=body)
+                .raise_for_status()
+                .json()
+            )
+
+        def trial(case, outcome, queries=0, posts=1, conversation=None):
+            server.scenario = probe.scenario = case
+            body = {
+                "command": "submit",
+                "resource_id": str(expert.resource_id),
+                "version": expert.version,
+                "message": question("details" if conversation else "short"),
+                "conversation_id": conversation,
+            }
+            if case == "history":
+                body["message"] = "填充" + "x" * 665
+            path = "tasks/" + command("tasks", body)["root_id"]
+            start = len(server.book)
+            reads = len(probe.queries)
+            feedbacks = len(probe.feedback)
+
+            def intercept(op, **kw):
+                result = original(op, **kw)
+                if op == "complete" and case == "tamper":
+                    result["event"]["tool_calls"][0]["input"] = (
+                        '{"object_id":"private","field":"short"}'
+                    )
+                if op == "feedback" and case == "feedback":
+                    result["consumed"] = ["other"]
+                return result
+
+            begin = runner.Checkpoints.begin
+
+            def begin_step(*args, **kwargs):
+                committed = begin(*args, **kwargs)
+                if case == "time":
+                    # Expire after committing the intent and before registration,
+                    # regardless of how quickly this machine commits a step.
+                    sleep(0.01)
+                return committed
+
+            def dispatch(*args):
+                if case == "revoke":
+                    admin.execute("UPDATE preset_tool SET revoked_at=clock_timestamp()")
+                elif case == "cancel":
+                    snap = api.get(path).raise_for_status().json()
+                    command(path + "/cancel", snap["allowed_actions"][0])
+                elif case == "expired":
+                    sleep(10.2)
+                return invoke(*args)
+
+            limits = {
+                "max_steps": 3 if case == "loop" else 12,
+                "active_ms": 1 if case == "time" else 180000,
+            }
+            with (
+                patch.object(pool, "call", intercept),
+                patch.object(runner, "invoke", dispatch),
+                patch.object(runner.Checkpoints, "begin", begin_step),
+            ):
+                result = runner.run_once(pool, db, gateway, store, limits=limits)
+            if case == "expired":
+                assert result["outcome"] == "lost"
+                result = runner.run_once(pool, db, gateway, store)
+                assert int(result["epoch"]) == 2
+            snap = api.get(path).raise_for_status().json()
+            task = int(snap["task"]["task_id"])
+            events = [
+                row[0]
+                for row in admin.execute(
+                    "SELECT kind FROM event WHERE task_id=%s ORDER BY event_id", (task,)
+                )
+            ]
+            ledger = admin.execute(
+                "SELECT purpose,outcome FROM model_call WHERE task_id=%s ORDER BY request_no",
+                (task,),
+            ).fetchall()
+            calls = admin.execute(
+                """SELECT started_at IS NOT NULL,result_hash IS NOT NULL,consumed_by IS NOT NULL,wait_version
+                       FROM tool_call WHERE task_id=%s ORDER BY step_no""",
+                (task,),
+            ).fetchall()
+            emit(
+                case,
+                outcome=result["outcome"],
+                state=snap["state"],
+                posts=len(server.book) - start,
+                queries=len(probe.queries) - reads,
+                feedbacks=len(probe.feedback) - feedbacks,
+                ledger=ledger,
+                tools=calls,
+                events=events,
+                budget=snap["budget"],
+            )
+            assert result["outcome"] == outcome
+            assert len(server.book) - start == len(ledger) == posts
+            assert len(probe.queries) - reads == queries
+            assert events.count("task.done") == int(outcome == "done")
+            if outcome == "done":
+                assert snap["answer"]
+            else:
+                assert not snap["answer"]
+            if case in ("unknown", "loop", "time", "foreign", "correct"):
+                browser_check(case, snap["root_id"])
+            if case == "unknown":
+                assert (
+                    calls == [(True, False, False, 1)]
+                    and snap["state"] == "waiting"
+                    and not snap["blocked"]
+                )
+                assert not runner.run_once(pool, db, gateway, store)
+                assert events[-1] == "task.waiting" and "task.failed" not in events
+                command(path + "/cancel", snap["allowed_actions"][0])
+            elif case == "cancel":
+                assert snap["state"] == "cancelled"
+            elif case == "correct":
+                assert (
+                    snap["answer"] == "12345678"
+                    and len(calls) == 2
+                    and all(row[2] for row in calls)
+                )
+                assert (
+                    "invalid_arguments" in probe.posts[-2][1]["messages"][-1]["content"]
+                )
+            elif case == "empty":
+                assert "not_found" in probe.posts[-1][1]["messages"][-1]["content"]
+            elif case == "loop":
+                assert (
+                    snap["budget"]["remaining_steps"] == 0
+                    and snap["budget"]["step_no"] == 4
+                )
+            elif case == "time":
+                assert snap["budget"]["remaining_ms"] == 0
+            elif case == "summary_failed":
+                assert snap["history"][0]["message"] == "填充" + "x" * 665
+                assert not admin.execute("SELECT 1 FROM context_summary").fetchone()
+                assert [r[0] for r in ledger] == ["initial", "summary"]
+            return snap
+
+        initial = trial("correct", "done", 1, 3)
+        second = trial("empty", "done", 1, 2, initial["conversation_id"])
+        assert second["history"][0]["activity"] == initial["activity"]
+        finished = [
+            a["tool"] for a in second["activity"] if a["kind"] == "tool.finished"
+        ]
+        assert len(finished) == 1 and finished[0]["error"] == "not_found"
+        for case in ("foreign", "write"):
+            trial(case, "tool_denied")
+        for case in ("wrong_id", "missing", "length"):
+            trial(case, "model_incomplete")
+        trial("tamper", "invalid_candidate")
+        trial("feedback", "invalid_candidate", 1)
+        trial("repeat", "model_incomplete", 1, 2)
+        trial("loop", "budget_exhausted", 1, 2)
+        trial("time", "budget_exhausted", 0, 0)
+        trial("cancel", "lost")
+        trial("unknown", "waiting", 1)
+        older = trial("history", "done")
+        trial("summary_failed", "context_full", 1, 2, older["conversation_id"])
+        trial("expired", "model_unknown")
+        trial("revoke", "tool_denied")
+        redacted = api.get("tasks/" + second["root_id"]).raise_for_status().json()
+        for turn in (*redacted["history"], redacted):
+            assert all(not a["tool"] for a in turn["activity"])
+        emit("revoked_display", current_hidden=True, prior_hidden=True)
+        emit(
+            "PASS",
+            mode="controlled",
+            posts=len(probe.posts),
+            queries=len(probe.queries),
+        )
+
+
+if __name__ == "__main__":
+    run()

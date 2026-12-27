@@ -1,0 +1,19 @@
+{"utc":"2026-12-27T14:15:02.654821+00:00","case":"environment","command":".venv/Scripts/python.exe -B tests/P1-15/upgrade.py","python":"3.12.10","postgres":170012,"script_sha256":"ab96b9258116ceee490564acb94098c4a37d97c6e06bdf00682583848c9ba132","fixture_sha256":"f4b5bd4bb41230807d9641a84efa426e2ca0ffd04afea83350e7fc8c852c8e84"}
+{"utc":"2026-12-27T14:15:04.523500+00:00","case":"transaction_rollback","database":"fresh","version":0}
+{"utc":"2026-12-27T14:15:05.156933+00:00","case":"upgrade","database":"fresh","applied":["0001_initial.sql","0002_identity.sql","0003_revision_message.sql","0004_dispatch.sql","0005_sandbox.sql","0006_checkpoints.sql","0007_models.sql","0008_expert.sql","0009_turns.sql","0010_conversations.sql","0011_context.sql","0012_reasoning.sql","0013_requests.sql","0014_tools.sql"],"rerun":[]}
+{"utc":"2026-12-27T14:15:05.688124+00:00","case":"restore_backup","database":"fresh_restored","version":0}
+{"utc":"2026-12-27T14:15:06.288001+00:00","case":"upgrade","database":"fresh_restored","applied":["0001_initial.sql","0002_identity.sql","0003_revision_message.sql","0004_dispatch.sql","0005_sandbox.sql","0006_checkpoints.sql","0007_models.sql","0008_expert.sql","0009_turns.sql","0010_conversations.sql","0011_context.sql","0012_reasoning.sql","0013_requests.sql","0014_tools.sql"],"rerun":[]}
+{"utc":"2026-12-27T14:15:09.316142+00:00","case":"snapshot","database":"populated","upgraded":false,"history":1,"context":{"limit":2048,"used":25,"cumulative":88,"partial":false,"compressions":1,"compressing":false},"stats":[22,3],"member_status":404}
+{"utc":"2026-12-27T14:15:10.329111+00:00","case":"snapshot","database":"populated","upgraded":false,"history":1,"context":{"limit":2048,"used":25,"cumulative":88,"partial":false,"compressions":1,"compressing":false},"stats":[22,3],"member_status":404}
+{"utc":"2026-12-27T14:15:10.342006+00:00","case":"transaction_rollback","database":"populated","version":12}
+{"utc":"2026-12-27T14:15:10.531637+00:00","case":"upgrade","database":"populated","applied":["0013_requests.sql","0014_tools.sql"],"rerun":[]}
+{"utc":"2026-12-27T14:15:10.685618+00:00","case":"snapshot","database":"populated","upgraded":true,"history":1,"context":{"limit":2048,"used":25,"cumulative":122,"partial":false,"compressions":1,"compressing":false},"stats":[97,12],"member_status":404}
+{"utc":"2026-12-27T14:15:10.685618+00:00","case":"backfill","database":"populated","unchanged_requests":9,"final_links":2,"unknown_links":["missing","wrong_path"],"legacy_compression_events":2}
+{"utc":"2026-12-27T14:15:10.926207+00:00","case":"replay","database":"populated","blocked":["sending","transport_unknown"],"replay_posts":0,"control_posts":1}
+{"utc":"2026-12-27T14:15:11.822430+00:00","case":"snapshot","database":"populated_restored","upgraded":false,"history":1,"context":{"limit":2048,"used":25,"cumulative":88,"partial":false,"compressions":1,"compressing":false},"stats":[22,3],"member_status":404}
+{"utc":"2026-12-27T14:15:11.846514+00:00","case":"restore_backup","database":"populated_restored","version":12}
+{"utc":"2026-12-27T14:15:12.071492+00:00","case":"upgrade","database":"populated_restored","applied":["0013_requests.sql","0014_tools.sql"],"rerun":[]}
+{"utc":"2026-12-27T14:15:12.232251+00:00","case":"snapshot","database":"populated_restored","upgraded":true,"history":1,"context":{"limit":2048,"used":25,"cumulative":122,"partial":false,"compressions":1,"compressing":false},"stats":[97,12],"member_status":404}
+{"utc":"2026-12-27T14:15:12.232251+00:00","case":"backfill","database":"populated_restored","unchanged_requests":9,"final_links":2,"unknown_links":["missing","wrong_path"],"legacy_compression_events":2}
+{"utc":"2026-12-27T14:15:12.382170+00:00","case":"replay","database":"populated_restored","blocked":["sending","transport_unknown"],"replay_posts":0,"control_posts":1}
+{"utc":"2026-12-27T14:15:21.039706+00:00","case":"PASS"}

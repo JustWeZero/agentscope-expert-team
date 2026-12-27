@@ -1,0 +1,3 @@
+{"utc": "2026-12-27T14:14:48.551667+00:00", "case": "activity_projection", "synthetic_events": true, "member_status": 404, "private_body_visible": false, "waiting_cancelled": true, "budget_checked": true}
+{"case":"PASS","activity":true,"duplicate":true,"stale":true,"wait":true,"reset":true}
+{"case":"PASS","duplicate":1,"reversed":1,"gaps":1,"late":2,"wrongTaskOrAttempt":2,"reasoning":true}

@@ -5,9 +5,11 @@ from hashlib import sha256
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from contracts.tasks import Effort, Message, Version, Wire
+
+from .chat import Exchange, Tool, check_pairs
 
 Mode = Literal["live", "controlled", "deterministic"]
 
@@ -22,6 +24,31 @@ class Prompt(Wire, frozen=True, revalidate_instances="always"):
     history: tuple[tuple[Message, Message], ...] = Field(default=(), repr=False)
     effort: Effort = "default"
     summary: Message | None = Field(default=None, repr=False)
+    tools: tuple[Tool, ...] = Field(default=(), repr=False)
+    exchanges: tuple[Exchange, ...] = Field(default=(), repr=False)
+
+    @field_validator("tools", "exchanges", mode="before")
+    @classmethod
+    def freeze_items(cls, value):
+        return tuple(value) if isinstance(value, list) else value
+
+    @model_validator(mode="after")
+    def check_tools(self):
+        if not self.tools and not self.exchanges:
+            return self
+        if self.compact:
+            raise ValueError("summary cannot include tools")
+        names = set()
+        for tool in self.tools:
+            fn = tool["function"]
+            if fn["name"] in names or fn["parameters"].get("type") != "object":
+                raise ValueError("invalid tool declaration")
+            names.add(fn["name"])
+        if self.exchanges:
+            if self.purpose != "continuation":
+                raise ValueError("tool transcript requires continuation")
+            check_pairs(self.exchanges, names)
+        return self
 
     @field_validator("history", mode="before")
     @classmethod
@@ -37,9 +64,11 @@ class Prompt(Wire, frozen=True, revalidate_instances="always"):
         return self.purpose == "summary"
 
     def input_hash(self) -> bytes:
-        body = self.model_dump(
-            mode="json", exclude={"step_no", "request_no", "call_path", "retry_of"}
-        )
+        # Preserve the 0013 digest for all existing no-tool requests.
+        exclude = {"step_no", "request_no", "call_path", "retry_of"}
+        if not self.tools and not self.exchanges:
+            exclude.update(("tools", "exchanges"))
+        body = self.model_dump(mode="json", exclude=exclude)
         return sha256(
             json.dumps(
                 body, ensure_ascii=False, sort_keys=True, separators=(",", ":")

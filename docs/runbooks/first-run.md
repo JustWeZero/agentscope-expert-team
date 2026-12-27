@@ -27,6 +27,6 @@ pwsh -NoProfile -File deploy/dev/start.ps1
 
 ## 边界与排错
 
-[开发入口](../../deploy/dev/first_run.py)复用[隔离实验夹具](../../tests/P1-13/lab13.py)新建服务和账号，执行端使用 [app.runner.serve](../../app/runner/__init__.py)。仅用于本机开发。正式部署需独立的受保护身份、数据库、对象服务与配置。依次应用迁移至 [0012](../../db/migrations/0012_reasoning.sql)，再为独立账号安装 identity、task、scheduler、checkpoint、model 和 runner 授权。aet_runner 继承调度角色并另获输入、摘要和结果权限。控制面不接收模型密钥或执行池注册密钥。
+[开发入口](../../deploy/dev/first_run.py)复用[隔离实验夹具](../../tests/P1-13/lab13.py)新建服务和账号，执行端使用 [app.runner.serve](../../app/runner/__init__.py)。仅用于本机开发。正式部署需独立的受保护身份、数据库、对象服务与配置。依次应用迁移至 [0015](../design/database.md#升级与回退)，再为独立账号安装 identity、task、scheduler、checkpoint、model 和 runner 授权。aet_runner 继承调度角色并另获输入、摘要和结果权限。控制面不接收模型密钥或执行池注册密钥。默认入口没有绑定工具。仅在独立实验环境按 [P1-15b 复现说明](../../tests/P1-15/b/README.md)创建带合成记录的预置测试版。
 
 未发布专家应检查工作空间与分发。503 应检查 AgentScope 镜像和槽的实测就绪状态。存储不可达时阻止调用。模型拒绝或返回不完整时按[网关契约](../../contracts/models/README.md)核对配置和账本。结果未知时请核对原请求号，避免重复发送。模型会话窗口按本机显存限制，过长的输入可能由服务拒绝。本机上下文上限为 2,048 Token，包含历史、问题、思考和输出。超出时可新建对话。

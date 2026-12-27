@@ -34,6 +34,8 @@ class State(Wire):
     pending: list[Pending]
     watermark: int = Field(ge=0)
     wait_version: int = Field(ge=0, default=0)
+    remaining_ms: int | None = Field(ge=0, default=None)
+    receipts: dict[str, str] = Field(default_factory=dict)
     remaining: int | None = Field(ge=0, default=None)
     credential_refs: list[UUID] = Field(default_factory=list)
     agent_state: dict[str, JsonValue] | None = None
@@ -45,6 +47,8 @@ class State(Wire):
         calls = {c.id: (c.name, c.input) for c in self.pending}
         if len(calls) != len(self.pending) or calls.keys() & self.results.keys():
             raise ValueError("ambiguous pending calls")
+        if not self.receipts.keys() <= calls.keys():
+            raise ValueError("receipt without pending call")
         if self.agent_state is not None:
             from agentscope import __version__
             from agentscope.state import AgentState

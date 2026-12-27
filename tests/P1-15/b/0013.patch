@@ -1,0 +1,371 @@
+--- a/app/checkpoints/__init__.py
++++ b/app/checkpoints/__init__.py
+@@ -93,0 +94,25 @@
++
++
++def _model_result(raw: bytes, request_id: UUID):
++    """Derive the receipt from the exact bytes uploaded, never a caller-supplied hash."""
++    state = State.model_validate_json(raw)
++    if state.context.get("request_id") != str(request_id):
++        raise Blocked("wrong model request")
++    if state.agent_state is None:
++        text = state.context.get("summary")
++        if not isinstance(text, str) or not text.strip() or state.reply_id:
++            raise Blocked("missing summary")
++    else:
++        from agentscope.message import TextBlock
++        from agentscope.state import AgentState
++
++        reply = AgentState.model_validate(state.agent_state).get_reply_message()
++        if (
++            not reply
++            or reply.role != "assistant"
++            or len(reply.content) != 1
++            or not isinstance(reply.content[0], TextBlock)
++        ):
++            raise Blocked("missing model reply")
++        text = reply.content[0].text
++    return request_id, sha256(text.encode()).digest(), state.reply_id
+@@ -223,0 +249 @@
++        request_id: UUID | None = None,
+@@ -235,0 +262,5 @@
++        receipt = (
++            _model_result(data["state"], request_id)
++            if request_id is not None
++            else (None, None, None)
++        )
+@@ -295 +326,3 @@
+-            self._publish(ident, entries, writes, manifest_key, digest, len(body))
++            self._publish(
++                ident, entries, writes, manifest_key, digest, len(body), receipt
++            )
+@@ -316 +349 @@
+-    def _publish(self, ident, entries, writes, manifest, digest, size):
++    def _publish(self, ident, entries, writes, manifest, digest, size, receipt):
+@@ -337,2 +370,5 @@
+-            "INSERT INTO checkpoint VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+-            (*ident, epoch, manifest, size, digest, FORMAT, FRAMEWORK, event),
++            """INSERT INTO checkpoint(scope_id,task_id,attempt_no,call_path,step_no,lease_epoch,
++               manifest_key,bytes,sha256,format_version,framework_version,event_id,
++               request_id,response_hash,reply_id)
++               VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
++            (*ident, epoch, manifest, size, digest, FORMAT, FRAMEWORK, event, *receipt),
+--- a/app/context/__init__.py
++++ b/app/context/__init__.py
+@@ -13 +13 @@
+-    bare = prompt.model_copy(update={"history": [], "summary": None})
++    bare = prompt.model_copy(update={"history": (), "summary": None})
+@@ -32 +32 @@
+-    step = 2
++    step, request = prompt.step_no, prompt.request_no
+@@ -37 +37,6 @@
+-                step_no=step, message=source[:length], summary=previous, compact=True
++                step_no=step,
++                request_no=request,
++                call_path=prompt.call_path,
++                purpose="summary",
++                message=source[:length],
++                summary=previous,
+@@ -46,0 +52 @@
++        request += 1
+@@ -49 +55,6 @@
+-        update={"summary": previous, "history": prompt.history[cut:]}
++        update={
++            "step_no": step,
++            "request_no": request,
++            "summary": previous,
++            "history": prompt.history[cut:],
++        }
+--- a/app/gateway/__init__.py
++++ b/app/gateway/__init__.py
+@@ -112 +112 @@
+-                """SELECT message,input_hash,effort,conversation_id,context_limit FROM revision
++                """SELECT message,effort,conversation_id,context_limit FROM revision
+@@ -125 +125 @@
+-            message, digest, effort, conversation_id, self.limit = row
++            message, effort, conversation_id, self.limit = row
+@@ -156,0 +157,2 @@
++                request_no=1,
++                purpose="initial",
+@@ -162,12 +164,3 @@
+-            return expert, prompt, digest
+-
+-    def context_event(self, kind):
+-        with self.authorized() as scope:
+-            load(self.db, scope, self.msg, self.broker)
+-            self.db.execute(
+-                """INSERT INTO event(scope_id,task_id,attempt_no,lease_epoch,kind)
+-                   VALUES(%s,%s,%s,%s,%s)""",
+-                (*self.key, self.epoch, kind),
+-            )
+-
+-    def _record(self, kind, body=None, reason=None):
++            return expert, prompt
++
++    def _record(self, kind, body=None, reason=None, request_id=None):
+@@ -178,2 +171,3 @@
+-            ) INSERT INTO expert_output SELECT added.*,%s,%s FROM added""",
+-            (*self.key, self.epoch, kind, body, reason),
++            ) INSERT INTO expert_output(scope_id,task_id,attempt_no,event_id,body,failure,final_request_id)
++              SELECT added.*,%s,%s,%s FROM added""",
++            (*self.key, self.epoch, kind, body, reason, request_id),
+@@ -205,2 +199,2 @@
+-                       USING(scope_id,task_id,attempt_no,step_no,lease_epoch)
+-                       WHERE (m.scope_id,m.task_id,m.attempt_no,m.lease_epoch)=(%s,%s,%s,%s)
++                       USING(scope_id,task_id,attempt_no,call_path,step_no,request_id,response_hash)
++                       WHERE (m.scope_id,m.task_id,m.attempt_no,m.revision_no)=(%s,%s,%s,%s)
+@@ -208,2 +202,3 @@
+-                       AND m.step_no=1 AND c.call_path='root'""",
+-                    (*self.key, self.epoch, request_id),
++                       AND m.purpose<>'summary' AND c.call_path='root' AND c.reply_id IS NOT NULL
++                       AND c.response_hash=sha256(convert_to(%s,'UTF8'))""",
++                    (*self.key, self.msg.revision_no, request_id, answer),
+@@ -215,2 +210,2 @@
+-                    """INSERT INTO context_summary(scope_id,root_id,through_root,body)
+-                       VALUES(%s,%s,%s,%s)""",
++                    """INSERT INTO context_summary(scope_id,root_id,through_root,body,request_id)
++                       VALUES(%s,%s,%s,%s,%s)""",
+@@ -222 +217 @@
+-        self._record("task." + state, answer, reason)
++        self._record("task." + state, answer, reason, request_id)
+--- a/app/models/gateway.py
++++ b/app/models/gateway.py
+@@ -6,0 +7 @@
++from hashlib import sha256
+@@ -35,0 +37,41 @@
++    retry_safe: bool = False
++
++
++def register(db, msg, epoch, prompt: Prompt, mode: Mode) -> tuple[UUID, str]:
++    """The execution transaction holds the task lock across lookup and insert."""
++    key = (
++        int(msg.scope_id),
++        int(msg.task_id),
++        msg.revision_no,
++        prompt.call_path,
++        prompt.request_no,
++    )
++    intent = (
++        prompt.step_no,
++        prompt.input_hash(),
++        msg.binding_ref,
++        prompt.purpose,
++        prompt.retry_of,
++    )
++    # Skip the BEFORE INSERT checks for a replay of an already sealed step.
++    # The usual first registration takes one round trip.
++    row = db.execute(
++        """INSERT INTO model_call(scope_id,task_id,revision_no,call_path,request_no,
++               step_no,input_hash,binding_ref,purpose,retry_of,attempt_no,lease_epoch,mode)
++           SELECT %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
++           WHERE NOT EXISTS (SELECT FROM model_call WHERE scope_id=%s AND task_id=%s
++               AND revision_no=%s AND call_path=%s AND request_no=%s)
++           ON CONFLICT DO NOTHING RETURNING request_id""",
++        (*key, *intent, msg.attempt_no, epoch, mode, *key),
++    ).fetchone()
++    if row:
++        return row[0], "sending"
++    row = db.execute(
++        """SELECT request_id,step_no,input_hash,binding_ref,purpose,retry_of
++           FROM model_call WHERE scope_id=%s AND task_id=%s AND revision_no=%s
++             AND call_path=%s AND request_no=%s""",
++        key,
++    ).fetchone()
++    if not row:
++        raise Blocked("ledger_conflict")
++    return row[0], "already_registered" if row[1:] == intent else "ledger_conflict"
+@@ -39,0 +82,3 @@
++    response_hash = None
++    if final and len(final.content) == 1 and isinstance(final.content[0], TextBlock):
++        response_hash = sha256(final.content[0].text.encode()).digest()
+@@ -41,0 +87 @@
++               response_hash=%s,retry_safe=%s,
+@@ -45,0 +92,2 @@
++            response_hash,
++            result.retry_safe,
+@@ -212,0 +261 @@
++            prompt = Prompt.model_validate(prompt)
+@@ -216,16 +265,5 @@
+-                row = db.execute(
+-                    """INSERT INTO model_call(scope_id,task_id,attempt_no,lease_epoch,step_no,binding_ref,mode)
+-                    VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING request_id""",
+-                    (
+-                        scope.scope_id,
+-                        int(msg.task_id),
+-                        msg.attempt_no,
+-                        int(ticket.offer.lease_epoch),
+-                        prompt.step_no,
+-                        msg.binding_ref,
+-                        route.mode,
+-                    ),
+-                ).fetchone()
+-                if not row:
+-                    raise Blocked("already_registered")
+-                result.request_id = row[0]
++                result.request_id, result.outcome = register(
++                    db, msg, int(ticket.offer.lease_epoch), prompt, route.mode
++                )
++            if result.outcome != "sending":
++                return result
+@@ -311 +349,6 @@
+-        key = self.broker.authorize(route).get_secret_value()
++        try:
++            key = self.broker.authorize(route).get_secret_value()
++        except Blocked as exc:
++            # Credential loss during later rechecks can follow a billable POST.
++            result.retry_safe = exc.code == "credential_unavailable"
++            raise
+--- a/app/runner/__init__.py
++++ b/app/runner/__init__.py
+@@ -13 +13 @@
+-from app.checkpoints import Checkpoints
++from app.checkpoints import Checkpoints, State
+@@ -20 +20 @@
+-async def generate(pool, turn, gateway, prompt: Prompt):
++async def generate(pool, turn, gateway, checkpoint, prompt: Prompt):
+@@ -46,3 +46 @@
+-        if chunk.step_no == 2:
+-            turn.context_event("context.compacting")
+-        result = await generate(pool, turn, gateway, chunk)
++        result = await request(chunk)
+@@ -62,10 +60,31 @@
+-        return content[0].text
+-
+-    if not prompt.compact:
+-        prompt, cut = await prepare(prompt, turn.limit, measure, summarize)
+-        if cut:
+-            turn.compaction = (turn.roots[cut - 1], prompt.summary)
+-            turn.context_event("context.compacted")
+-            pool.call("renew", ticket=wire)
+-            renew_at = monotonic() + interval
+-
++        text = content[0].text
++        state = State(
++            context={"request_id": str(result.request_id), "summary": text},
++            results={},
++            pending=[],
++            watermark=int(turn.msg.event_id),
++        )
++        if not checkpoint.save(
++            chunk.step_no, {}, state, chunk.call_path, request_id=result.request_id
++        ):
++            raise Blocked("already_registered")
++        summaries.append(result.request_id)
++        renew()
++        return text
++
++    async def request(candidate):
++        renew()
++        if not checkpoint.begin(
++            candidate.step_no, candidate.input_hash(), candidate.call_path
++        ):
++            raise Blocked("already_registered")
++        return await _call(turn, gateway, candidate, progress, reasoning, renew)
++
++    summaries = []
++    prompt, cut = await prepare(prompt, turn.limit, measure, summarize)
++    if cut:
++        turn.compaction = (turn.roots[cut - 1], prompt.summary, summaries[-1])
++    return prompt, await request(prompt)
++
++
++async def _call(turn, gateway, prompt, progress, reasoning, renew):
+@@ -102 +121 @@
+-        expert, prompt, digest = turn.read()
++        expert, prompt = turn.read()
+@@ -117,2 +135,0 @@
+-        if not checkpoint.begin(1, digest):
+-            return "model_unknown"
+@@ -120 +137 @@
+-        result = await generate(pool, turn, gateway, prompt)
++        prompt, result = await generate(pool, turn, gateway, checkpoint, prompt)
+@@ -137 +154 @@
+-            1,
++            prompt.step_no,
+@@ -139,0 +157,2 @@
++            prompt.call_path,
++            request_id=result.request_id,
+--- a/app/tasks/queries.py
++++ b/app/tasks/queries.py
+@@ -94 +94 @@
+-            LEFT JOIN turn_stats usage USING(scope_id,task_id,attempt_no,lease_epoch)
++            LEFT JOIN turn_stats usage USING(scope_id,task_id)
+@@ -130,2 +130,3 @@
+-        """SELECT CASE WHEN count(*) FILTER(WHERE answer)=0 THEN 0
+-                  ELSE (array_agg(tokens ORDER BY root_id DESC) FILTER (WHERE answer))[1] END,
++        """SELECT CASE WHEN count(*) FILTER(WHERE answer IS NOT FALSE)=0 THEN 0
++                  ELSE (array_agg(CASE WHEN answer THEN tokens END ORDER BY root_id DESC)
++                        FILTER (WHERE answer IS NOT FALSE))[1] END,
+@@ -133 +134 @@
+-                  count(*) FILTER (WHERE compressed), coalesce(bool_or(compressing),false)
++                  count(DISTINCT root_id) FILTER (WHERE compressed), coalesce(bool_or(compressing),false)
+@@ -164 +165 @@
+-            LEFT JOIN turn_stats usage USING(scope_id,task_id,attempt_no,lease_epoch)
++            LEFT JOIN turn_stats usage USING(scope_id,task_id)
+--- a/contracts/models/__init__.py
++++ b/contracts/models/__init__.py
+@@ -2,0 +3,2 @@
++import json
++from hashlib import sha256
+@@ -3,0 +6 @@
++from uuid import UUID
+@@ -5 +8 @@
+-from pydantic import Field
++from pydantic import Field, field_validator
+@@ -12 +15 @@
+-class Prompt(Wire, frozen=True):
++class Prompt(Wire, frozen=True, revalidate_instances="always"):
+@@ -13,0 +17,2 @@
++    request_no: Version
++    purpose: Literal["initial", "summary", "continuation"]
+@@ -15 +20,3 @@
+-    history: list[tuple[Message, Message]] = Field(default_factory=list, repr=False)
++    call_path: str = Field(default="root", pattern=r"^[A-Za-z0-9_-]{1,64}$")
++    retry_of: UUID | None = None
++    history: tuple[tuple[Message, Message], ...] = Field(default=(), repr=False)
+@@ -18 +25,23 @@
+-    compact: bool = False
++
++    @field_validator("history", mode="before")
++    @classmethod
++    def freeze_history(cls, value):
++        if isinstance(value, list):
++            return tuple(
++                tuple(pair) if isinstance(pair, list) else pair for pair in value
++            )
++        return value
++
++    @property
++    def compact(self) -> bool:
++        return self.purpose == "summary"
++
++    def input_hash(self) -> bytes:
++        body = self.model_dump(
++            mode="json", exclude={"step_no", "request_no", "call_path", "retry_of"}
++        )
++        return sha256(
++            json.dumps(
++                body, ensure_ascii=False, sort_keys=True, separators=(",", ":")
++            ).encode()
++        ).digest()
+--- a/db/model_grants.sql
++++ b/db/model_grants.sql
+@@ -2,2 +2,4 @@
+-GRANT SELECT, INSERT(scope_id,task_id,attempt_no,lease_epoch,step_no,binding_ref,mode),
+-    UPDATE(finished_at,outcome,provider_request_id,generation_id,input_tokens,output_tokens,first_ms,provider_ms)
++GRANT SELECT, INSERT(scope_id,task_id,attempt_no,lease_epoch,step_no,binding_ref,mode,
++                     revision_no,call_path,request_no,purpose,retry_of,input_hash),
++    UPDATE(finished_at,outcome,provider_request_id,generation_id,input_tokens,output_tokens,
++           first_ms,provider_ms,response_hash,retry_safe)
+--- a/db/runner_grants.sql
++++ b/db/runner_grants.sql
+@@ -5 +5 @@
+-GRANT SELECT ON turn_stats TO aet_runner;
++GRANT SELECT ON turn_stats, preset_release TO aet_runner;
+--- a/db/task_grants.sql
++++ b/db/task_grants.sql
+@@ -5 +5,3 @@
+-GRANT INSERT ON conversation, root_task, revision, task, attempt, event, outbox, receipt TO aet_tasks;
++GRANT INSERT ON conversation, root_task, revision, task, attempt, outbox, receipt TO aet_tasks;
++REVOKE INSERT ON event FROM aet_tasks;
++GRANT INSERT(scope_id,task_id,attempt_no,kind) ON event TO aet_tasks;

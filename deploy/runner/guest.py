@@ -237,18 +237,53 @@ def agent_session(report):
     from agentscope import __version__
     from agentscope.agent import Agent, InjectionConfig, ReActConfig
     from agentscope.credential import CredentialBase
+    from agentscope.event import (
+        ExternalExecutionResultEvent,
+        ReplyEndEvent,
+        RequireExternalExecutionEvent,
+        ToolResultEndEvent,
+    )
     from agentscope.formatter import OpenAIChatFormatter
-    from agentscope.message import TextBlock, UserMsg
+    from agentscope.message import TextBlock, ToolCallBlock, ToolResultBlock, UserMsg
     from agentscope.model import ChatModelBase, ChatResponse
+    from agentscope.permission import PermissionBehavior, PermissionDecision
+    from agentscope.tool import ToolBase, Toolkit
 
     del os.environ["OPENBLAS_NUM_THREADS"]
     require(__version__ == "2.0.13")
-    report.update(agentscope=__version__, **usage())
+    report.update(agentscope=__version__, external_execution=1, **usage())
 
-    def checked(value, limit=32000):
-        require(isinstance(value, str) and value.strip() and "\0" not in value)
+    def checked(value, limit=32000, *, blank=False):
+        require(
+            isinstance(value, str) and (blank or value.strip()) and "\0" not in value
+        )
         require(len(value) <= limit and len(value.encode()) <= 128000)
         return value
+
+    class ExternalTool(ToolBase):
+        """Only request a platform decision. There is no local implementation."""
+
+        is_read_only = True
+        is_external_tool = True
+        is_concurrency_safe = False
+
+        def __init__(self, definition):
+            super().__init__()
+            require(
+                isinstance(definition, dict) and definition.get("type") == "function"
+            )
+            fn = definition["function"]
+            require(isinstance(fn, dict) and fn["parameters"]["type"] == "object")
+            self.name = checked(fn["name"], 128)
+            self.description = checked(fn["description"])
+            # A parameter schema here would let the framework coerce or correct
+            # model inputs before the platform can verify and authorize them.
+            self.input_schema = {"type": "object", "properties": {}}
+
+        async def check_permissions(self, tool_input, context):
+            return PermissionDecision(
+                behavior=PermissionBehavior.ALLOW, message="Delegate to platform"
+            )
 
     class PlatformModel(ChatModelBase):
         def __init__(self):
@@ -258,60 +293,144 @@ def agent_session(report):
                 self.Parameters(),
                 stream=False,
                 max_retries=0,
-                context_size=65536,
+                # Bound this transport above the maximum frame. The actual
+                # model window and summaries are checked outside the guest.
+                context_size=1024 * 1024,
             )
             self.formatter = OpenAIChatFormatter()
+
+        def prepare(self):
             self.prompt = asyncio.get_running_loop().create_future()
             self.answer = asyncio.get_running_loop().create_future()
 
         async def __call__(self, messages, **kwargs):
-            require(not self.prompt.done() and not kwargs.get("tools"))
-            system, user = messages
+            require(not self.prompt.done())
+            system, user, *history = messages
             require(system.role == "system" and user.role == "user")
             (block,) = user.content
             require(isinstance(block, TextBlock))
+            require(history == agent.state.context[1:])
             self.prompt.set_result(block.text)
-            text = await self.answer
-            return ChatResponse(content=[TextBlock(text=text)], is_last=True)
+            return ChatResponse(content=await self.answer, is_last=True)
 
     task = None
     agent = None
+    names = set()
+
+    async def drive(inputs, consumed):
+        events = []
+        async for event in agent.reply_stream(inputs):
+            if isinstance(event, ToolResultEndEvent):
+                require(
+                    event.reply_id == agent.state.reply_id and event.state == "success"
+                )
+                consumed.append(event.tool_call_id)
+            elif isinstance(event, (RequireExternalExecutionEvent, ReplyEndEvent)):
+                events.append(event.model_dump(mode="json"))
+        (event,) = events
+        require(event["reply_id"] == agent.state.reply_id)
+        if event["type"] == "REPLY_END":
+            require(event["finished_reason"] == "completed")
+        return event
+
+    async def begin(inputs):
+        nonlocal task
+        model = agent.model
+        model.prepare()
+        consumed = []
+        task = asyncio.create_task(drive(inputs, consumed))
+        await asyncio.wait([model.prompt, task], return_when=asyncio.FIRST_COMPLETED)
+        if task.done():
+            await task
+            raise ValueError
+        return {"kind": "model", "message": model.prompt.result()}, consumed
 
     async def exchange(request):
-        nonlocal agent, task
+        nonlocal agent, names
         if task is None and request.get("op") in ("read", "write"):
             return command(request)
-        if request.keys() == {"op", "name", "instructions", "message"}:
+        if request.keys() in (
+            {"op", "name", "instructions", "message"},
+            {"op", "name", "instructions", "message", "tools"},
+        ):
             require(request["op"] == "infer" and task is None)
             message = UserMsg(name="user", content=checked(request["message"]))
-            model = PlatformModel()
+            definitions = request.get("tools", [])
+            require(isinstance(definitions, list))
+            tools = [ExternalTool(t) for t in definitions]
+            names = {tool.name for tool in tools}
+            require(len(names) == len(tools))
             agent = Agent(
                 checked(request["name"], 256),
                 checked(request["instructions"], 4096),
-                model,
-                react_config=ReActConfig(max_iters=1),
+                PlatformModel(),
+                toolkit=Toolkit(tools=tools),
+                react_config=ReActConfig(max_iters=2**31 - 1 if tools else 1),
                 injection_config=InjectionConfig(inject_runtime_state=False),
             )
-            task = asyncio.create_task(agent.reply(message))
-            await asyncio.wait(
-                [model.prompt, task], return_when=asyncio.FIRST_COMPLETED
+            prompt, consumed = await begin(message)
+            require(not consumed)
+            return prompt
+        if request.get("op") == "feedback":
+            require(request.keys() == {"op", "reply_id", "results"})
+            require(task is not None and task.done())
+            require(request["reply_id"] == agent.state.reply_id)
+            (call,) = agent.state.get_awaiting_tool_calls(agent.name)
+            (result,) = request["results"]
+            require(isinstance(result, dict))
+            require(result.keys() == {"role", "tool_call_id", "content"})
+            require(result["role"] == "tool" and result["tool_call_id"] == call.id)
+            prompt, consumed = await begin(
+                ExternalExecutionResultEvent(
+                    reply_id=agent.state.reply_id,
+                    execution_results=[
+                        ToolResultBlock(
+                            id=call.id,
+                            name=call.name,
+                            output=checked(result["content"]),
+                            state="success",
+                        )
+                    ],
+                )
             )
-            require(model.prompt.done() and not task.done())
-            return {"kind": "model", "message": model.prompt.result()}
-        require(request.keys() == {"op", "text"} and request["op"] == "complete")
-        require(task is not None and not task.done() and not agent.model.answer.done())
-        agent.model.answer.set_result(checked(request["text"]))
-        reply = await task
+            require(consumed == [call.id])
+            return {
+                **prompt,
+                "reply_id": agent.state.reply_id,
+                "agent_state": agent.state.model_dump(mode="json"),
+                "consumed": consumed,
+            }
+        require(request.get("op") == "complete")
         require(
-            reply.finished_reason == "completed" and reply.id == agent.state.reply_id
+            request.keys()
+            == ({"op", "text", "tool_calls"} if names else {"op", "text"})
         )
-        (block,) = reply.content
-        require(isinstance(block, TextBlock) and block.text == request["text"])
+        require(task is not None and not task.done() and not agent.model.answer.done())
+        text = request["text"]
+        calls = request.get("tool_calls", [])
+        require(isinstance(calls, list))
+        blocks = (
+            [] if text == "" else [TextBlock(text=checked(text, blank=bool(calls)))]
+        )
+        if calls:
+            (item,) = calls
+            fn = item["function"]
+            require(item["type"] == "function" and fn["name"] in names)
+            blocks.append(
+                ToolCallBlock(id=item["id"], name=fn["name"], input=fn["arguments"])
+            )
+        require(blocks)
+        agent.model.answer.set_result(blocks)
+        event = await task
+        require(
+            event["type"] == ("REQUIRE_EXTERNAL_EXECUTION" if calls else "REPLY_END")
+        )
         return {
             "kind": "candidate",
-            "text": block.text,
+            "text": text,
             "agent_state": agent.state.model_dump(mode="json"),
-            "reply_id": reply.id,
+            "reply_id": agent.state.reply_id,
+            **({"event": event} if names else {}),
         }
 
     # The reply stays suspended while the outer loop handles watchdog pings.
@@ -350,7 +469,14 @@ def serve(report, dispatch):
             else:
                 require(active)
                 result = dispatch(request)
-        except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
+        except (
+            OSError,
+            KeyError,
+            TypeError,
+            ValueError,
+            RecursionError,
+            subprocess.SubprocessError,
+        ):
             result = {"error": "denied"}
         print(json.dumps(result, ensure_ascii=False, separators=(",", ":")), flush=True)
 

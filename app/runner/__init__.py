@@ -1,4 +1,4 @@
-"""One native, tool-free turn. No authority or model credentials in the guest."""
+"""One native expert task, with durable inference and read-only tool steps. No authority or model credentials in the guest."""
 
 import asyncio
 from contextlib import suppress
@@ -13,11 +13,16 @@ from app.checkpoints import Blocked as CheckpointError
 from app.checkpoints import Checkpoints, State
 from app.context import prepare
 from app.gateway import ModelRequest, Turn, failure, verified_state
-from app.models.gateway import prompt_size
+from app.gateway.candidate import verified_turn
+from app.models.gateway import assistant_message, prompt_size
+from app.tools import Denied, check_prompt
 from contracts.models import Blocked, Prompt
 
+from .budget import Budget, Exhausted
+from .tools import feedback, invoke, seal
 
-async def generate(pool, turn, gateway, checkpoint, prompt: Prompt):
+
+async def generate(pool, turn, gateway, checkpoint, prompt: Prompt, budget, previous):
     wire = turn.ticket.model_dump(mode="json")
     interval = pool.hello["interval"]
     renew_at = monotonic() + interval
@@ -29,7 +34,8 @@ async def generate(pool, turn, gateway, checkpoint, prompt: Prompt):
             renew_at = monotonic() + interval
 
     def progress(frame):
-        turn.progress(frame)
+        if not prompt.tools:
+            turn.progress(frame)
         renew()
 
     def reasoning(part):
@@ -40,6 +46,8 @@ async def generate(pool, turn, gateway, checkpoint, prompt: Prompt):
         renew()
         with turn.authorized() as scope:
             expert, route = load(turn.db, scope, turn.msg, turn.broker)
+            if candidate.tools:
+                check_prompt(turn.db, scope, expert, candidate, turn.msg)
         return await prompt_size(turn.broker, route, expert, candidate, turn.limit)
 
     async def summarize(chunk):
@@ -64,6 +72,19 @@ async def generate(pool, turn, gateway, checkpoint, prompt: Prompt):
             pending=[],
             watermark=int(turn.msg.event_id),
         )
+        if previous:
+            # The summary is a separate request. Preserve the still-pending
+            # agent state and receipt until a continuation is itself sealed.
+            state = previous.model_copy(
+                update={
+                    "context": {
+                        **previous.context,
+                        **state.context,
+                        "pending_request_id": previous.context["request_id"],
+                    }
+                }
+            )
+        budget.stamp(state)
         if not checkpoint.save(
             chunk.step_no, {}, state, chunk.call_path, request_id=result.request_id
         ):
@@ -75,15 +96,27 @@ async def generate(pool, turn, gateway, checkpoint, prompt: Prompt):
     async def request(candidate):
         renew()
         if not checkpoint.begin(
-            candidate.step_no, candidate.input_hash(), candidate.call_path
+            candidate.step_no,
+            candidate.input_hash(),
+            candidate.call_path,
+            on_begin=budget.charge,
         ):
             raise Blocked("already_registered")
-        return await _call(turn, gateway, candidate, progress, reasoning, renew)
+        budget.check()
+        try:
+            async with asyncio.timeout(budget.deadline - monotonic()):
+                return await _call(turn, gateway, candidate, progress, reasoning, renew)
+        except TimeoutError:
+            raise Exhausted from None
 
     summaries = []
+    budget.check()
+    if budget.used and budget.used >= budget.max_steps:
+        raise Exhausted
     prompt, cut = await prepare(prompt, turn.limit, measure, summarize)
     if cut:
         turn.compaction = (turn.roots[cut - 1], prompt.summary, summaries[-1])
+        del turn.roots[:cut]
     return prompt, await request(prompt)
 
 
@@ -112,13 +145,34 @@ async def _call(turn, gateway, prompt, progress, reasoning, renew):
                 await job
 
 
-async def execute(pool, db, gateway, store, ticket):
+def _save_generation(
+    turn, checkpoint, prompt, state, request_id, text, previous, binding, budget
+):
+    def publish(scope):
+        if prompt.tools:
+            seal(turn, scope, state, prompt.step_no, request_id, previous, binding)
+        if not state.pending:
+            budget.check()
+            turn.publish(scope, answer=text, request_id=request_id)
+
+    return checkpoint.save(
+        prompt.step_no,
+        {},
+        state,
+        prompt.call_path,
+        request_id=request_id,
+        on_publish=publish,
+    )
+
+
+async def execute(pool, db, gateway, store, ticket, *, limits=None):
     turn = Turn(db, pool.holder, ticket, gateway.broker)
     checkpoint = Checkpoints(db, pool.holder, ticket, store)
     wire = ticket.model_dump(mode="json")
     handle = None
     try:
         expert, prompt = turn.read()
+        budget = Budget(turn, **(limits or {}))
         message = prompt.message
         store.client.head_bucket(Bucket=store.bucket)
         handle, _ = pool.call("open", ticket=wire)
@@ -129,39 +183,99 @@ async def execute(pool, db, gateway, store, ticket):
                 name=expert.name,
                 instructions=expert.instructions,
                 message=message,
+                **({"tools": list(prompt.tools)} if prompt.tools else {}),
             )
         )
         if request.message != message:
             return "invalid_candidate"
         pool.call("renew", ticket=wire)
-        prompt, result = await generate(pool, turn, gateway, checkpoint, prompt)
-        response = result.response
-        if result.outcome != "completed" or not response or not response.is_last:
-            return failure(result.outcome)
-        if len(response.content) != 1 or not isinstance(response.content[0], TextBlock):
-            return "tool_denied"
-        text = response.content[0].text
-        if not text.strip() or len(text) > 32000:
-            return "invalid_candidate"
-        candidate = pool.call("complete", handle=handle, text=text)
-        state = verified_state(
-            candidate, expert, result.request_id, message, text, int(turn.msg.event_id)
-        )
-        pool.call("renew", ticket=wire)
-        pool.call("release", handle=handle)
-        handle = None
-        if not checkpoint.save(
-            prompt.step_no,
-            {},
-            state,
-            prompt.call_path,
-            request_id=result.request_id,
-            on_publish=lambda scope: turn.publish(
-                scope, answer=text, request_id=result.request_id
-            ),
-        ):
-            return "model_unknown"
-        return "done"
+        previous = None
+        while True:
+            prompt, result = await generate(
+                pool, turn, gateway, checkpoint, prompt, budget, previous
+            )
+            response = result.response
+            if result.outcome != "completed" or not response or not response.is_last:
+                return failure(result.outcome)
+            assistant = assistant_message(response.content)
+            calls = assistant.get("tool_calls", [])
+            text = assistant["content"] or ""
+            binding = None
+            if calls:
+                if len(calls) != 1 or calls[0]["function"]["name"] not in turn.tools:
+                    return "tool_denied"
+                binding = turn.tools[calls[0]["function"]["name"]]
+            if (not calls and not text.strip()) or len(text) > 32000:
+                return "invalid_candidate"
+            candidate = pool.call(
+                "complete",
+                handle=handle,
+                text=text,
+                **({"tool_calls": calls} if prompt.tools else {}),
+            )
+            if prompt.tools:
+                state = verified_turn(
+                    candidate,
+                    expert,
+                    result.request_id,
+                    message,
+                    [*prompt.exchanges, assistant],
+                    int(turn.msg.event_id),
+                    binding.source if binding else None,
+                    previous,
+                )
+            else:
+                state = verified_state(
+                    candidate,
+                    expert,
+                    result.request_id,
+                    message,
+                    text,
+                    int(turn.msg.event_id),
+                )
+            budget.stamp(state)
+            pool.call("renew", ticket=wire)
+            if not state.pending:
+                pool.call("release", handle=handle)
+                handle = None
+
+            if not _save_generation(
+                turn,
+                checkpoint,
+                prompt,
+                state,
+                result.request_id,
+                text,
+                previous,
+                binding,
+                budget,
+            ):
+                return "model_unknown"
+            if not state.pending:
+                return "done"
+            pool.call("renew", ticket=wire)
+            previous = invoke(
+                turn, checkpoint, budget, prompt.step_no + 1, binding, state
+            )
+            if previous is None:
+                return "waiting"
+            budget.check()
+            if budget.used >= budget.max_steps:
+                raise Exhausted
+            exchanges = feedback(pool, handle, previous)
+            pool.call("renew", ticket=wire)
+            prompt = prompt.model_copy(
+                update={
+                    "step_no": prompt.step_no + 2,
+                    "request_no": prompt.request_no + 1,
+                    "purpose": "continuation",
+                    "exchanges": exchanges,
+                }
+            )
+    except Exhausted:
+        return "budget_exhausted"
+    except Denied:
+        return "tool_denied"
     except Blocked as exc:
         return failure(exc.code)
     except (CheckpointError, BotoCoreError, ClientError):
@@ -178,13 +292,13 @@ async def execute(pool, db, gateway, store, ticket):
                 pool.call("release", handle=handle)
 
 
-def run_once(pool, db, gateway, store):
+def run_once(pool, db, gateway, store, *, limits=None):
     ticket = pool.claim()
     if ticket is None:
         return None
     started = monotonic()
-    outcome = asyncio.run(execute(pool, db, gateway, store, ticket))
-    if outcome != "done":
+    outcome = asyncio.run(execute(pool, db, gateway, store, ticket, limits=limits))
+    if outcome not in ("done", "waiting"):
         try:
             turn = Turn(db, pool.holder, ticket, gateway.broker)
             with turn.authorized() as scope:
@@ -202,10 +316,10 @@ def run_once(pool, db, gateway, store):
     }
 
 
-def serve(pool, db, gateway, store, stop, on_result):
+def serve(pool, db, gateway, store, stop, on_result, *, limits=None):
     """One trusted driver per slot. Retire a broken pool without replaying a turn."""
     while not stop.is_set():
-        result = run_once(pool, db, gateway, store)
+        result = run_once(pool, db, gateway, store, limits=limits)
         if result:
             on_result(**result)
         else:

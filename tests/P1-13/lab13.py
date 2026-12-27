@@ -26,7 +26,7 @@ from peer import peer
 
 from app.catalog.presets import publish
 from app.checkpoints import Store
-from app.models.broker import Broker, Connection
+from app.models.broker import ENDPOINT, Broker, Connection
 from app.models.gateway import Gateway
 from app.runner.pool import Pool
 from app.storage import Scope, migrate
@@ -41,7 +41,23 @@ def emit(case, **data):
     )
 
 
-def connect_model(scope, mode, server=None, stream=True):
+def connect_model(scope, mode, server=None, stream=True, *, deepseek_key_file=None):
+    if deepseek_key_file is not None:
+        if mode != "live":
+            raise ValueError("DeepSeek requires an explicit live run")
+        key = SecretStr(Path(deepseek_key_file).read_text("utf-8-sig").strip())
+        route = Connection(
+            scope,
+            uuid4(),
+            "deepseek",
+            "deepseek-flash",
+            mode,
+            ENDPOINT,
+            uuid4(),
+            stream,
+            stream,
+        )
+        return Broker(mode, [(route, key)]), route
     if mode == "deterministic":
         route = Connection(scope, uuid4(), "fixture", "fixed", "deterministic")
         return Broker(mode, [(route, None)]), route
@@ -78,7 +94,7 @@ def connect_model(scope, mode, server=None, stream=True):
 
 
 @contextmanager
-def lab(mode, *, lease=30, owner_password=None):
+def lab(mode, *, lease=30, owner_password=None, tools=(), deepseek_key_file=None):
     assert __debug__
     image = (ROOT / "deploy/runner/offline/runner-amd64.id").read_text().strip()
     lab_env.OUT = HERE / ".runtime" / lab_env.POOL
@@ -123,11 +139,13 @@ def lab(mode, *, lease=30, owner_password=None):
             peer() if mode == "controlled" else nullcontext() as server,
         ):
             applied = migrate.migrate(admin)
-            assert applied[-4:] == [
+            assert applied[-6:] == [
                 "0010_conversations.sql",
                 "0011_context.sql",
                 "0012_reasoning.sql",
                 "0013_requests.sql",
+                "0014_tools.sql",
+                "0015_tool_display.sql",
             ] and not migrate.migrate(admin)
             emit("migrated", versions=applied)
             f = lab_env.live.fixture
@@ -153,8 +171,12 @@ def lab(mode, *, lease=30, owner_password=None):
             admin.execute("INSERT INTO queue_policy VALUES(1,1,true,20,1,'sandbox')")
             runner = make_conninfo(dsn, user="aet_runner", password=password)
             scope = Scope(1, 1, 1, 1)
-            broker, route = connect_model(scope, mode, server)
-            expert = publish(admin, scope, broker, route, context_limit=2048)
+            broker, route = connect_model(
+                scope, mode, server, deepseek_key_file=deepseek_key_file
+            )
+            expert = publish(
+                admin, scope, broker, route, context_limit=2048, tools=tools
+            )
             store = Store(storage["client"](), os.environ["TEST_P112_BUCKET"])
             with (
                 lab_env.live.control(auth, tasks, emit) as base,

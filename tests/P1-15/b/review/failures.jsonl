@@ -1,0 +1,4 @@
+{"case":"manual_qwen","task":3,"model":"Qwen3.5-9B","field":"details","history":1,"state":"done","input_tokens":1159,"output_tokens":9,"activity":[],"compressions":0,"observed":"只返回描述性文字，未调用工具，未给出编号。任务终态不代表工具场景通过。","followup":"deepseek.jsonl、interactive.jsonl。模型与准备材料均调整，不能单独归因于模型。"}
+{"case":"docker_interruption","utc":"2026-12-27T15:45:08.317400+00:00","phase":"lab startup before inference","sandbox":"created, never started","postgres":"restarted only interrupted test database to verify","model_calls":0,"tool_calls":0,"checkpoints":0,"followup":"deepseek.jsonl"}
+{"case":"fast_commit","budget_ms":1,"posts":0,"ledger":["initial","cancelled"],"observed":"极短预算可能在请求登记后、发出前耗尽。原夹具错误地假设一定在登记前耗尽。","fix":"在步骤意图提交后添加仅限该用例的延迟，固定触发登记前停止。"}
+{"case":"fixture","error":"NameError: begin_step","fix":"在该用例内定义延迟函数，以实际步骤意图提交为界。"}

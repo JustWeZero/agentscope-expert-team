@@ -69,6 +69,8 @@ def upgrade(db):
         "0011_context.sql",
         "0012_reasoning.sql",
         "0013_requests.sql",
+        "0014_tools.sql",
+        "0015_tool_display.sql",
     ] and not migrate.migrate(db)
     emit(
         "upgraded",

@@ -51,7 +51,7 @@ uv run --frozen python -m app.sandbox check --context desktop-linux --pool $pool
 uv run --frozen python -m tests.P1-13.guest.check --context desktop-linux --arch amd64 --agent-image $image
 ```
 
-`check` 的 `ready.agentscope` 必须是 `2.0.13`。第二条检查直接启动隔离容器，用固定的协议输入验证 AgentState、重复请求拒绝、看门狗过期、基础模式与容器清理。它不访问模型和调度服务。当前只在 AMD64 原生架构验证了单专家镜像。
+`check` 的 `ready.agentscope` 必须是 `2.0.13`，`ready.external_execution` 必须是 `1`。第二条检查直接启动隔离容器，用固定的协议输入验证 AgentState、重复请求拒绝、看门狗过期、基础模式与容器清理。它不访问模型和调度服务。当前只在 AMD64 原生架构验证了单专家镜像。
 
 ## 启动与停止
 
@@ -82,8 +82,9 @@ uv run --frozen python -m app.sandbox serve --context desktop-linux --pool $pool
 
 单专家模式禁用 Shell 和 `finish`。受信驱动可在推理开始前按原有授权写入、读回和恢复文件。模型凭据、请求地址和调度票据留在容器外。[开发入口](../../docs/runbooks/first-run.md)通过 [serve](../../app/runner/__init__.py) 调用私有协议。
 
-1. 领取并打开环境后，发送 `infer`，附 `handle`、`name`、`instructions` 和 `message`。AgentScope 的模型适配器只发出一次 `{"kind":"model","message":"…"}`。等待期间仍处理看门狗心跳。平台负责核对消息并调用绑定的网关。
-2. 网关成功后才发送 `complete`，附 `handle` 和完整的 `text`。输入和答复各限 32,000 字符、128,000 字节。同一个 Agent 返回候选 `kind=candidate`、`text`、`agent_state` 和 `reply_id`。只有平台能提交步骤与任务终态。
-3. 用 `release` 销毁本分配。在平台提交终态后调用 `detach`，附原 `ticket`。若槽仍占用或原票据仍有效，池拒绝清空槽位。监控已确认失权并清理时重复调用安全。随后可以继续 `claim`。
+1. 领取并打开环境后，发送 `infer`，附 `handle`、`name`、`instructions` 和 `message`。有工具时附获准的 `tools`。AgentScope 通过 `reply_stream` 产生首个模型请求 `{"kind":"model","message":"…"}`。等待期间仍处理看门狗心跳。平台核对消息并调用绑定的网关。
+2. 网关成功后才发送 `complete`，附 `handle` 和完整的 `text`。输入和答复各限 32,000 字符、128,000 字节。同一个 Agent 返回候选 `kind=candidate`、`text`、`agent_state` 和 `reply_id`。有工具的会话还要传入 `tool_calls`，每次可含零或一项，并核对返回的外部执行或回合结束事件。
+3. 容器内的外部工具只接收 JSON 对象。这样可防止框架在事件发出前按参数类型自行纠错。平台向模型声明完整约束，按网关原始参数[逐块核对](../../app/gateway/candidate.py)事件与状态，保存待办，再复查权限并执行。仅在保存并读回结果后，向当前 `handle` 发送 `feedback`，附原 `reply_id` 与按调用 ID 匹配的 `results`。核对消费状态后才允许下一次网关推理。容器不执行查询，不能提交步骤与任务终态。
+4. 用 `release` 销毁本分配。在平台提交终态后调用 `detach`，附原 `ticket`。若槽仍占用或原票据仍有效，池拒绝清空槽位。监控已确认失权并清理时重复调用安全。随后可以继续 `claim`。
 
 双架构的 Windows 验证与麒麟实机状态见[验收记录](../../tests/P1-10/README.md)。

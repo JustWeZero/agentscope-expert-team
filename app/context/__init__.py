@@ -1,4 +1,4 @@
-"""Compact only completed turns. Keep the newest exchange verbatim when it fits."""
+"""Compact completed turns only. Keep this task's entire tool transcript intact."""
 
 from contracts.models import Blocked, Prompt
 
@@ -8,10 +8,10 @@ async def prepare(prompt, limit, measure, summarize):
     if not limit:
         return prompt, 0
     cost = await measure(prompt)
-    if cost * 10 < limit * 7:
+    reserve = {"high": 448, "medium": 256, "low": 128}.get(prompt.effort, 64)
+    if cost * 10 < limit * 7 and cost + reserve <= limit:
         return prompt, 0
     bare = prompt.model_copy(update={"history": (), "summary": None})
-    reserve = {"high": 448, "medium": 256, "low": 128}.get(prompt.effort, 64)
     if not prompt.history:
         if cost + reserve > limit:
             raise Blocked("context_full")
@@ -22,7 +22,7 @@ async def prepare(prompt, limit, measure, summarize):
     cut = len(prompt.history)
     if cut > 1:
         recent = bare.model_copy(update={"history": prompt.history[-1:]})
-        if (await measure(recent) + 256) * 10 < limit * 7:
+        if (await measure(recent) + max(reserve, 256)) * 10 < limit * 7:
             cut -= 1
 
     # Pack the prior summary and contiguous portions of the older exchanges.
@@ -47,7 +47,17 @@ async def prepare(prompt, limit, measure, summarize):
             length = int(length * (limit - 288) / size)
             if length < 1:
                 raise Blocked("context_full")
-        previous = await summarize(chunk)
+        try:
+            previous = await summarize(chunk)
+        except Blocked as error:
+            # No unsealed summary can replace history. Never mask an unknown
+            # request, expired lease or binding failure as a size error.
+            if (
+                error.code == "summary_failed"
+                and await measure(prompt) + reserve > limit
+            ):
+                raise Blocked("context_full") from None
+            raise
         step += 1
         request += 1
         source = source[length:].lstrip()
