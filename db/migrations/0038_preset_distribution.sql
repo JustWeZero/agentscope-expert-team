@@ -43,15 +43,28 @@ CREATE TABLE preset_receiver (
     FOREIGN KEY (source_scope,agent_id,version) REFERENCES agent_publication
 );
 
-CREATE VIEW preset_source AS
+CREATE VIEW preset_author WITH (security_barrier=true) AS
+    SELECT u.scope_id,u.org_id,u.workspace_id,u.principal_id,
+           u.enabled AND w.archived_at IS NULL AND (o.is_owner OR o.is_admin) AND w.kind='personal' AS active
+    FROM membership u JOIN workspace w USING(org_id,workspace_id) JOIN principal o USING(org_id,principal_id);
+
+CREATE VIEW preset_model WITH (security_barrier=true) AS
+    SELECT b.scope_id,b.resource_id,b.version,b.context_limit,m.binding_ref AS route_ref,
+           m.content_hash AS signature,e.content_hash AS agent_hash,ab.revision,
+           b.revoked_at IS NULL AND e.revoked_at IS NULL AND m.revoked_at IS NULL
+            AND b.mode='live' AND s.status='published'
+            AND pin.tool_refs='[]'::jsonb AND pin.skill_refs='[]'::jsonb AS active
+    FROM model_binding b
+    JOIN agent_binding ab USING(scope_id,resource_id,version)
+    JOIN resource_version e USING(scope_id,resource_id,version)
+    JOIN resource_version m ON (m.scope_id,m.resource_id,m.version)=(b.scope_id,b.model_id,b.model_version)
+    JOIN model_release s ON (s.scope_id,s.route_ref)=(m.scope_id,m.binding_ref)
+    JOIN capability_expert_pin pin ON (pin.scope_id,pin.expert_id,pin.expert_version)=(b.scope_id,b.resource_id,b.version);
+
+CREATE VIEW preset_source WITH (security_barrier=true) AS
     SELECT p.scope_id AS source_scope,p.agent_id,p.version,p.resource_id,d.kind,r.name,r.content,
-           u.org_id,u.workspace_id,u.principal_id,b.context_limit,m.binding_ref AS route_ref,
-           m.content_hash AS signature,e.content_hash AS agent_hash,
-           (p.disabled_at IS NULL AND b.revoked_at IS NULL AND m.revoked_at IS NULL
-            AND e.revoked_at IS NULL AND u.enabled AND w.archived_at IS NULL AND (o.is_owner OR o.is_admin)
-            AND b.mode='live' AND w.kind='personal' AND s.status='published'
-            AND p.source_revision=ab.revision
-            AND pin.tool_refs='[]'::jsonb AND pin.skill_refs='[]'::jsonb
+           u.org_id,u.workspace_id,u.principal_id,b.context_limit,b.route_ref,b.signature,b.agent_hash,
+           (p.disabled_at IS NULL AND u.active AND b.active AND p.source_revision=b.revision
             AND NOT EXISTS (
                 SELECT FROM native_binding x JOIN resource_version v
                     ON (v.scope_id,v.resource_id,v.version)=(x.scope_id,x.tool_id,x.tool_version)
@@ -60,17 +73,10 @@ CREATE VIEW preset_source AS
             )) AS available
     FROM agent_publication p JOIN agent_draft d USING(scope_id,agent_id)
     JOIN agent_draft_revision r ON (r.scope_id,r.agent_id,r.revision)=(p.scope_id,p.agent_id,p.source_revision)
-    JOIN membership u ON u.scope_id=p.scope_id
-    JOIN workspace w ON (w.org_id,w.workspace_id)=(u.org_id,u.workspace_id)
-    JOIN principal o ON (o.org_id,o.principal_id)=(u.org_id,u.principal_id)
-    JOIN model_binding b ON (b.scope_id,b.resource_id,b.version)=(p.scope_id,p.resource_id,p.version)
-    JOIN agent_binding ab ON (ab.scope_id,ab.resource_id,ab.version)=(b.scope_id,b.resource_id,b.version)
-    JOIN resource_version e ON (e.scope_id,e.resource_id,e.version)=(b.scope_id,b.resource_id,b.version)
-    JOIN resource_version m ON (m.scope_id,m.resource_id,m.version)=(b.scope_id,b.model_id,b.model_version)
-    JOIN model_release s ON (s.scope_id,s.route_ref)=(m.scope_id,m.binding_ref)
-    JOIN capability_expert_pin pin ON (pin.scope_id,pin.expert_id,pin.expert_version)=(b.scope_id,b.resource_id,b.version);
+    JOIN preset_author u ON u.scope_id=p.scope_id
+    JOIN preset_model b ON (b.scope_id,b.resource_id,b.version)=(p.scope_id,p.resource_id,p.version);
 
-CREATE VIEW preset_entitlement AS
+CREATE VIEW preset_entitlement WITH (security_barrier=true) AS
     SELECT s.*,w.workspace_id AS target
     FROM preset_source s JOIN workspace w USING(org_id)
     WHERE s.available AND w.archived_at IS NULL AND EXISTS (
