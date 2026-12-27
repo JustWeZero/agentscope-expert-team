@@ -1,0 +1,8 @@
+{"case": "environment", "postgres": 150020, "migrations": ["0001_initial.sql", "0002_identity.sql", "0003_revision_message.sql", "0004_dispatch.sql", "0005_sandbox.sql", "0006_checkpoints.sql", "0007_models.sql", "0008_expert.sql", "0009_turns.sql", "0010_conversations.sql", "0011_context.sql", "0012_reasoning.sql", "0013_requests.sql", "0014_tools.sql", "0015_tool_display.sql", "0016_registration.sql", "0017_recovery.sql", "0018_activity.sql", "0019_public_signup.sql", "0020_spaces.sql", "0021_personal_keys.sql", "0022_settings.sql", "0023_personal_models.sql", "0024_variables.sql", "0025_recovery.sql", "0026_space_models.sql", "0027_native_tools.sql", "0028_capabilities.sql", "0029_batch_results.sql"]}
+{"case": "demotion", "task": "1", "replies": [{"error": "invalid_arguments"}, {"allowed": true}, {"error": "denied", "status": 403, "reason": "preset_forbidden"}], "unchanged": true, "preset_version": 1, "denied_audits": 1, "personal": "ctrl_enter"}
+{"case": "probe_disabled", "binding": "denied", "visible": false}
+{"case": "read", "calls": 4}
+{"case": "memory", "stale_write": "version_conflict"}
+{"case": "question", "answered": 1, "duplicate": 409, "task": "4"}
+{"case": "revocation", "authorized_then_denied": ["ask_user", "calculate", "check_preset_edit", "current_date", "file_command", "file_edit", "file_list", "file_read", "file_search", "history", "inbox", "recall", "remember"], "fresh_declarations": 0}
+{"case": "PASS"}
