@@ -202,7 +202,7 @@ def publish(db, key, body, content, *, writer=None, call_id=None):
         raise Rejected(422, "invalid_mime", "仅支持修改 UTF-8 文本。")
     version(db, key, body.expected_version)
     if not db.execute(
-        """SELECT FROM work_version WHERE (scope_id,root_id,file_id,version)=(%s,%s,%s,%s)
+        """SELECT 1 FROM work_version WHERE (scope_id,root_id,file_id,version)=(%s,%s,%s,%s)
            AND NOT conflict""",
         (*key, body.expected_version),
     ).fetchone():
@@ -210,7 +210,7 @@ def publish(db, key, body, content, *, writer=None, call_id=None):
     if body.merge_version is not None:
         version(db, key, body.merge_version)
         if not db.execute(
-            """SELECT FROM work_version WHERE (scope_id,root_id,file_id,version)=(%s,%s,%s,%s)
+            """SELECT 1 FROM work_version WHERE (scope_id,root_id,file_id,version)=(%s,%s,%s,%s)
                AND conflict AND merged_into IS NULL""",
             (*key, body.merge_version),
         ).fetchone():
