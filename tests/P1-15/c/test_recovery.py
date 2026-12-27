@@ -16,6 +16,7 @@ from app.catalog.presets import publish
 from app.checkpoints import Checkpoints
 from app.gateway import Turn
 from app.gateway.candidate import verified_turn
+from app.gateway.candidate import verify_feedback
 from app.models.broker import Broker, Connection
 from app.models.gateway import assistant_hash, register
 from app.runner.budget import Budget
@@ -175,3 +176,45 @@ def test_upgrade_live_pending():
             db.execute(sql, (turn.epoch,))
         with current.authorized():
             assert db.execute(sql, (current.epoch,)).rowcount == 1
+
+
+def test_new_agent_resumes_one_external_result():
+    request = dict(
+        op="infer",
+        name="test",
+        instructions="Only test.",
+        message="Read",
+        tools=[TOOL.declaration()],
+    )
+    saved = {}
+
+    def before(dispatch):
+        dispatch(request)
+        saved.update(dispatch(dict(op="complete", text="", tool_calls=[CALL])))
+
+    run_guest(before)
+    from types import SimpleNamespace
+
+    state = verified_turn(
+        saved, SimpleNamespace(name="test"), uuid4(), "Read", [MESSAGE], 1, "source"
+    )
+    state.receipts = {"call-a": "123"}
+    item = dict(role="tool", tool_call_id="call-a", content="123")
+
+    def after(dispatch):
+        resumed = dict(request, agent_state=state.agent_state)
+        with pytest.raises(ValueError):
+            dispatch(dict(resumed, message="other"))
+        assert dispatch(resumed) == {"reply_id": state.reply_id, "call_id": "call-a"}
+        with pytest.raises(ValueError):
+            dispatch(resumed)
+        with pytest.raises(ValueError):
+            dispatch(dict(op="feedback", reply_id="other", results=[item]))
+        event = dict(op="feedback", reply_id=state.reply_id, results=[item])
+        verify_feedback(dispatch(event), state, [MESSAGE, item])
+        with pytest.raises(ValueError):
+            dispatch(event)
+        result = dispatch(dict(op="complete", text="123", tool_calls=[]))
+        assert result["reply_id"] == state.reply_id
+
+    run_guest(after)

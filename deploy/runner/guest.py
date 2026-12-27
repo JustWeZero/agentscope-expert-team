@@ -247,6 +247,7 @@ def agent_session(report):
     from agentscope.message import TextBlock, ToolCallBlock, ToolResultBlock, UserMsg
     from agentscope.model import ChatModelBase, ChatResponse
     from agentscope.permission import PermissionBehavior, PermissionDecision
+    from agentscope.state import AgentState
     from agentscope.tool import ToolBase, Toolkit
 
     del os.environ["OPENBLAS_NUM_THREADS"]
@@ -347,19 +348,34 @@ def agent_session(report):
 
     async def exchange(request):
         nonlocal agent, names
-        if task is None and request.get("op") in ("read", "write"):
+        if agent is None and request.get("op") in ("read", "write"):
             return command(request)
         if request.keys() in (
             {"op", "name", "instructions", "message"},
             {"op", "name", "instructions", "message", "tools"},
+            {"op", "name", "instructions", "message", "tools", "agent_state"},
         ):
-            require(request["op"] == "infer" and task is None)
+            require(request["op"] == "infer" and agent is None)
             message = UserMsg(name="user", content=checked(request["message"]))
             definitions = request.get("tools", [])
             require(isinstance(definitions, list))
             tools = [ExternalTool(t) for t in definitions]
             names = {tool.name for tool in tools}
             require(len(names) == len(tools))
+            state = (
+                AgentState.model_validate(request["agent_state"])
+                if "agent_state" in request
+                else None
+            )
+            if state is not None:
+                (pending,) = state.get_awaiting_tool_calls(request["name"])
+                require(pending.name in names and state.reply_id)
+                user, _ = state.context
+                (question,) = user.content
+                require(
+                    user.role == user.name == "user" and isinstance(question, TextBlock)
+                )
+                require(question.text == request["message"])
             agent = Agent(
                 checked(request["name"], 256),
                 checked(request["instructions"], 4096),
@@ -367,13 +383,16 @@ def agent_session(report):
                 toolkit=Toolkit(tools=tools),
                 react_config=ReActConfig(max_iters=2**31 - 1 if tools else 1),
                 injection_config=InjectionConfig(inject_runtime_state=False),
+                state=state,
             )
+            if state is not None:
+                return {"reply_id": state.reply_id, "call_id": pending.id}
             prompt, consumed = await begin(message)
             require(not consumed)
             return prompt
         if request.get("op") == "feedback":
             require(request.keys() == {"op", "reply_id", "results"})
-            require(task is not None and task.done())
+            require(agent is not None and (task is None or task.done()))
             require(request["reply_id"] == agent.state.reply_id)
             (call,) = agent.state.get_awaiting_tool_calls(agent.name)
             (result,) = request["results"]

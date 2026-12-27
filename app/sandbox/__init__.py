@@ -329,7 +329,13 @@ class Slot(AbstractContextManager):
             return result
 
     def infer(
-        self, handle: Handle, name: str, instructions: str, message: str, tools=None
+        self,
+        handle: Handle,
+        name: str,
+        instructions: str,
+        message: str,
+        tools=None,
+        agent_state=None,
     ) -> dict:
         return self._request(
             handle,
@@ -339,6 +345,7 @@ class Slot(AbstractContextManager):
                 "instructions": instructions,
                 "message": message,
                 **({"tools": tools} if tools else {}),
+                **({"agent_state": agent_state} if agent_state is not None else {}),
             },
         )
 
