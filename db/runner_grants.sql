@@ -72,3 +72,13 @@ GRANT SELECT,INSERT ON delegated_tools TO aet_runner;
 GRANT SELECT ON team_budget,task_edge TO aet_runner;
 GRANT SELECT,INSERT ON team_decision_budget TO aet_runner;
 GRANT EXECUTE ON FUNCTION team_pause_dependency(bigint,bigint) TO aet_runner;
+
+-- Trusted batch admission only. A guest process never receives this role.
+GRANT SELECT, INSERT ON delegation_batch,delegation_step,task_barrier,delegation_wait TO aet_runner;
+GRANT EXECUTE ON FUNCTION barrier_status(bigint,bigint,integer,text) TO aet_runner;
+GRANT INSERT(scope_id,root_id,revision_no,stop_epoch,resource_id,version) ON task TO aet_runner;
+GRANT INSERT(scope_id,task_id,attempt_no) ON attempt TO aet_runner;
+GRANT INSERT ON task_edge TO aet_runner;
+GRANT SELECT, INSERT ON task_instance TO aet_runner;
+GRANT SELECT, INSERT(scope_id,conversation_id,resource_id,version) ON chat_instance TO aet_runner;
+GRANT INSERT(scope_id,task_id,attempt_no,event_id,action,action_version) ON outbox TO aet_runner;
