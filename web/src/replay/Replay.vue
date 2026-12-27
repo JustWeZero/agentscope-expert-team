@@ -36,6 +36,7 @@ let alive = true
 let loadToken = 0
 let frameToken = 0
 let clockTimer
+let lastStep = null
 let seekTimer
 let accessTimer
 
@@ -112,15 +113,18 @@ function schedule() {
   const next = events.value[index.value]
   const gap = current.value ? Date.parse(next.at) - Date.parse(current.value.at) : 0
   const duration = skip.value && gap > 3000 ? 350 : Math.max(100, Math.min(gap / speed.value, 2147483000))
+  const elapsed = lastStep === null ? 0 : performance.now() - lastStep
   clockTimer = setTimeout(async () => {
+    lastStep = performance.now()
     await seek(index.value + 1)
     schedule()
-  }, duration)
+  }, Math.max(20, duration - elapsed))
 }
 
 function toggle() {
   if (playing.value) return stop()
   if (index.value >= count.value) index.value = 0
+  lastStep = null
   playing.value = true
   schedule()
 }
@@ -156,7 +160,7 @@ async function readResult(item) {
 }
 
 function recheck() {
-  if (!document.hidden && !seeking.value) seek(index.value, true)
+  if (!document.hidden && !seeking.value && !playing.value) seek(index.value, true)
 }
 
 onMounted(() => {

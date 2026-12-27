@@ -52,16 +52,19 @@ def _cursor_error():
     return Rejected(409, "replay_cursor_invalid", "回放位置已失效，请重新打开回放。")
 
 
-def _event_time(db, args, event):
-    if not event:
-        return None
-    row = db.execute(
-        f"SELECT occurred_at FROM ({EVENTS}) history WHERE event_id=%(event)s",
-        args | {"event": event},
-    ).fetchone()
-    if row is None:
+def _event_times(db, args, *events):
+    requested = set(events) - {0}
+    if not requested:
+        return {}
+    times = dict(
+        db.execute(
+            f"SELECT event_id,occurred_at FROM ({EVENTS}) history WHERE event_id=ANY(%(events)s)",
+            args | {"events": list(requested)},
+        )
+    )
+    if times.keys() != requested:
         raise _cursor_error()
-    return row[0]
+    return times
 
 
 def timeline(db, sid, root, upper, after, limit):
@@ -75,8 +78,7 @@ def timeline(db, sid, root, upper, after, limit):
         ).fetchone()[0]
     if after > upper:
         raise _cursor_error()
-    _event_time(db, args, upper)
-    _event_time(db, args, after)
+    _event_times(db, args, upper, after)
     rows = db.execute(
         f"""SELECT event_id,previous_root,task_id,attempt_no,revision_no,kind,occurred_at,call_alias,step_no
         FROM ({EVENTS}) history WHERE event_id>%(after)s AND event_id<=%(upper)s ORDER BY event_id LIMIT %(limit)s""",
@@ -121,11 +123,11 @@ def timeline(db, sid, root, upper, after, limit):
 
 def _attempts(db, args):
     rows = db.execute(
-        f"""WITH history AS MATERIALIZED ({EVENTS}),
+        f"""WITH history AS MATERIALIZED ({EVENTS} WHERE e.event_id<=%(at)s),
         occurred AS (SELECT DISTINCT ON (task_id,attempt_no) task_id,attempt_no,revision_no,name,resource_id,instance_id,version
-            FROM history WHERE event_id<=%(at)s ORDER BY task_id,attempt_no,event_id),
+            FROM history ORDER BY task_id,attempt_no,event_id),
         status AS (SELECT DISTINCT ON (task_id,attempt_no) task_id,attempt_no,kind
-            FROM history WHERE event_id<=%(at)s AND kind=ANY(%(states)s)
+            FROM history WHERE kind=ANY(%(states)s)
             ORDER BY task_id,attempt_no,event_id DESC)
         SELECT o.task_id,o.attempt_no,o.revision_no,o.name,o.resource_id,o.instance_id,o.version,s.kind,v.message
         FROM occurred o LEFT JOIN status s USING(task_id,attempt_no)
@@ -178,14 +180,14 @@ def _results(db, args):
 
 def _files(db, args):
     rows = db.execute(
-        f"""WITH history AS MATERIALIZED ({EVENTS})
+        f"""WITH history AS MATERIALIZED ({EVENTS} WHERE e.event_id<=%(at)s)
         SELECT DISTINCT ON (f.file_id) f.file_id,v.version,f.name,f.revision_no
         FROM work_file f JOIN work_version v USING(scope_id,root_id,file_id)
         WHERE (f.scope_id,f.root_id)=(%(sid)s,%(root)s) AND f.deleted_at IS NULL AND NOT v.conflict
-          AND EXISTS (SELECT FROM history h WHERE h.revision_no=f.revision_no AND h.event_id<=%(at)s)
+          AND EXISTS (SELECT FROM history h WHERE h.revision_no=f.revision_no)
           AND (v.from_input OR v.created_at<=%(time)s)
           AND (v.writer_task IS NULL OR EXISTS (SELECT FROM history h JOIN work_authors a USING(scope_id,task_id)
-            WHERE (h.task_id,h.call_id)=(v.writer_task,v.call_id) AND h.kind='tool.finished' AND a.editable AND h.event_id<=%(at)s))
+            WHERE (h.task_id,h.call_id)=(v.writer_task,v.call_id) AND h.kind='tool.finished' AND a.editable))
         ORDER BY f.file_id,v.version DESC""",
         args,
     ).fetchall()
@@ -224,8 +226,7 @@ def frame(db, sid, root, upper, at):
     _accessible(db, args)
     if at > upper:
         raise _cursor_error()
-    _event_time(db, args, upper)
-    when = _event_time(db, args, at)
+    when = _event_times(db, args, upper, at).get(at)
     state = {
         "root_id": str(root),
         "upper": str(upper),

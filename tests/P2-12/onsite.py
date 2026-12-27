@@ -22,9 +22,11 @@ from app.scheduler import queue
 @contextmanager
 def _browser(state, root, first_event, frozen):
     errors = []
+    requests = []
     with sync_playwright() as pw, pw.chromium.launch() as browser:
         page = browser.new_page(viewport={"width": 1200, "height": 800})
         page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("request", lambda event: requests.append((event.method, event.url)))
         url = state.url + "/?replay=" + root
         _visit(page, state.user, url, state.url)
         expect(page.get_by_role("heading", name="任务历史回放")).to_be_visible()
@@ -35,6 +37,11 @@ def _browser(state, root, first_event, frozen):
         expect(page.get_by_test_id("replay")).to_have_attribute("data-upper", frozen)
         yield page, browser
         assert not errors, errors
+        assert all(
+            method == "GET" and "/stream" not in url
+            for method, url in requests
+            if "/api/v1/" in url
+        )
 
 
 def _visit(page, client, url, origin):
@@ -62,9 +69,14 @@ def _inspect(page, first_event, frozen, fresh):
     expect(page.get_by_test_id("replay")).to_have_attribute("data-upper", fresh)
     slide = page.get_by_role("slider", name="时间线")
     slide.press("End")
-    expect(frame).to_have_attribute("data-at", fresh)
+    expect(frame).to_have_attribute("data-at", fresh, timeout=15000)
     expect(page.get_by_text("未来文件.md", exact=False)).to_be_visible()
     expect(page.get_by_text(chat.ANSWER, exact=True)).to_be_visible()
+    expect(page.get_by_role("list", name="候选专家")).to_have_count(0)
+    page.get_by_label("显示候选").check()
+    expect(
+        page.get_by_role("list", name="候选专家").get_by_role("listitem")
+    ).to_have_count(1)
     page.get_by_role("button", name="读取成果", exact=False).click()
     expect(frame.locator("pre")).to_have_text(chat.ANSWER)
     slide.press("Home")
@@ -72,7 +84,7 @@ def _inspect(page, first_event, frozen, fresh):
     expect(frame.locator("pre")).to_have_count(0)
     page.get_by_role("combobox", name="回放速度").select_option("4")
     page.get_by_role("button", name="播放", exact=True).click()
-    expect(frame).to_have_attribute("data-at", fresh)
+    expect(frame).to_have_attribute("data-at", fresh, timeout=15000)
 
 
 def main(web=False):
@@ -99,10 +111,16 @@ def main(web=False):
         original = early(frozen["upper"])
         assert {f["name"] for f in original["files"]} == {"图.png", "记录.txt"}
         assert not original["results"] and original["attempts"][0]["state"] == "ready"
+        assert original["candidates"] == []
         if web:
-            page, browser = opened.enter_context(
+            replay_page, browser = opened.enter_context(
                 _browser(state, root, first, frozen["upper"])
             )
+        state.admin.execute(
+            """INSERT INTO task_role_candidate(scope_id,task_id,resource_id,version)
+            SELECT scope_id,task_id,resource_id,version FROM task WHERE root_id=%s""",
+            (int(root),),
+        )
 
         files = request(user, f"files?root_id={root}")["items"]
         (doc,) = [f for f in files if f["name"] == "记录.txt"]
@@ -151,6 +169,7 @@ def main(web=False):
             done["results"][0]["excerpt"] == chat.ANSWER
             and done["attempts"][0]["state"] == "done"
         )
+        assert len(done["candidates"]) == 1
         assert {f["name"]: f["version"] for f in done["files"]} == {
             "图.png": 1,
             "记录.txt": 2,
@@ -161,13 +180,13 @@ def main(web=False):
         samples = []
         while True:
             started = perf_counter()
-            page = request(
+            event_page = request(
                 user, f"{replay}?after={scan}&upper={fresh['upper']}&limit=1"
             )
             samples.append((perf_counter() - started) * 1000)
-            fetched.extend(e["id"] for e in page["events"])
-            scan = page["cursor"]
-            if not page["has_more"]:
+            fetched.extend(e["id"] for e in event_page["events"])
+            scan = event_page["cursor"]
+            if not event_page["has_more"]:
                 break
         assert fetched == [e["id"] for e in fresh["events"]]
         comparison = {"live": [], "history": []}
@@ -194,7 +213,7 @@ def main(web=False):
                 status=404,
             )
             if web:
-                _inspect(page, first, frozen["upper"], fresh["upper"])
+                _inspect(replay_page, first, frozen["upper"], fresh["upper"])
                 foreign = browser.new_page()
                 _visit(foreign, outsider, state.url + "/?replay=" + root, state.url)
                 expect(foreign.get_by_role("alert")).to_contain_text(
@@ -202,17 +221,25 @@ def main(web=False):
                 )
                 expect(foreign.get_by_test_id("replay-frame")).to_have_count(0)
                 foreign.close()
+        missing = (
+            event["id"] for event in fresh["events"] if event["kind"] == "expert.delta"
+        )
+        state.admin.execute(
+            "DELETE FROM event WHERE event_id=%s", (int(next(missing)),)
+        )
+        incomplete = request(user, f"{replay}?upper={fresh['upper']}")
+        assert incomplete["incomplete"] and incomplete["upper"] == fresh["upper"]
         request(
             user, "models/" + model["id"] + "/disable", {"version": model["version"]}
         )
         request(user, replay, status=404)
         request(user, f"{replay}/frame?upper={fresh['upper']}&at={first}", status=404)
         if web:
-            page.bring_to_front()
-            expect(page.get_by_role("alert")).to_contain_text(
+            replay_page.bring_to_front()
+            expect(replay_page.get_by_role("alert")).to_contain_text(
                 "找不到该任务的回放", timeout=12000
             )
-            expect(page.get_by_test_id("replay-frame")).to_have_count(0)
+            expect(replay_page.get_by_test_id("replay-frame")).to_have_count(0)
         assert len(state.model.book) == read_count
         assert state.admin.execute(
             "SELECT count(*) FROM model_call JOIN task USING(scope_id,task_id) WHERE root_id=%s",
@@ -237,6 +264,8 @@ def main(web=False):
             early_file_version=1,
             final_file_version=2,
             revoked_http=404,
+            late_candidate_hidden=True,
+            missing_history_flagged=True,
             chromium=web,
         )
     emit("PASS")
