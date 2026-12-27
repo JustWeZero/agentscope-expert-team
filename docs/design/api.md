@@ -1,6 +1,6 @@
-# P1-07 身份接口与会话
+# 身份与任务 API
 
-本设计先于身份路由。范围为 [X01 至 X04](../../03-Parity.md) 的首次设置、本地登录与空间选择。Web 和直连客户端共用同源 /api/v1、同一 Cookie 和同一服务端身份解析。页面无独立鉴权逻辑。任务命令和 SSE 留到 P1-08。注册、邀请、验证码、SSO、归档、授权链接和个人 API 密钥按计划后续交付。
+Web 和直连客户端共用同源 /api/v1、同一 Cookie 和同一服务端身份解析。页面无独立鉴权逻辑。P1-07 覆盖 [X01 至 X04](../../03-Parity.md) 的首次设置、本地登录与空间选择。P1-08 定义[任务契约](#任务契约-v1)。注册、邀请、验证码、SSO、归档、授权链接和个人 API 密钥按计划后续交付。
 
 ## 状态与事务
 
@@ -53,3 +53,122 @@
 | 422 | invalid_input / invalid_password / invalid_email | 输入不合法，提示修正，禁止回显原始输入或验证堆栈 |
 | 503 | setup_key_unavailable / unavailable | 联系部署方配置安装密钥，或稍后重查服务状态 |
 | 404、405、500 | not_found / method_not_allowed / internal_error | 检查路径、方法，或保留请求号联系部署方 |
+
+## 任务契约 v1
+
+P1-08 开放直接提交一个预置专家、按根读取快照和事件页、取消及查收据。P1-09 接入[执行端握手、派发与领取](executor.md)。SSE 仍只定协议。订阅、真实执行、问题答复和补件另开由[开发计划](../../04-Development-Plan.md)中的所属任务接入。类型和样例见 [contracts/tasks](../../contracts/tasks/)。
+
+### 调用与权限
+
+沿用上述 Cookie、来源检查、请求号、禁止缓存和错误信封。每次请求用身份连接 `DATABASE_URL` 调用 `identity.authenticate`。独立非表主角色 `aet_tasks` 用 `TASK_DATABASE_URL` 连接同一库，在 `scoped` 内按服务端 Scope 锁定成员、执行 RLS。身份角色不增权。任务角色不能读账号、签发会话或发布版本。禁止用客端指定的组织、空间、主体、绑定或模型选项参与授权。未知字段、未知查询参数均拒绝。
+
+路径相对 `/api/v1`。正 bigint ID 和非负停止代次、游标用无前导零的十进制字符串。修订、发布版和尝试用正 int32。命令必须携带一个 `Idempotency-Key`，值为 1 至 128 个 ASCII 字母、数字或 `._:-`，区分大小写。建议用随机 UUID。不要把键放入 URL。POST 还要求 `X-Requested-With: aet-web` 和 JSON。只有下表的端点可用。
+
+| 方法及路径 | 输入和成功响应 |
+|---|---|
+| POST /tasks | submit，首次与重放均 200，返回同一张收据。省略或传空值 null 的 conversation_id 创建会话。指定时只能追加到本人当前空间的现存会话 |
+| GET /tasks/{root_id} | 200，快照含同一读取时点的事件水位 |
+| GET /tasks/{root_id}/events | 200，按 after 升序补取，默认从 "0" 开始。limit 默认 50，范围 1 至 100 |
+| POST /tasks/{root_id}/cancel | cancel，200，返回独立取消收据。只撤销该直接目标的本地执行资格 |
+| GET /task-receipts?command=submit | 传原 Idempotency-Key，command 也可为 cancel。200，适用于首次响应丢失 |
+| GET /task-receipts/{receipt_id} | 传 UUID，200。两种查询都只返回当前可见收据 |
+
+提交、返回和取消示例如下。提交时显式选定版本。消息保留原文，限 1 至 32000 个 Unicode 字符，拒绝全空白及 NUL。路径中的根号也参与取消摘要。
+
+```json
+{"command":"submit","resource_id":"5","version":1,"message":"整理材料"}
+```
+
+```json
+{"command":"submit","receipt_id":"682340c7-45ed-4206-9770-8815796c3844","conversation_id":"7","root_id":"12"}
+```
+
+```json
+{"command":"cancel","revision_no":1,"task_id":"18","attempt_no":1,"stop_epoch":"0"}
+```
+
+### 写入、重放与取消顺序
+
+1. 校验格式和身份。对键的 ASCII 字节取 SHA-256。按范围、命令、键摘要查原收据，必须仍关联可见的根和会话。规范输入为带默认值的完整命令对象，取消另加 root_id。按键名排序，以紧凑 JSON 和 UTF-8 编码，保留非 ASCII 原文，取 SHA-256。字段次序无关。已受理时同内容直接返回原件，换消息、目标、会话、发布版或预期版本返回 409。先查重，再判新准入和动作有效性。重放不产生新执行权。
+2. 仅显式配置 `TASK_ADMISSION_OPEN=1` 才接受新任务。关闭不影响查询、重放和取消。P1-09 在同一事务内检查当前空间策略、兼容执行端的健康期限和队列容量。缺少策略按关闭处理。健康端忙时允许排队，队满拒绝。新提交锁定同范围的现存会话和未撤销的 agent 版本。按 P1-06 的约定，预置项使用本范围内的固定发布记录。P1-11 接入分发与模型校验。任务外键固定 resource_id 和 version，由不可变 resource_version 固定 content_hash 和 binding_ref。不得跟随新版或接受临时绑定。
+3. 在一次事务中写入新会话或复用原会话、active 根、修订 1、唯一直接任务 ready、尝试 1、收据、task.submitted 事件及 dispatch 发件。停止代次初始为 0。没有主管节点。0003 只为既有 revision 增加 message，沿用修订的不可变性、RLS 和级联删除。历史摘要行允许无原文，不能据摘要猜测消息。收据和发件不保存正文。提交成功才响应。失败整笔回滚。收据唯一键处理并发冲突，冲突方回滚重读，仅凭可见原件判定重放。删除后 RLS 隐藏封存键，冲突也不能重建根。
+4. 取消按任务、根的顺序锁定。核对根归属、当前修订、任务、尝试及停止代次。只允许活动或等待中的根及 ready、running、waiting 的直接任务。根改 cancelled，停止代次加一。任务改 cancelled 并清除租约占用，保留原执行代次供核对。关闭该尝试未消费的 dispatch，同事务写 task.cancelled、cancel 发件和收据。取消发生在通知前，不推断外部操作已撤销。另键重复或旧动作返回 409。同键同内容仍返回取消原件。
+5. 已删除会话、无权对象、不可见或已封存收据统一返回 404。查询和命令都不能凭旧号恢复内容。RLS 隐藏了封存行。若新命令将因准入关闭、版本撤销或动作过期被拒绝，在必定回滚的保存点内用唯一键尝试插入空收据。键可用才返回该业务错误。若键已占用，重读可见原件，不可见仍返回 404。撤销发布授权后本人仍可看原任务、查原收据或取消，禁止新受理及执行。撤销成员资格后按身份规则重选空间或拒绝，不能继续读写原范围。
+
+### 快照和事件游标
+
+快照用单条查询获取当前修订、直接任务、绑定、尝试及该根全部已提交事件的最大号。水位为 "0" 表示尚无事件。状态沿用 [0001](../../db/migrations/0001_initial.sql) 的 root_task 和 task。binding_ref 仅为不含密钥的不可变版本引用。每次操作仍须服务端重新鉴权。
+
+```json
+{
+  "conversation_id":"7","root_id":"12","revision_no":1,"stop_epoch":"0",
+  "state":"active","message":"整理材料","cursor":"41",
+  "task":{"task_id":"18","attempt_no":1,"state":"ready","resource_id":"5","version":1,"binding_ref":"eeb0c157-d826-4fa2-a51a-275d684328f1"},
+  "blocked":null,"allowed_actions":[{"command":"cancel","revision_no":1,"task_id":"18","attempt_no":1,"stop_epoch":"0"}],
+  "verification":[],"questions":[]
+}
+```
+
+- blocked 为 null 或 {code, reason, responsible, next_step}。在途版本撤销为 release_revoked，预置资源管理员处理，提示联系管理员并选择可用版本。终态无取消动作。allowed_actions 只列当前可提交的动作，正文和新幂等键由用户提供。过期动作必须刷新。
+- verification 各项含 operation_id、observation、tracking、queryable、可空的非敏感 query_ref、marked_at 和 observed_at、responsible、next_step。登记时间不证明已发出。无证据的结果保持未知，提示按原号核实，禁止重提。不得暴露凭据、内部推理或请求体。P1-08 无外部操作，返回空数组。
+- questions 各项含定向键 {root_id, revision_no, task_id, attempt_no, question_id, wait_version}、接收人 recipient_id、问题 text。组织、空间、接收主体来自认证上下文，不能在命令覆盖。用户问题无截止时间，与外部作业期限独立。P1-08 无待办，返回空数组。后续部分交付扩展 failed、partial、unmet_requirements、final_result_ref，每项缺口列原因、下一步及可用版本。
+
+```json
+{"root_id":"12","events":[{"event_id":"48","task_id":"18","attempt_no":1,"kind":"task.cancelled","occurred_at":"2026-12-27T04:00:00Z"}],"cursor":"48","watermark":"48","has_more":false}
+```
+
+事件页先核对根可见性。非零 after 必须属于该根，越界、跨根或记录已缺失返回 409 cursor_invalid。单条查询固定 watermark 并取 after 之后的事件，最多多取一条判 has_more。cursor 为本页最后一项，空页沿用 after。读者只能推进到已应用项。事件号跨根共享且回滚跳号，禁止按整数相邻推断丢失。同一根的写者必须先锁根再生成事件号，避免按分配顺序跳过迟提交。新根受理前不可见。
+
+### SSE v1 协议
+
+预留 GET /tasks/{root_id}/stream 和 GET /conversations/{conversation_id}/stream。单次运行和会话分别使用本流快照的游标，会话写者须在分配事件号前按会话串行确定顺序。历史回放另设固定上界和游标。流使用 text/event-stream、no-store。客户端从快照的 after 开始。重连优先使用已应用的 Last-Event-ID，先分页补取到水位，再接续新事件。通知只唤醒读取。心跳用注释行，不推进游标。
+
+```text
+id: 48
+event: task
+data: {"v":1,"root_id":"12","event_id":"48","previous":"41","task_id":"18","attempt_no":1,"kind":"task.cancelled","occurred_at":"2026-12-27T04:00:00Z"}
+
+```
+
+客户端按流和事件号去重，previous 须与本地已应用游标相等。遇乱序先补取，无法衔接或保留期缺口则重载快照。建立前按 REST 返回错误。每批发送前重查会话、原范围与权限。已开流发生缺口发 `event: reset` 和 `data: {"v":1,"code":"cursor_invalid"}` 后关闭。失权、换空间、过期或删除发同格式 access_lost，不带正文、ID 和新游标，立即关闭。客户端清除该范围的缓存和订阅，重新鉴权。网络中断从已应用位置重连。
+
+### 执行消息 v1
+
+发件键复用 (scope_id, task_id, attempt_no, action, action_version)。action 为 dispatch 或 cancel，action_version 取 `v1:<revision_no>:<stop_epoch>`，前者取受理时的代次，后者取递增后的代次。event_id 必须指向同一尝试的触发事件。接收端按键去重。消息只含引用。凭据和用户原文不随通知传播。执行及 SSE 的 v 必须是 JSON 整数 1，布尔值和浮点数均拒绝。
+
+```json
+{"v":1,"scope_id":"3","root_id":"12","revision_no":1,"task_id":"18","attempt_no":1,"stop_epoch":"0","event_id":"41","action":"dispatch","action_version":"v1:1:0","resource_id":"5","version":1,"binding_ref":"eeb0c157-d826-4fa2-a51a-275d684328f1"}
+```
+
+通知不授予执行权。消费前重读原发件、尝试、根、修订、代次、版本、绑定及现行授权。未知主版本或动作版本不兼容时拒绝领取。[执行端回传](executor.md#私有协议-v1)需另带 holder 和 lease_epoch，不能凭通知直接提交。P1-09 的事件页分开呈现 task.transmitted、task.claimed、task.started 及终态。每次接管重新记录本代时序。P1-13 接入推理。
+
+### 预留命令与失败语义
+
+以下两条 v1 命令仅供契约验证，不注册业务路由。各有独立的 command 和键空间，均按完整命令规范化。不得把无效或过期输入降级成 submit。
+
+```json
+{"command":"reply","root_id":"12","revision_no":1,"task_id":"18","attempt_no":1,"question_id":"23","wait_version":2,"answer":"使用今天的材料"}
+```
+
+```json
+{"command":"reopen","conversation_id":"7","source_root_id":"12","source_revision_no":1,"resource_id":"5","version":2,"message":"补交材料","sources":[{"artifact_id":"9","version":3,"task_id":"18","attempt_no":1}]}
+```
+
+- reply 预留 POST /tasks/{root_id}/replies。路径和正文的根须一致。校验原空间、接收主体、完整问题键和有效等待。每个问题最多答复一次，回复只续原尝试和修订。同键同答案重放，换答案、另键重复答复或问题已失效返回 409。改目标、取消、删除和撤权使旧动作失效。
+- reopen 预留 POST /tasks/{root_id}/reopen。路径对应来源根。新键、已结束来源、原会话和显式选择的版本缺一不可。逐项复核来源与权限，全部有效才另建新根。重放返回同一新根，换选择或材料返回 409。保留原终态，不继承租约、问题、凭据或未决写入。
+
+任务沿用身份错误格式。示例为同键换内容的返回。
+
+```json
+{"error":{"code":"idempotency_conflict","message":"消息键已用于其他内容，请核对原收据。","request_id":"a11b22"}}
+```
+
+| HTTP | code | 处理 |
+|---|---|---|
+| 401、403 | unauthenticated、forbidden、unsafe_request | 重新登录、联系空间管理员或从本站重试。清理失权缓存 |
+| 404 | not_found | 目标、会话、发布记录或收据不可访问。检查当前空间，不泄露其他主体数据 |
+| 409 | idempotency_conflict、stale_action、cursor_invalid | 分别查原收据、刷新动作、重载快照。禁止自动改键新建 |
+| 409 | admission_closed、release_revoked | 联系部署方恢复准入，或由预置资源管理员检查版本。原收据、查询和取消仍可用 |
+| 422 | invalid_input | 修正命令、键、版本或参数。拒绝模型覆盖、额外身份字段及混入的定向回复 |
+| 503 | unavailable | 配置或事务故障。若不确定是否提交，恢复后先查收据，再用原键重试 |
+| 429、503 | queue_full、executor_unavailable | 队满请稍后再试。没有健康兼容端时请联系部署方检查执行池。保留查询、已受理重放和取消 |

@@ -1,0 +1,170 @@
+"""Private dispatch API. Run uvicorn app.scheduler:factory --factory."""
+
+import logging
+import os
+import secrets
+from contextlib import asynccontextmanager
+from datetime import timedelta
+from hashlib import sha256
+from threading import Event, Thread
+from typing import Annotated
+from uuid import UUID, uuid4
+
+import psycopg
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import ValidationError
+
+from app.scheduler import queue
+from contracts.worker import Hello, Offer, Ticket, Welcome
+
+log = logging.getLogger("uvicorn.error")
+
+
+def _body(model):
+    async def parse(request: Request):
+        try:
+            return model.model_validate_json(await request.body())
+        except ValidationError:
+            raise HTTPException(422, "invalid worker message") from None
+
+    return parse
+
+
+def _bearer(
+    auth: Annotated[HTTPAuthorizationCredentials, Depends(HTTPBearer())],
+) -> str:
+    return auth.credentials
+
+
+def create_app(dsn: str, key: str, *, health: float = 15, lease: float = 30) -> FastAPI:
+    ttl = timedelta(seconds=health)
+    duration = timedelta(seconds=lease)
+    if not dsn.strip() or not key.strip() or min(ttl, duration) <= timedelta():
+        raise ValueError("Missing scheduler configuration or invalid duration")
+    interval = min(health, lease) / 3
+
+    def connect():
+        return psycopg.connect(
+            dsn, autocommit=True, application_name="aet-scheduler", connect_timeout=3
+        )
+
+    def sweep(stop: Event):
+        while not stop.is_set():
+            try:
+                with connect() as db:
+                    while not stop.is_set():
+                        queue.consume_cancels(db)
+                        db.execute(
+                            "DELETE FROM executor WHERE expires_at<=clock_timestamp()"
+                        )
+                        stop.wait(0.25)
+            except psycopg.Error as exc:
+                log.warning(
+                    "Scheduler scan failed (%s)", exc.sqlstate or type(exc).__name__
+                )
+                stop.wait(1)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        stop = Event()
+        thread = Thread(target=sweep, args=(stop,), daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            thread.join(5)
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.post("/hello")
+    def hello(
+        body: Annotated[Hello, Depends(_body(Hello))],
+        secret: Annotated[str, Depends(_bearer)],
+    ) -> Welcome:
+        if not secrets.compare_digest(secret.encode(), key.encode()):
+            raise HTTPException(401)
+        token = secrets.token_urlsafe(32)
+        holder = uuid4()
+        with connect() as db:
+            db.execute(
+                """INSERT INTO executor(holder,token_hash,v,capability,isolation,expires_at)
+                   VALUES (%s,%s,%s,%s,%s,clock_timestamp()+%s)""",
+                (
+                    holder,
+                    sha256(token.encode()).digest(),
+                    body.v,
+                    body.capability,
+                    body.isolation,
+                    ttl,
+                ),
+            )
+        return Welcome(holder=holder, token=token, interval=interval)
+
+    def session(token: Annotated[str, Depends(_bearer)]):
+        with connect() as db:
+            row = db.execute(
+                """SELECT holder FROM executor WHERE token_hash=%s
+                   AND expires_at>clock_timestamp() AND v=1 AND capability='direct'
+                   AND isolation='probe'""",
+                (sha256(token.encode()).digest(),),
+            ).fetchone()
+            if not row:
+                raise HTTPException(401)
+            yield db, row[0]
+
+    Session = Annotated[tuple[psycopg.Connection, UUID], Depends(session)]
+    Reply = Annotated[Ticket, Depends(_body(Ticket))]
+
+    @app.post("/heartbeat")
+    def heartbeat(client: Session) -> bool:
+        db, holder = client
+        with db.transaction():
+            db.execute(
+                "SELECT holder FROM executor WHERE holder=%s FOR UPDATE", (holder,)
+            )
+            return bool(
+                db.execute(
+                    """UPDATE executor SET expires_at=clock_timestamp()+%s
+                   WHERE holder=%s AND expires_at>clock_timestamp()""",
+                    (ttl, holder),
+                ).rowcount
+            )
+
+    @app.post("/offer")
+    def offer(client: Session, wait: bool = False) -> Offer | None:
+        db, holder = client
+        if wait:
+            db.execute("LISTEN aet_queue")
+        result = queue.scan(db, holder)
+        if wait and result is None:
+            for _ in db.notifies(timeout=min(0.25, interval), stop_after=1):
+                break
+            result = queue.scan(db, holder)
+        return result
+
+    @app.post("/claim")
+    def claim(
+        body: Annotated[Offer, Depends(_body(Offer))], client: Session
+    ) -> Ticket | None:
+        db, holder = client
+        return queue.claim(db, holder, body, duration)
+
+    @app.post("/start")
+    def start(body: Reply, client: Session) -> bool:
+        return queue.apply(*client, body, "start")
+
+    @app.post("/renew")
+    def renew(body: Reply, client: Session) -> bool:
+        return queue.apply(*client, body, "renew")
+
+    @app.post("/finish")
+    def finish(body: Reply, client: Session) -> bool:
+        return queue.apply(*client, body, "finish")
+
+    return app
+
+
+def factory() -> FastAPI:
+    return create_app(os.environ["SCHEDULER_DATABASE_URL"], os.environ["WORKER_KEY"])

@@ -1,0 +1,12 @@
+GRANT USAGE ON SCHEMA public TO aet_scheduler;
+GRANT SELECT ON scheduler_scope, scheduler_candidates, active_leases,
+    membership, resource, resource_version, root_task, task, attempt, event, outbox,
+    queue_policy TO aet_scheduler;
+GRANT SELECT (scope_id, root_id, revision_no) ON revision TO aet_scheduler;
+GRANT UPDATE (scope_id) ON membership, resource_version TO aet_scheduler;
+GRANT UPDATE (org_id) ON queue_policy TO aet_scheduler;
+GRANT SELECT, INSERT, DELETE, UPDATE (expires_at) ON executor TO aet_scheduler;
+GRANT UPDATE (state) ON root_task TO aet_scheduler;
+GRANT UPDATE (state, holder, lease_epoch, lease_duration, claimed_at, due) ON task TO aet_scheduler;
+GRANT UPDATE (consumed_at) ON outbox TO aet_scheduler;
+GRANT INSERT (scope_id, task_id, attempt_no, kind, lease_epoch) ON event TO aet_scheduler;

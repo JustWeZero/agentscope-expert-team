@@ -1,0 +1,187 @@
+"""Task v1 wire types. Only Submit and Cancel have command routes."""
+
+from datetime import datetime
+from typing import Annotated, Literal, Self
+from uuid import UUID
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+
+
+def bigint(value: str) -> str:
+    if int(value) > 2**63 - 1:
+        raise ValueError("out of range")
+    return value
+
+
+def nonblank(value: str) -> str:
+    if not value.strip() or "\0" in value:
+        raise ValueError("invalid message")
+    return value
+
+
+Id = Annotated[str, Field(pattern=r"^[1-9][0-9]{0,18}$"), AfterValidator(bigint)]
+Counter = Annotated[
+    str, Field(pattern=r"^(0|[1-9][0-9]{0,18})$"), AfterValidator(bigint)
+]
+Version = Annotated[int, Field(strict=True, ge=1, le=2**31 - 1)]
+Message = Annotated[str, Field(max_length=32000), AfterValidator(nonblank)]
+Key = Annotated[str, Field(pattern=r"^[A-Za-z0-9._:-]{1,128}$")]
+Operation = Literal["submit", "cancel"]
+ProtocolV1 = Annotated[int, Field(strict=True, ge=1, le=1)]
+
+
+class Wire(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class Submit(Wire):
+    command: Literal["submit"]
+    conversation_id: Id | None = None
+    resource_id: Id
+    version: Version
+    message: Message
+
+
+class Attempt(Wire):
+    task_id: Id
+    attempt_no: Version
+
+
+class Cancel(Attempt):
+    command: Literal["cancel"]
+    revision_no: Version
+    stop_epoch: Counter
+
+
+class Receipt(Wire):
+    command: Operation
+    receipt_id: UUID
+    conversation_id: Id
+    root_id: Id
+
+
+class QuestionKey(Attempt):
+    root_id: Id
+    revision_no: Version
+    question_id: Id
+    wait_version: Version
+
+
+class Question(QuestionKey):
+    recipient_id: Id
+    text: Message
+
+
+class Reply(QuestionKey):
+    command: Literal["reply"]
+    answer: Message
+
+
+class Source(Attempt):
+    artifact_id: Id
+    version: Version
+
+
+class Reopen(Wire):
+    command: Literal["reopen"]
+    conversation_id: Id
+    source_root_id: Id
+    source_revision_no: Version
+    resource_id: Id
+    version: Version
+    message: Message
+    sources: list[Source]
+
+
+class Blocked(Wire):
+    code: str
+    reason: str
+    responsible: str
+    next_step: str
+
+
+class Verification(Wire):
+    operation_id: Id
+    observation: Literal[
+        "prepared",
+        "sending",
+        "accepted",
+        "unknown",
+        "succeeded",
+        "failed",
+        "remote_cancelled",
+    ]
+    tracking: Literal["active", "stopped"]
+    queryable: bool
+    query_ref: str | None
+    marked_at: datetime | None
+    observed_at: datetime | None
+    responsible: str
+    next_step: str
+
+
+class Binding(Wire):
+    resource_id: Id
+    version: Version
+    binding_ref: UUID
+
+
+class Task(Attempt, Binding):
+    state: Literal["ready", "running", "waiting", "done", "failed", "cancelled"]
+
+
+class Snapshot(Wire):
+    conversation_id: Id
+    root_id: Id
+    revision_no: Version
+    stop_epoch: Counter
+    state: Literal["active", "waiting", "done", "partial", "failed", "cancelled"]
+    message: Message | None
+    cursor: Counter
+    task: Task
+    blocked: Blocked | None
+    allowed_actions: list[Cancel]
+    verification: list[Verification]
+    questions: list[Question]
+
+
+class Event(Attempt):
+    event_id: Id
+    kind: str
+    occurred_at: datetime
+
+
+class EventPage(Wire):
+    root_id: Id
+    events: list[Event]
+    cursor: Counter
+    watermark: Counter
+    has_more: bool
+
+
+class StreamEvent(Event):
+    v: ProtocolV1
+    root_id: Id
+    previous: Counter
+
+
+class StreamReset(Wire):
+    v: ProtocolV1
+    code: Literal["cursor_invalid", "access_lost"]
+
+
+class ExecutionMessage(Attempt, Binding):
+    v: ProtocolV1
+    scope_id: Id
+    root_id: Id
+    revision_no: Version
+    stop_epoch: Counter
+    event_id: Id
+    action: Literal["dispatch", "cancel"]
+    action_version: str
+
+    @model_validator(mode="after")
+    def check_action_version(self) -> Self:
+        if self.action_version != f"v1:{self.revision_no}:{self.stop_epoch}":
+            raise ValueError("incompatible action version")
+        return self

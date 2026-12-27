@@ -90,3 +90,19 @@ erDiagram
 [增量迁移 0002](../../db/migrations/0002_identity.sql) 保留首版全部表和策略。每个 principal 最多一个 local_account，规范邮箱全站唯一。账号的上次空间和 login_session 的当前空间都引用 membership 的 (org_id, workspace_id, principal_id)。成员停用后由[身份服务](api.md)重查有效范围。账号只能更新偏好，登录会话只能更新当前空间。会话的摘要为主键，到期索引供签发时清理。删除依赖顺序为登录会话、账号、成员，已有业务引用仍受原约束保护。
 
 身份解析前没有可用于行级安全的 scope_id。由迁移所有者建立普通可更新视图 identity_membership，以视图所有者权限访问成员表。[专用授权](../../db/identity_grants.sql)仅向受信身份角色开放视图，不向普通业务角色开放。视图上的 UPDATE(scope_id) 供 FOR SHARE，原触发器禁止改绑。身份服务不能读取业务会话，其他业务连接继续使用 scoped。见[角色和回滚实测](../../tests/P1-07/README.md)。
+
+## P1-08 直接任务输入
+
+[0003](../../db/migrations/0003_revision_message.sql) 给 revision 增加 message。input_hash 固定规范命令，无法还原用户输入。新提交同事务保存原文，旧修订允许为 NULL。沿用原行的不可变触发器、范围策略和删除级联。收据只保留键和输入的摘要、命令与关联标识，删除后仍按 0001 封存。
+
+[任务角色授权](../../db/task_grants.sql)与身份角色分开。aet_tasks 用 scoped 锁定成员。它能读取本范围的版本并写受理记录，不能发布、改绑、删除会话或读取登录凭证。取消只更新根状态及停止代次、任务状态及租约占用、发件消费时间。见[受理顺序](api.md#写入重放与取消顺序)和[故障实测](../../tests/P1-08/README.md)。
+
+## P1-09 调度与执行资格
+
+[0004](../../db/migrations/0004_dispatch.sql) 继续使用 task 的 ready、running 和租约字段，保留 guard_task、lock_execution、事件游标和 outbox 单向消费约束。event 新增可空的 lease_epoch。每个任务、尝试、代次与事件种类最多一行，历史事件无需补写。传送时用下一代，领取和启动后用当前代。终态清空占用，事件仍能定位原代次。
+
+- queue_policy 以组织、空间为主键和外键，限制等待数和同时有效的租约数。显式配置前关闭。新建和领取锁住同一策略行，等待后另取语句快照。降低运行上限时，过期接管必须等待可用额度。
+- executor 以每次握手生成的 UUID 为主键，令牌只存唯一摘要。按 expires_at 清理。清理登记不改任务或原尝试。失联后的资格由健康期限和租约期限共同决定。
+- [任务角色](../../db/task_grants.sql)仅通过固定搜索路径的 admission_status 读取本空间健康与容量判断。专用[调度角色](../../db/scheduler_grants.sql)通过 scheduler_scope、scheduler_candidates 和 active_leases 发现范围、待处理动作和占用。三个视图均不返回正文、凭据或登录会话。受信调度进程在 scoped 内重查实际行，执行进程只通过[私有协议](executor.md)操作。
+
+策略不能跨空间改绑。有策略的空间须先删除策略再删除空间。会话删除仍沿原级联移除事件、任务与对应发件，不影响独立进程登记。见[迁移回滚、权限和并发验收](../../tests/P1-09/README.md)。

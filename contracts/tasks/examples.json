@@ -1,0 +1,160 @@
+{
+  "submit": {
+    "command": "submit",
+    "resource_id": "5",
+    "version": 1,
+    "message": "整理材料"
+  },
+  "receipt": {
+    "command": "submit",
+    "receipt_id": "682340c7-45ed-4206-9770-8815796c3844",
+    "conversation_id": "7",
+    "root_id": "12"
+  },
+  "cancel": {
+    "command": "cancel",
+    "revision_no": 1,
+    "task_id": "18",
+    "attempt_no": 1,
+    "stop_epoch": "0"
+  },
+  "snapshot": {
+    "conversation_id": "7",
+    "root_id": "12",
+    "revision_no": 1,
+    "stop_epoch": "0",
+    "state": "active",
+    "message": "整理材料",
+    "cursor": "41",
+    "task": {
+      "task_id": "18",
+      "attempt_no": 1,
+      "state": "ready",
+      "resource_id": "5",
+      "version": 1,
+      "binding_ref": "eeb0c157-d826-4fa2-a51a-275d684328f1"
+    },
+    "blocked": null,
+    "allowed_actions": [
+      {
+        "command": "cancel",
+        "revision_no": 1,
+        "task_id": "18",
+        "attempt_no": 1,
+        "stop_epoch": "0"
+      }
+    ],
+    "verification": [],
+    "questions": []
+  },
+  "page": {
+    "root_id": "12",
+    "events": [
+      {
+        "event_id": "48",
+        "task_id": "18",
+        "attempt_no": 1,
+        "kind": "task.cancelled",
+        "occurred_at": "2026-12-27T04:00:00Z"
+      }
+    ],
+    "cursor": "48",
+    "watermark": "48",
+    "has_more": false
+  },
+  "dispatch": {
+    "v": 1,
+    "scope_id": "3",
+    "root_id": "12",
+    "revision_no": 1,
+    "task_id": "18",
+    "attempt_no": 1,
+    "stop_epoch": "0",
+    "event_id": "41",
+    "action": "dispatch",
+    "action_version": "v1:1:0",
+    "resource_id": "5",
+    "version": 1,
+    "binding_ref": "eeb0c157-d826-4fa2-a51a-275d684328f1"
+  },
+  "reply": {
+    "command": "reply",
+    "root_id": "12",
+    "revision_no": 1,
+    "task_id": "18",
+    "attempt_no": 1,
+    "question_id": "23",
+    "wait_version": 2,
+    "answer": "使用今天的材料"
+  },
+  "reopen": {
+    "command": "reopen",
+    "conversation_id": "7",
+    "source_root_id": "12",
+    "source_revision_no": 1,
+    "resource_id": "5",
+    "version": 2,
+    "message": "补交材料",
+    "sources": [
+      {
+        "artifact_id": "9",
+        "version": 3,
+        "task_id": "18",
+        "attempt_no": 1
+      }
+    ]
+  },
+  "error": {
+    "error": {
+      "code": "idempotency_conflict",
+      "message": "消息键已用于其他内容，请核对原收据。",
+      "request_id": "a11b22"
+    }
+  },
+  "task": {
+    "v": 1,
+    "root_id": "12",
+    "event_id": "48",
+    "previous": "41",
+    "task_id": "18",
+    "attempt_no": 1,
+    "kind": "task.cancelled",
+    "occurred_at": "2026-12-27T04:00:00Z"
+  },
+  "reset": {
+    "v": 1,
+    "code": "access_lost"
+  },
+  "cancel_message": {
+    "v": 1,
+    "scope_id": "3",
+    "root_id": "12",
+    "revision_no": 1,
+    "task_id": "18",
+    "attempt_no": 1,
+    "stop_epoch": "1",
+    "event_id": "48",
+    "action": "cancel",
+    "action_version": "v1:1:1",
+    "resource_id": "5",
+    "version": 1,
+    "binding_ref": "eeb0c157-d826-4fa2-a51a-275d684328f1"
+  },
+  "stale_cancel": {
+    "command": "cancel",
+    "revision_no": 2,
+    "task_id": "18",
+    "attempt_no": 1,
+    "stop_epoch": "0"
+  },
+  "stale_reply": {
+    "command": "reply",
+    "root_id": "12",
+    "revision_no": 1,
+    "task_id": "18",
+    "attempt_no": 2,
+    "question_id": "23",
+    "wait_version": 2,
+    "answer": "使用今天的材料"
+  }
+}

@@ -86,7 +86,8 @@ def upgrade(db, emit):
         emit("migration_rollback", sqlstate=exc.sqlstate, remaining=result)
     db.execute("DROP EVENT TRIGGER break_upgrade; DROP FUNCTION break_upgrade()")
     applied = migrate.migrate(db)
-    assert applied == ["0002_identity.sql"] and migrate.migrate(db) == []
+    assert applied == [p.name for p in sorted(migrate.MIGRATIONS.glob("*.sql"))[1:]]
+    assert applied[0] == "0002_identity.sql" and migrate.migrate(db) == []
     emit(
         "migration_retry",
         applied=applied,
@@ -160,7 +161,9 @@ def verify(db, dsn, out, emit):
     with psycopg.connect(
         make_conninfo(dsn, dbname="recovery_test"), autocommit=True
     ) as other:
-        assert len(migrate.migrate(other)) == 2
+        assert migrate.migrate(other) == [
+            p.name for p in sorted(migrate.MIGRATIONS.glob("*.sql"))
+        ]
         other.execute(grants)
         with server(make_conninfo(identity_dsn, dbname="recovery_test"), "") as url:
             asyncio.run(verify_recovery(url, other, out, emit))

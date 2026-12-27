@@ -3,10 +3,12 @@
 import logging
 import os
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Annotated
 
 import psycopg
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -15,6 +17,9 @@ from starlette.exceptions import HTTPException
 
 from app import identity
 from app.identity import Rejected
+from app.storage import scoped
+from app.tasks import commands, queries
+from contracts import tasks
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 COOKIE = "aet_session"
@@ -116,8 +121,8 @@ async def protect(request: Request, call_next):
     return response
 
 
-def connect():
-    url = os.getenv("DATABASE_URL")
+def connect(setting="DATABASE_URL"):
+    url = os.getenv(setting)
     if not url:
         raise Rejected(503, "unavailable", "请联系部署方配置数据库。")
     return psycopg.connect(url, autocommit=True, connect_timeout=5)
@@ -196,6 +201,75 @@ def logout(request: Request, response: Response):
     response.delete_cookie(
         COOKIE, httponly=True, secure=request.url.scheme == "https", samesite="strict"
     )
+
+
+CommandKey = Annotated[tasks.Key, Header(alias="Idempotency-Key")]
+
+
+@contextmanager
+def task_session(request: Request, *allowed_query: str):
+    params = request.query_params
+    if set(params).difference(allowed_query) or len(params.multi_items()) != len(
+        params
+    ):
+        raise Rejected(422, "invalid_input", "请检查查询参数。")
+    if len(request.headers.getlist("idempotency-key")) > 1:
+        raise Rejected(422, "invalid_input", "请只传一个消息键。")
+    with connect() as auth:
+        scope = identity.authenticate(auth, active_token(request)).scope
+    with connect("TASK_DATABASE_URL") as db:
+        try:
+            with scoped(db, scope):
+                yield db, scope.scope_id
+        except PermissionError as exc:
+            raise Rejected(403, "forbidden", "无权访问此空间，请联系管理员。") from exc
+
+
+@app.post("/api/v1/tasks")
+def submit(body: tasks.Submit, key: CommandKey, request: Request) -> tasks.Receipt:
+    with task_session(request) as (db, s):
+        return commands.submit(
+            db, s, body, key, os.getenv("TASK_ADMISSION_OPEN") == "1"
+        )
+
+
+@app.get("/api/v1/tasks/{root_id}")
+def snapshot(root_id: tasks.Id, request: Request) -> tasks.Snapshot:
+    with task_session(request) as (db, s):
+        return queries.snapshot(db, s, int(root_id))
+
+
+@app.get("/api/v1/tasks/{root_id}/events")
+def events(
+    root_id: tasks.Id,
+    request: Request,
+    after: tasks.Counter = "0",
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> tasks.EventPage:
+    with task_session(request, "after", "limit") as (db, s):
+        return queries.events(db, s, int(root_id), int(after), limit)
+
+
+@app.post("/api/v1/tasks/{root_id}/cancel")
+def cancel(
+    root_id: tasks.Id, body: tasks.Cancel, key: CommandKey, request: Request
+) -> tasks.Receipt:
+    with task_session(request) as (db, s):
+        return commands.cancel(db, s, int(root_id), body, key)
+
+
+@app.get("/api/v1/task-receipts")
+def lookup(
+    command: tasks.Operation, key: CommandKey, request: Request
+) -> tasks.Receipt:
+    with task_session(request, "command") as (db, s):
+        return commands.receipt_by_key(db, s, command, key)
+
+
+@app.get("/api/v1/task-receipts/{receipt_id}")
+def receipt(receipt_id: uuid.UUID, request: Request) -> tasks.Receipt:
+    with task_session(request) as (db, s):
+        return commands.receipt_by_id(db, s, receipt_id)
 
 
 if DIST.is_dir():
