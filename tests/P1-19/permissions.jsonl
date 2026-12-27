@@ -1,0 +1,32 @@
+{"utc": "2026-12-27T17:18:21.116387+00:00", "case": "http", "path": "/api/v1/auth/setup", "method": "POST", "status": 201, "request_id": "b16976a71678464db6a6ce791aa22624", "ms": 642.1632000128739}
+{"utc": "2026-12-27T17:18:21.667202+00:00", "case": "http", "path": "/api/v1/auth/register", "method": "POST", "status": 201, "request_id": "71d03e65569e4ba2a6995dd73337d4e6", "ms": 546.7409999691881}
+{"utc": "2026-12-27T17:18:21.737435+00:00", "case": "http", "path": "/api/v1/auth/invitations", "method": "POST", "status": 201, "request_id": "6cf42697475643b193aa62668549f7b2", "ms": 69.3320999853313}
+{"utc": "2026-12-27T17:18:22.292042+00:00", "case": "http", "path": "/api/v1/auth/register", "method": "POST", "status": 201, "request_id": "e4e834df9f29428c8a5adc27adbd4efa", "ms": 551.9341999897733}
+{"utc": "2026-12-27T17:18:22.338510+00:00", "case": "http", "path": "/api/v1/settings", "method": "GET", "status": 200, "request_id": "bb0c569798ee43ea9a6ba80ca70155a7", "ms": 42.521200026385486}
+{"utc": "2026-12-27T17:18:22.380924+00:00", "case": "http", "path": "/api/v1/settings", "method": "PATCH", "status": 200, "request_id": "a08bf6f5b1be41fcb6b21e6da8bb13cd", "ms": 41.234000003896654}
+{"utc": "2026-12-27T17:18:22.384922+00:00", "case": "http", "path": "/api/v1/settings", "method": "PATCH", "status": 422, "request_id": "32dcd530ae064b4498eaf2df9c746bfe", "ms": 2.545700001064688}
+{"utc": "2026-12-27T17:18:22.454126+00:00", "case": "http", "path": "/api/v1/settings/prompts", "method": "POST", "status": 201, "request_id": "81a55ffbaed247fd878d6537aa6d6d81", "ms": 68.03429999854416}
+{"utc": "2026-12-27T17:18:22.499008+00:00", "case": "http", "path": "/api/v1/settings/prompts", "method": "POST", "status": 409, "request_id": "9e4b3bbf05874a1382e1b48f384c2652", "ms": 44.013099977746606}
+{"utc": "2026-12-27T17:18:22.504061+00:00", "case": "http", "path": "/api/v1/settings/prompts", "method": "POST", "status": 422, "request_id": "2a6e2c03ef104f65a69c5ed09e268be0", "ms": 2.792899962514639}
+{"utc": "2026-12-27T17:18:22.552985+00:00", "case": "http", "path": "/api/v1/settings", "method": "GET", "status": 200, "request_id": "0553ccfedffd4572ac09310b3ed44fb3", "ms": 47.37290000775829}
+{"utc": "2026-12-27T17:18:22.596500+00:00", "case": "http", "path": "/api/v1/settings/prompts/1", "method": "PATCH", "status": 404, "request_id": "921370e1e7704b84b5517ee90bd0e2ac", "ms": 41.28820000914857}
+{"utc": "2026-12-27T17:18:22.652260+00:00", "case": "http", "path": "/api/v1/settings/prompts/1", "method": "DELETE", "status": 404, "request_id": "880746436e20405b86508b59e8573785", "ms": 58.42549999943003}
+{"utc": "2026-12-27T17:18:22.715686+00:00", "case": "http", "path": "/api/v1/settings", "method": "GET", "status": 200, "request_id": "409ed81fba7b46b79620242fb03e16fa", "ms": 58.460700034629554}
+{"utc": "2026-12-27T17:18:22.770056+00:00", "case": "http", "path": "/api/v1/settings/prompts/1", "method": "PATCH", "status": 404, "request_id": "e78801e1e3184994bad3b70b9201e89a", "ms": 54.246700019575655}
+{"utc": "2026-12-27T17:18:22.833532+00:00", "case": "http", "path": "/api/v1/settings/prompts/1", "method": "DELETE", "status": 404, "request_id": "884502a1de744521835525695a3ae745", "ms": 61.355499958153814}
+{"utc": "2026-12-27T17:18:22.882110+00:00", "case": "http", "path": "/api/v1/settings/prompts", "method": "POST", "status": 403, "request_id": "5fd8cca4d9ac40c39f8539954592774a", "ms": 47.8049999801442}
+{"utc": "2026-12-27T17:18:22.963138+00:00", "case": "http", "path": "/api/v1/settings/prompts", "method": "POST", "status": 201, "request_id": "9857d25b22a3484e9307f1ef92ead4eb", "ms": 77.69109995570034}
+{"utc": "2026-12-27T17:18:23.032366+00:00", "case": "http", "path": "/api/v1/settings", "method": "GET", "status": 200, "request_id": "36b113c92be3471a929bcbc77a8a2c1e", "ms": 67.31780001427978}
+{"utc": "2026-12-27T17:18:23.097097+00:00", "case": "http", "path": "/api/v1/settings/prompts/3", "method": "DELETE", "status": 403, "request_id": "a61eb4cb86ff471c9725dd633e7d7472", "ms": 64.59369999356568}
+{"utc": "2026-12-27T17:18:23.128584+00:00", "case": "isolation", "owner_and_admin": "404", "forged_owner": 422, "preset_delete": 403}
+{"utc": "2026-12-27T17:18:23.209359+00:00", "case": "http", "path": "/api/v1/settings/prompts/3", "method": "PATCH", "status": 403, "request_id": "48c102399f1f48009affa864ae7b1d38", "ms": 71.5040999930352}
+{"utc": "2026-12-27T17:18:23.281502+00:00", "case": "http", "path": "/api/v1/settings/prompts/3", "method": "DELETE", "status": 403, "request_id": "f4a18108adaf4136ad53ee55151d7bdd", "ms": 70.12899999972433}
+{"utc": "2026-12-27T17:18:23.322983+00:00", "case": "http", "path": "/api/v1/auth/registration", "method": "PATCH", "status": 403, "request_id": "be1d9e1c63a1488f9e5b5623e98e59dc", "ms": 39.86090002581477}
+{"utc": "2026-12-27T17:18:23.405652+00:00", "case": "http", "path": "/api/v1/settings", "method": "GET", "status": 200, "request_id": "fd215fb060e848299b8d1ce387442c8b", "ms": 59.02400001650676}
+{"utc": "2026-12-27T17:18:23.448526+00:00", "case": "http", "path": "/api/v1/auth/registration", "method": "GET", "status": 200, "request_id": "325e5ee44e384c78aac3ccb4fa8e2bf7", "ms": 38.69979997398332}
+{"utc": "2026-12-27T17:18:23.492336+00:00", "case": "http", "path": "/api/v1/settings/prompts/1", "method": "PATCH", "status": 200, "request_id": "c2d8652cca77435fb821e6f7509af7fc", "ms": 48.154300020541996}
+{"utc": "2026-12-27T17:18:23.549869+00:00", "case": "http", "path": "/api/v1/settings/prompts/1", "method": "DELETE", "status": 204, "request_id": "5ce1bd00a32f46c0ad6613a302dd9267", "ms": 50.30459997942671}
+{"utc": "2026-12-27T17:18:23.623318+00:00", "case": "http", "path": "/api/v1/settings/prompts/3", "method": "DELETE", "status": 204, "request_id": "8b20aa87e98546379a2c62b0244b0313", "ms": 70.54480002261698}
+{"utc": "2026-12-27T17:18:23.683654+00:00", "case": "http", "path": "/api/v1/settings", "method": "GET", "status": 200, "request_id": "4b21a727f3d241fca22f0478ef38f479", "ms": 58.13670001225546}
+{"utc": "2026-12-27T17:18:23.688078+00:00", "case": "demotion", "denied": [["api", "prompt.update"], ["api", "prompt.delete"], ["tool", "prompt.update"]], "preset_version": 2, "unauthorized_writes": 0, "personal": "ctrl_enter", "audit_rows": 14, "sensitive_values": 0}
+{"utc": "2026-12-27T17:18:24.636307+00:00", "case": "PASS", "shutdown": true}

@@ -1,3 +1,6 @@
+CREATE TRIGGER fixed BEFORE UPDATE ON principal FOR EACH ROW
+    EXECUTE FUNCTION fixed_fields('is_admin');
+
 CREATE TABLE account_preference (
     org_id bigint,
     principal_id bigint,
