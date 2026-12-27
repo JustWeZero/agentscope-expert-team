@@ -7,7 +7,7 @@ from .render import INLINE_LIMIT, inspect
 
 # The event ID identifies the output even when multiple tools run in the same step.
 RESULTS = """
-    SELECT e.event_id,t.task_id,t.attempt_no,t.revision_no,e.occurred_at,
+    SELECT e.event_id,t.task_id,e.attempt_no,t.revision_no,e.occurred_at,
            t.resource_id,t.version,b.name,x.name,coalesce(x.version,1),x.error,
            o.body,x.content,x.structured,x.detail
     FROM task t JOIN root_task r USING(scope_id,root_id)

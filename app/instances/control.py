@@ -26,6 +26,8 @@ def _current(db, scope_id, root_id, body):
         task = cursor.execute(
             """SELECT t.task_id,t.resource_id,t.version,t.state FROM task t
                WHERE (t.scope_id,t.root_id,t.task_id,t.revision_no,t.attempt_no,t.stop_epoch)=(%s,%s,%s,%s,%s,%s)
+                 AND t.task_id=(SELECT min(a.task_id) FROM task a WHERE
+                     (a.scope_id,a.root_id,a.revision_no)=(t.scope_id,t.root_id,t.revision_no))
                FOR UPDATE""",
             params,
         ).fetchone()
@@ -306,7 +308,10 @@ def attempts_for(db, scope_id, roots):
              WHERE (e.scope_id,e.task_id,e.attempt_no)=(a.scope_id,a.task_id,a.attempt_no)
              AND e.kind IN ('task.done','task.failed','task.cancelled') ORDER BY e.event_id DESC LIMIT 1),'failed') END
            FROM task t JOIN attempt a USING(scope_id,task_id)
-           WHERE t.scope_id=%s AND t.root_id=ANY(%s) ORDER BY t.revision_no,a.attempt_no""",
+           WHERE t.scope_id=%s AND t.root_id=ANY(%s)
+             AND t.task_id=(SELECT min(b.task_id) FROM task b WHERE
+                 (b.scope_id,b.root_id,b.revision_no)=(t.scope_id,t.root_id,t.revision_no))
+           ORDER BY t.revision_no,a.attempt_no""",
         (scope_id, roots),
     ).fetchall()
     for root, t, a, r, state in attempts:

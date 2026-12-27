@@ -295,6 +295,14 @@ def run(turn, scope, name, query, *, call_id=None):
             (sid, turn.key[1], scope.principal_id),
         )
         return {"questions": [{"id": str(k), "text": v[:512]} for k, v in items]}
+    # A delegated attempt must not fall back to its parent's history.
+    if name in ("history", "instance_history") and not db.execute(
+        """SELECT 1 FROM root_task r WHERE (r.scope_id,r.root_id)=(%s,%s)
+           AND %s=(SELECT min(t.task_id) FROM task t WHERE
+                (t.scope_id,t.root_id,t.revision_no)=(r.scope_id,r.root_id,r.revision_no))""",
+        (sid, int(turn.msg.root_id), turn.key[1]),
+    ).fetchone():
+        raise Denied
     if name in ("instance_history", "search_memory"):
         from app import memory
         if name == "instance_history":
@@ -305,8 +313,10 @@ def run(turn, scope, name, query, *, call_id=None):
         rows = db.execute(
             """SELECT left(o.body,2048) FROM expert_output o JOIN event e
             USING(scope_id,task_id,attempt_no,event_id) JOIN task t USING(scope_id,task_id)
-            JOIN root_task r USING(scope_id,root_id)
-            WHERE r.scope_id=%s AND e.kind='task.done' AND t.resource_id=%s
+            JOIN root_task r USING(scope_id,root_id,revision_no)
+            JOIN preset_release p USING(scope_id,resource_id,version)
+            WHERE r.scope_id=%s AND e.kind='task.done' AND t.resource_id=%s AND p.available
+              AND r.state='done' AND t.state='done' AND e.attempt_no=t.attempt_no
               AND t.task_id=(SELECT min(a.task_id) FROM task a WHERE
                     (a.scope_id,a.root_id,a.revision_no)=(r.scope_id,r.root_id,r.revision_no))
               AND EXISTS (SELECT FROM root_task source WHERE (source.scope_id,source.root_id)=(%s,%s)

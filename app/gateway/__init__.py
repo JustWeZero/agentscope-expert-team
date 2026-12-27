@@ -116,12 +116,15 @@ class Turn:
                           to_jsonb(root_task)->>'instance_id' FROM revision
                    JOIN root_task USING(scope_id,root_id,revision_no)
                    JOIN model_binding USING(scope_id)
-                   WHERE scope_id=%s AND root_id=%s AND revision_no=%s AND binding_ref=%s""",
+                   WHERE scope_id=%s AND root_id=%s AND revision_no=%s AND binding_ref=%s
+                     AND %s=(SELECT min(a.task_id) FROM task a WHERE
+                         (a.scope_id,a.root_id,a.revision_no)=(root_task.scope_id,root_task.root_id,root_task.revision_no))""",
                 (
                     scope.scope_id,
                     int(self.msg.root_id),
                     self.msg.revision_no,
                     self.msg.binding_ref,
+                    self.key[1],
                 ),
             ).fetchone()
             if not row or not row[0]:

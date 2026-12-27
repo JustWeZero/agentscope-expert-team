@@ -52,6 +52,8 @@ TARGETS = """
     JOIN conversation c USING(scope_id,conversation_id)
     LEFT JOIN preset_release b USING(scope_id,resource_id,version)
     WHERE r.scope_id=%s AND c.trial_id IS NULL AND r.instance_id IS NOT NULL
+      AND t.task_id=(SELECT min(a.task_id) FROM task a WHERE
+           (a.scope_id,a.root_id,a.revision_no)=(r.scope_id,r.root_id,r.revision_no))
 """
 
 ITEMS = """
@@ -193,7 +195,10 @@ def subscriptions(db, sid, root):
                            JOIN root_task sr ON (sr.scope_id,sr.root_id)=(s.scope_id,s.source_root_id)
                            JOIN task rt ON (rt.scope_id,rt.task_id)=(s.scope_id,s.recipient_task_id)
                            JOIN root_task rr ON (rr.scope_id,rr.root_id)=(s.scope_id,s.recipient_root_id)
-                           WHERE (s.scope_id,s.source_root_id)=(%s,%s) ORDER BY s.recipient_root_id""",
+                           WHERE (s.scope_id,s.source_root_id)=(%s,%s)
+                             AND (st.revision_no,st.attempt_no)=(sr.revision_no,s.source_attempt_no)
+                             AND (rt.revision_no,rt.attempt_no)=(rr.revision_no,s.recipient_attempt_no)
+                           ORDER BY s.recipient_root_id""",
         (sid, root),
     )
     return {
