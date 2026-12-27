@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
+import { describeTeam } from '../team/settings'
 import { describe, findOption, origins, version } from '../agents/definition'
 
 const props = defineProps({ other: Object, local: Object, options: Object, base: Object })
@@ -7,7 +8,7 @@ const emit = defineEmits(['merge'])
 const labels = {
   name: '名称', responsibilities: '职责', instructions: '提示词', input_description: '输入说明',
   output_description: '输出说明', model: '模型', connection: '外部连接', tools: '工具', skills: 'Skill',
-  candidates: '候选顺序', limits: '执行限制', is_default: '默认主管',
+  candidates: '候选顺序', team: '团队约束', limits: '执行限制', is_default: '默认主管',
 }
 const different = (a, b) => JSON.stringify(a) !== JSON.stringify(b)
 const fields = computed(() => Object.keys(labels).filter(key => different(props.other[key], props.local[key])))
@@ -21,6 +22,7 @@ function resource(options, ref) {
 }
 
 function text(key, value) {
+  if (key === 'team') return describeTeam(value, ref => resource(props.options.candidates, ref))
   if (key === 'limits') return '最大输出 ' + (value.max_output_tokens ?? '沿用模型设置')
     + '\n超时 ' + (value.timeout_seconds ? value.timeout_seconds + ' 秒' : '沿用默认值')
   if (key === 'is_default') return value ? '是' : '否'

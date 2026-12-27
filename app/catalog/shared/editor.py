@@ -169,6 +169,7 @@ def history(db, user, aid):
                 "created_at": created,
                 "status": "disabled" if disabled else "published",
                 "permissions": permissions,
+                "unavailable_steps": policy.unavailable_steps(doc, options),
                 "available": bool(active and not permissions.unavailable),
                 "resource_id": None,
                 "impact": {"spaces": spaces, "personal": count},

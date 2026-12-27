@@ -309,3 +309,13 @@ P3-03 的普通新目标独立受理。P3-07 的定向补答沿用完整问题�
 | `GET /usage/shared`、`GET /usage/shared/requests` | 当前空间管理员按共享模型资源号和版本汇总及对账。可限定供应商请求号。无会话、任务正文、提示词和凭据 |
 
 这些接口的权限边界、事件顺序和恢复示例见[任务消息](../../tests/P2-09/server/README.md)、[个人记忆与分账](../../tests/P2-10/README.md)和[任务关系图](../../tests/P2-11/web/README.md)。
+
+## 主管团队约束
+
+个人及空间主管的草稿内容可携带 `team`。新建时默认 `mode=autonomous`。旧发布版未携带此字段时只读汇总，不自动升级。设置 `summary_only` 时不接受步骤或共同条件。
+
+- `budget` 的 parallel、depth、per_expert、retries 默认分别为 4、3、8、3。queue_seconds 和 attempt_seconds 默认各 900 秒，active_seconds 默认 1800 秒。
+- `common_conditions` 列出分支必须一致的输入字段名。比较时保留标量类型，缺值、空字符串和非标量不算条件成立。
+- `steps` 为空时在已选候选中分配。显式指定步骤时按 key 唯一识别。candidate 必须是 candidates 中已发布的精确引用。required 默认开启，depends_on 只能引用已有步骤，拒绝循环。
+- 每步的 read_only 只能收紧权限。allowed_tools 省略或 null 表示继承，空数组表示全部禁止。input_fields、output_fields 和 required_files 规定必需输入、输出和文件，每个文件用 name 和 must_contain 列出名称与必含文本。
+- 发布记录的 unavailable_steps 显示现有候选版本或工具授权缺口。保存新稿不会修改旧发布快照。委派及交付校验均以发布时的上限和当前可用范围为准。

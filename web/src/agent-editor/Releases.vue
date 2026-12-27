@@ -59,6 +59,7 @@ function modify(type, release) {
         </div>
         <span :class="{ stale: !entry.available }">{{ entry.status === 'disabled' ? '已停用' : entry.available ? '已发布' : '依赖不可用' }}</span>
       </div>
+      <p class="stale" v-for="gap of entry.unavailable_steps" :key="gap">{{ gap }}</p>
       <p v-if="entry.impact" class="explanation">
         引用此版本的个人定义 {{ entry.impact.personal }} 个，空间定义 {{ entry.impact.spaces.length }} 个。
         <span v-for="row of entry.impact.spaces" :key="row.id + '/' + row.version">{{ row.name }} · {{ version(row) }}　</span>

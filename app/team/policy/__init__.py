@@ -28,6 +28,17 @@ def validate_release(content: AgentContent, options: AgentOptions):
             _check_candidate(step, options)
 
 
+def unavailable_steps(content: AgentContent, options: AgentOptions) -> list[str]:
+    gaps = []
+    if content.team:
+        for step in content.team.steps:
+            try:
+                _check_candidate(step, options)
+            except Rejected as exc:
+                gaps.append(f"{step.key} {exc}")
+    return gaps
+
+
 def _known(value):
     if isinstance(value, str):
         return bool(value.strip())

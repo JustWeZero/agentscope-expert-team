@@ -102,6 +102,7 @@ def history(db, user, agent_id):
                 status="disabled" if disabled else "published",
                 created_at=date,
                 permissions=summary,
+                unavailable_steps=policy.unavailable_steps(content, options),
                 available=bool(active and not summary.unavailable),
                 resource_id=str(rid) if rid else None,
             )
