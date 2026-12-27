@@ -10,7 +10,6 @@ from zipfile import BadZipFile, ZipFile
 
 from pydantic import Field, model_validator
 
-from app.gateway.mcp.transport import endpoint_url
 from contracts.tasks import Wire
 from contracts.tools import Key
 from contracts.tools.mcp import ToolSpec, payload
@@ -47,6 +46,8 @@ class PackageHeader(Wire, frozen=True):
     @model_validator(mode="after")
     def endpoint_matches_tools(self):
         if self.endpoint:
+            from app.gateway.mcp.transport import endpoint_url
+
             endpoint_url(self.endpoint)
         if (self.tools or self.credential_variable) and not self.endpoint:
             raise ValueError("tool packages require an MCP endpoint")
