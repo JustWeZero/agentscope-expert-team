@@ -274,6 +274,14 @@ def exercise(state, owner, accounts):
     assert not post(owner, "presets/preview", base | {"source_id": supervisor})[
         "eligible"
     ]
+    restored = distribute(owner, base)
+    complete = post(owner, "presets/preview", base | {"source_id": supervisor})
+    assert complete["eligible"] and not complete["missing"]
+    post(owner, "presets/" + restored + "/revoke", {})
+    assert not post(owner, "presets/preview", base | {"source_id": supervisor})[
+        "eligible"
+    ]
+    emit("required_expert", future_coverage=[False, True, False])
     distribute(owner, selection)
     assert any(i["kind"] == "supervisor" for i in get(member, "presets")["items"])
     stale = post(owner, "presets/preview", selection)
