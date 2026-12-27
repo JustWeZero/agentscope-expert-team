@@ -558,6 +558,7 @@ onBeforeUnmount(() => {
         <strong v-else-if="task || expert" :title="title">{{ title }}</strong>
       </div>
       <span class="tag" v-if="task || (expert && mode !== 'chat')">{{ mode !== 'chat' ? modes[mode] + ' · ' : '' }}第 {{ selection?.version }} 版</span>
+      <a v-if="task" class="replay-link" :href="`/?replay=${encodeURIComponent(task.root_id)}`">历史回放</a>
       <Inbox ref="inbox" :space="space" :request="request" :principal="user.principal_id" :recent="recent"
         :disabled="!!locked" @expired="clearAccess" @select="chooseQuestion" />
       <button class="compact right" aria-label="开始新对话" title="开始新对话" :disabled="locked" @click="navigate(null)"><SquarePen />新对话</button>
@@ -593,6 +594,7 @@ onBeforeUnmount(() => {
           <p v-else-if="turn.state === 'active' || turn.state === 'waiting'" class="activity">{{ turn.state === 'active' ? '正在处理' : '等待中' }}</p>
           <p v-else class="activity">{{ turn.state === 'cancelled' ? '已取消生成' : '未完成' }} · 未加入上下文</p>
           <RunInfo :turn="turn" />
+          <a class="replay-link" :href="`/?replay=${encodeURIComponent(turn.root_id)}`">回放此任务</a>
           <button v-if="turn.instance_id && ['active', 'waiting', 'failed'].includes(turn.state)" type="button" class="insert"
             :disabled="!!(locked || pendingReceipt)" @click="navigate(turn.root_id, undefined, true)">查看任务 #{{ turn.root_id }}</button>
         </div>
@@ -697,6 +699,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .toolbar .right { margin-left: 0; }
+.replay-link { color: var(--accent); font-size: 13px; white-space: nowrap; }
 .greeting { overflow-wrap: anywhere; }
 .target-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; }
 .target-controls :deep(ul) { order: 1; width: 100%; }

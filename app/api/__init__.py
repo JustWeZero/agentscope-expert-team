@@ -34,6 +34,7 @@ from app.tasks import commands, queries
 from contracts import tasks
 
 from . import agents, capabilities, chat, distribution, files, graph, inbox, memory, results, shared, trials, variables
+from . import history as history_api
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 COOKIE = os.getenv("AET_SESSION_COOKIE", "aet_session")
@@ -741,6 +742,7 @@ app.include_router(files.routes(connect, current_identity))
 app.include_router(results.routes(task_session))
 app.include_router(memory.routes(task_session))
 app.include_router(inbox.routes(task_session))
+app.include_router(history_api.routes(task_session))
 app.include_router(graph.routes(task_session))
 
 
