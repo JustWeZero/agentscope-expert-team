@@ -24,6 +24,7 @@ import Review from '../chat/Review.vue'
 import { initialFingerprint, modes, same, useChat } from '../chat/session'
 import InstanceChoice from '../instances/InstanceChoice.vue'
 import RunInfo from '../instances/RunInfo.vue'
+import TeamBudget from '../budget/TeamBudget.vue'
 import TaskActions from '../instances/TaskActions.vue'
 import TaskGraph from '../task-graph/TaskGraph.vue'
 import { operations } from '../instances/commands'
@@ -643,6 +644,7 @@ onBeforeUnmount(() => {
         <MemoryPanel v-if="task.instance_id" :root="task.root_id" :key="'memory-' + task.root_id" :request="request" @expired="clearAccess" />
         <TurnStats v-if="task.state === 'done'" :stats="task.stats" />
         <RunInfo :turn="task" :key="'run-' + task.root_id" />
+        <TeamBudget v-if="task.team_budget" :budget="task.team_budget" :task="task.task.task_id" />
         <TaskActions :task="task" :targets="targets" :key="'actions-' + task.root_id"
           :disabled="!!(locked || pendingReceipt || offline)" @action="action" @restart="choose" />
         <button v-if="pinned" type="button" class="insert" :disabled="!!(locked || pendingReceipt)"

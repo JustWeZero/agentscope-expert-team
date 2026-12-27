@@ -3,6 +3,7 @@ from psycopg.rows import dict_row
 
 from app.identity import Rejected
 from app.instances import control as instance_control
+from app.team import budget as team_budget
 from contracts.tasks import (
     Activity,
     Blocked,
@@ -330,11 +331,12 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
                       'remaining_steps',to_jsonb(e)->'remaining_steps',
                       'remaining_ms',to_jsonb(e)->'remaining_ms')) FILTER
                       (WHERE e.kind='task.failed' AND t.state='failed'
-                       AND o.failure='budget_exhausted'))->0 AS budget
+                       AND o.failure='budget_exhausted' AND e.step_no IS NOT NULL))->0 AS budget
                 FROM event e LEFT JOIN expert_output o USING(scope_id,task_id,attempt_no,event_id)
                 WHERE (e.scope_id,e.task_id,e.attempt_no)=
                       (t.scope_id,t.task_id,t.attempt_no)
                   AND (e.lease_epoch=t.lease_epoch OR e.kind IN ('question.waiting','question.resumed')
+                       OR (e.kind='task.failed' AND e.lease_epoch IS NULL)
                        OR (e.lease_epoch<t.lease_epoch AND e.kind IN
                          ('step.completed','expert.intermediate','tool.started','tool.delta','tool.finished')))
             ) output ON true
@@ -446,6 +448,7 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
         progress=row["progress"],
         activity=row["activity"] or [],
         budget=row["budget"],
+        team_budget=team_budget.snapshot(db,s,root_id),
         revision_no=row["revision_no"],
         stop_epoch=str(row["stop_epoch"]),
         task=task,

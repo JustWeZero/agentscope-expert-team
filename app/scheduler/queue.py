@@ -7,9 +7,11 @@ from typing import Literal, NamedTuple
 from uuid import UUID
 
 from psycopg import Connection, Cursor
+from psycopg.errors import CheckViolation
 from psycopg.pq import TransactionStatus
 
 from app.storage import Lease, Scope, lock_lease, scoped
+from app.team import budget
 from contracts.tasks import ExecutionMessage
 from contracts.worker import Offer, SandboxGrant, Ticket
 
@@ -181,6 +183,15 @@ def _recorded(db: Connection, offer: Offer, kind: str) -> bool:
     )
 
 
+def _budget_allows_claim(db, scope_id, task_id):
+    status = budget.clock_status(db, scope_id, task_id)
+    if not status or status[0] is None:
+        return True
+    if status[0] in budget.STOP_REASONS:
+        budget.expire(db, scope_id, task_id)
+    return False
+
+
 def scan(db: Connection, holder: UUID) -> Offer | None:
     candidates = db.execute(
         """SELECT scope_id,org_id,workspace_id,principal_id,task_id
@@ -201,6 +212,8 @@ def scan(db: Connection, holder: UUID) -> Offer | None:
             with scoped(db, scope):
                 _lock_slot(db, scope, holder, task)
                 current = _current(db, scope, task)
+                if not _budget_allows_claim(db, scope.scope_id, task):
+                    continue
                 offer = Offer(
                     message=current.message, lease_epoch=str(current.epoch + 1)
                 )
@@ -230,6 +243,8 @@ def claim(
                 or not _recorded(db, offer, "task.transmitted")
             ):
                 return None
+            if not _budget_allows_claim(db, scope.scope_id, int(msg.task_id)):
+                return None
             if current.due is None:
                 count = db.execute(
                     """UPDATE outbox SET consumed_at=clock_timestamp()
@@ -254,6 +269,10 @@ def claim(
                 raise PermissionError
             _check_deadline(db, scope, holder, int(msg.task_id), due)
             return Ticket(offer=offer, holder=holder)
+    except CheckViolation as error:
+        if error.diag.constraint_name != "team_dispatch_budget":
+            raise
+        return None
     except PermissionError:
         return None
 
@@ -445,6 +464,10 @@ def apply(
                 if not _event(db, offer, "task.started"):
                     return False
             elif action == "renew":
+                status = budget.clock_status(db, scope.scope_id, key[1])
+                if status and status[0] in budget.STOP_REASONS:
+                    budget.expire(db, scope.scope_id, key[1])
+                    return False
                 if not db.execute(
                     """UPDATE task SET due=due WHERE scope_id=%s AND task_id=%s
                        AND due>clock_timestamp()""",
@@ -474,6 +497,10 @@ def apply(
                 return False
             _check_deadline(db, scope, holder, key[1], current.due)
             return True
+    except CheckViolation as error:
+        if error.diag.constraint_name != "team_dispatch_budget":
+            raise
+        return False
     except PermissionError:
         return False
 
