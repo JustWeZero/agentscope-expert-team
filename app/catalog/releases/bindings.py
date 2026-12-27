@@ -1,0 +1,128 @@
+"""Bind a private draft to the existing scoped execution ledger."""
+
+from hashlib import sha256
+
+from psycopg.errors import NoDataFound
+from psycopg.types.json import Jsonb
+
+from app.catalog import space_models
+from app.catalog.presets import SYSTEM, Expert
+from app.identity import Rejected
+from app.models import releases
+from app.storage import Scope
+from app.tools import capabilities, discovery, native
+from contracts.agents import AgentContent, NativeRef
+from contracts.models import Blocked
+
+
+def _signature(db, scope, model):
+    if model.origin == "preset":
+        return None
+    if model.origin == "personal":
+        gateway, route = releases.published(db, scope, int(model.id), model.version)
+    else:
+        row = space_models.lookup(db, int(model.id), model.version)
+        if row["status"] != "published":
+            raise Blocked("model_disabled")
+        row["sealed"] = space_models.secret(db, int(model.id))
+        gateway, route = space_models.connection(row, scope)
+    return gateway.broker.signature(route)
+
+
+def _expert(definition, digest, resource, version, binding, model, model_version):
+    parts = [
+        definition.responsibilities,
+        definition.instructions,
+        definition.input_description,
+        definition.output_description,
+    ]
+    return Expert(
+        resource,
+        version,
+        binding,
+        model,
+        model_version,
+        definition.name,
+        instructions="\n\n".join(text for text in parts if text.strip()) or SYSTEM,
+        responsibilities=definition.responsibilities,
+        input_description=definition.input_description,
+        output_description=definition.output_description,
+        max_output_tokens=definition.limits.max_output_tokens,
+        timeout_seconds=definition.limits.timeout_seconds,
+        definition_hash=digest,
+    )
+
+
+def freeze(
+    db, scope: Scope, draft_id: int, version: int, definition: AgentContent
+) -> Expert:
+    """Run before advancing the locked draft head, inside the publication transaction."""
+    if definition.model is None:
+        raise Rejected(409, "model_required", "请先选择已发布的模型版本。")
+    builtins = {}
+    try:
+        signature = _signature(db, scope, definition.model)
+        for tool in definition.tools:
+            if isinstance(tool, NativeRef):
+                builtins[tool.name] = native.fingerprint(tool.name).hex()
+            elif tool.name == discovery.NAME:
+                raise capabilities.CapabilityDenied
+        for ref in definition.skills:
+            capabilities.skill(db, scope, ref)
+        row = db.execute(
+            "SELECT * FROM freeze_agent_binding(%s,%s,%s,%s,%s,%s)",
+            (
+                scope.scope_id,
+                int(draft_id),
+                version,
+                Jsonb(definition.model_dump(mode="json")),
+                signature,
+                Jsonb(builtins),
+            ),
+        ).fetchone()
+    except (capabilities.CapabilityDenied, Blocked, NoDataFound):
+        raise Rejected(
+            409,
+            "dependency_unavailable",
+            "模型、工具或 Skill 版本已不可用，请刷新后重新选择。",
+        ) from None
+    resource, binding, model, model_version, digest = row
+    return _expert(definition, digest, resource, version, binding, model, model_version)
+
+
+def disable(db, scope: Scope, resource_id: int, version: int) -> bool:
+    return db.execute(
+        "SELECT disable_agent_binding(%s,%s,%s)",
+        (scope.scope_id, int(resource_id), version),
+    ).fetchone()[0]
+
+
+def restore(db, scope: Scope, expert: Expert) -> Expert:
+    """Read only this published snapshot, even if the editable draft has advanced."""
+    row = db.execute(
+        """SELECT definition,native_refs,available FROM frozen_agent
+           WHERE (scope_id,resource_id,version)=(%s,%s,%s)""",
+        (scope.scope_id, expert.resource_id, expert.version),
+    ).fetchone()
+    if row is None:
+        raise Blocked("definition_changed")
+    content, native_refs, available = row
+    if not available:
+        raise Blocked("binding_revoked")
+    definition = AgentContent.model_validate_json(content)
+    expected = {
+        tool.name: native.fingerprint(tool.name).hex()
+        for tool in definition.tools
+        if isinstance(tool, NativeRef)
+    }
+    if native_refs != expected:
+        raise Blocked("definition_changed")
+    return _expert(
+        definition,
+        sha256(content.encode()).digest(),
+        expert.resource_id,
+        expert.version,
+        expert.binding_ref,
+        expert.model_id,
+        expert.model_version,
+    )
