@@ -34,7 +34,8 @@ def select(
         row = db.execute(
             """SELECT i.resource_id,i.version,EXISTS (SELECT FROM root_task r
                    WHERE (r.scope_id,r.instance_id)=(i.scope_id,i.instance_id) AND r.state IN ('active','waiting'))
-               FROM chat_instance i WHERE (i.scope_id,i.conversation_id,i.instance_id)=(%s,%s,%s)""",
+               FROM chat_instance i WHERE (i.scope_id,i.conversation_id,i.instance_id)=(%s,%s,%s)
+                 AND EXISTS (SELECT FROM root_task r WHERE (r.scope_id,r.instance_id)=(i.scope_id,i.instance_id))""",
             (scope_id, conversation, int(selection.id)),
         ).fetchone()
         if not row or row[:2] != (resource, version):
@@ -48,6 +49,7 @@ def select(
         found = db.execute(
             """SELECT i.instance_id FROM chat_instance i
                WHERE (i.scope_id,i.conversation_id,i.resource_id,i.version)=(%s,%s,%s,%s)
+                 AND EXISTS (SELECT FROM root_task r WHERE (r.scope_id,r.instance_id)=(i.scope_id,i.instance_id))
                  AND NOT EXISTS (SELECT FROM root_task r
                    WHERE (r.scope_id,r.instance_id)=(i.scope_id,i.instance_id) AND r.state IN ('active','waiting'))
                ORDER BY i.instance_id DESC LIMIT 1""",
@@ -70,7 +72,9 @@ def items(db, scope_id: int, conversation: int, resource: int, version: int):
                   EXISTS (SELECT FROM root_task r WHERE (r.scope_id,r.instance_id)=(i.scope_id,i.instance_id)
                     AND r.state IN ('active','waiting')) AS busy
            FROM chat_instance i LEFT JOIN preset_release p USING(scope_id,resource_id,version)
-           WHERE (i.scope_id,i.conversation_id)=(%s,%s) ORDER BY i.instance_id DESC""",
+           WHERE (i.scope_id,i.conversation_id)=(%s,%s)
+             AND EXISTS (SELECT FROM root_task r WHERE (r.scope_id,r.instance_id)=(i.scope_id,i.instance_id))
+           ORDER BY i.instance_id DESC""",
         (scope_id, conversation),
     )
     return {

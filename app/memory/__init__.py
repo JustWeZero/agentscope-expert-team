@@ -2,11 +2,12 @@
 
 from hashlib import sha256
 
+from pydantic import Field, model_validator
+
 from app import results
 from app.identity import Rejected
 from contracts.tasks import Id, Wire
 from contracts.tools.native import Name, Text
-from pydantic import Field, model_validator
 
 
 class Origin(Wire):
@@ -87,8 +88,10 @@ def history(db, sid, root, rid, before=None, limit=10):
            JOIN revision rev ON (rev.scope_id,rev.root_id,rev.revision_no)=(r.scope_id,r.root_id,r.revision_no)
            JOIN task t ON (t.scope_id,t.root_id,t.revision_no)=(r.scope_id,r.root_id,r.revision_no)
            JOIN expert_output o ON (o.scope_id,o.task_id,o.attempt_no)=(t.scope_id,t.task_id,t.attempt_no)
+           JOIN event e ON (e.scope_id,e.task_id,e.attempt_no,e.event_id)=(o.scope_id,o.task_id,o.attempt_no,o.event_id)
            JOIN preset_release p ON (p.scope_id,p.resource_id,p.version)=(t.scope_id,t.resource_id,t.version)
            WHERE (anchor.scope_id,anchor.root_id,t.resource_id)=(%s,%s,%s) AND p.available AND t.state='done'
+             AND r.state='done' AND e.kind='task.done' AND o.body IS NOT NULL
              AND t.task_id=(SELECT min(a.task_id) FROM task a WHERE
                   (a.scope_id,a.root_id,a.revision_no)=(r.scope_id,r.root_id,r.revision_no))
              AND (%s::bigint IS NULL OR o.event_id<%s)

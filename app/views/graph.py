@@ -251,7 +251,9 @@ def _files(db, sid, ids, attempts):
         FROM task t JOIN work_file f USING(scope_id,root_id,revision_no)
         JOIN work_version v USING(scope_id,root_id,file_id)
         WHERE t.scope_id=%s AND t.task_id=ANY(%s) AND f.deleted_at IS NULL
-          AND (v.writer_task=t.task_id OR v.from_input OR EXISTS (
+          AND (v.writer_task=t.task_id OR (v.from_input AND t.task_id=(
+              SELECT min(a.task_id) FROM task a WHERE
+                 (a.scope_id,a.root_id,a.revision_no)=(t.scope_id,t.root_id,t.revision_no))) OR EXISTS (
             SELECT FROM work_recipients w WHERE (w.scope_id,w.root_id,w.task_id,w.file_id,w.version)=
             (t.scope_id,t.root_id,t.task_id,f.file_id,v.version)))
           AND (v.writer_task IS NULL OR EXISTS (
