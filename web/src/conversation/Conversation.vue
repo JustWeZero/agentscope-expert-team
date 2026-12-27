@@ -136,6 +136,17 @@ async function list(id) {
   }
 }
 
+async function modelChanged(binding) {
+  const id = generation
+  try {
+    await list(id)
+    if (id === generation && !task.value && binding && experts.value.some(e =>
+      e.resource_id === binding.resource_id && e.version === binding.version)) selected.value = binding.resource_id
+  } catch (e) {
+    if (id === generation) failure(e)
+  }
+}
+
 function changed(event, publish = true) {
   if (publish) changes?.postMessage(event)
   if (event.removed) {
@@ -378,8 +389,8 @@ onBeforeUnmount(() => {
       </div>
     </nav>
     <div class="identity">
-      <ModelCenter v-if="space.kind === 'personal'" :space="space" :request="request"
-        :disabled="!!locked" @expired="clearAccess" />
+      <ModelCenter :space="space" :request="request" :disabled="!!locked" @expired="clearAccess"
+        @bound="modelChanged" @disabled="modelChanged" />
       <SettingsPanel ref="settings" :request="request" :disabled="!!locked"
         :remaining="32000 - draft.length - (draft ? 1 : 0)"
         @expired="clearAccess" @mode="sendMode = $event" @insert="insertPrompt" />
