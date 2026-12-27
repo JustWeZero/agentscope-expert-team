@@ -1,0 +1,3 @@
+{"case":"replay","utc":"2026-12-27T20:17:44.398205+00:00","frozen_upper":"1","fresh_upper":"8","pages":8,"first_page_ms":415.54,"page_median_ms":337.7,"comparison_ms":{"live":434.52,"history":430.02},"additional_model_calls":0,"additional_tool_calls":0,"early_file_version":1,"final_file_version":2,"revoked_http":404,"late_candidate_hidden":true,"missing_history_flagged":true,"chromium":true}
+{"case":"cleanup","utc":"2026-12-27T20:17:46.411984+00:00","containers":0,"volumes":0}
+{"case":"PASS","utc":"2026-12-27T20:17:46.415969+00:00"}
