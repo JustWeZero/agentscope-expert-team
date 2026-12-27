@@ -36,9 +36,15 @@ class Target(BaseModel):
     base: str
     networks: tuple[str, ...] = ()
     ca_file: str | None = None
+    image_models: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def approved(self):
+        if any(
+            not 0 < len(name) <= 200 or name.strip() != name or not name.isprintable()
+            for name in self.image_models
+        ):
+            raise ValueError("invalid image model")
         if self.id == "local-vllm":
             if not re.fullmatch(
                 r"http://127\.0\.0\.1:[1-9][0-9]{3,4}/v1", self.base
