@@ -406,7 +406,7 @@ onBeforeUnmount(() => {
       </div>
     </nav>
     <div class="identity">
-      <AgentCenter :space="space" :request="request" :disabled="!!locked" @expired="clearAccess" />
+      <AgentCenter :space="space" :request="request" :disabled="!!locked" @expired="clearAccess" @changed="modelChanged" />
       <ModelCenter :space="space" :request="request" :disabled="!!locked" @expired="clearAccess"
         @bound="modelChanged" @disabled="modelChanged" />
       <SettingsPanel ref="settings" :request="request" :disabled="!!locked"

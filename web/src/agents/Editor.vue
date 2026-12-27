@@ -5,9 +5,14 @@ import { describe, findOption, kinds, permissions, reference } from './definitio
 import Candidates from './Candidates.vue'
 import Permissions from './Permissions.vue'
 import Resources from './Resources.vue'
+import Releases from '../agent-editor/Releases.vue'
 
-const props = defineProps({ options: Object, dirty: Boolean, busy: Boolean, conflict: Boolean, notice: String })
-const emit = defineEmits(['save', 'back'])
+const props = defineProps({
+  options: Object, dirty: Boolean, pending: String, conflict: Boolean, notice: String,
+  releases: Array, preview: Object,
+})
+const emit = defineEmits(['save', 'back', 'release'])
+const busy = computed(() => !!props.pending)
 const draft = defineModel()
 const panel = ref('profile')
 const content = computed(() => draft.value.content)
@@ -19,9 +24,15 @@ const resource = computed(() => external.value ? '外部连接' : '模型')
 const current = computed(() => content.value[route.value])
 const tabs = computed(() => ({
   profile: '基本信息', resources: '资源与限制', ...(supervisor.value && { candidates: '候选编排' }), access: '权限范围',
+  ...(draft.value.id && { releases: '版本' }),
 }))
 const scope = computed(() => !props.dirty && draft.value.permissions
   ? draft.value.permissions : permissions(content.value, props.options))
+
+function select(key) {
+  panel.value = key
+  if (key === 'releases') emit('release', { type: 'history' })
+}
 
 function changeKind(kind) {
   draft.value.kind = kind
@@ -46,7 +57,7 @@ async function submit(event) {
     form.reportValidity()
     return
   }
-  if (props.busy || props.conflict || !content.value.name.trim()) return
+  if (busy.value || props.conflict || !content.value.name.trim()) return
   content.value.name = content.value.name.trim()
   emit('save')
 }
@@ -56,9 +67,10 @@ async function submit(event) {
   <form class="agent-editor" novalidate @submit.prevent="submit">
     <div class="editor-tabs" role="group" aria-label="编辑草稿">
       <button type="button" v-for="(name,key) in tabs" :key="key" :aria-pressed="panel === key"
-        @click="panel = key">{{ name }}</button>
+        :disabled="key === 'releases' && (conflict || dirty || busy)"
+        @click="select(key)">{{ name }}</button>
     </div>
-    <fieldset class="agent-body" :disabled="busy">
+    <fieldset class="agent-body" :disabled="busy && pending !== 'autosave'">
       <div data-panel="profile" v-show="panel === 'profile'">
         <div v-if="!draft.id" class="segments types" role="group" aria-label="选择类型">
           <button type="button" v-for="(kind, key) in kinds" :key="key" :aria-pressed="draft.kind === key"
@@ -114,13 +126,17 @@ async function submit(event) {
         <p class="explanation">可用权限随你在当前空间的授权变化。停用或被撤权的版本不能使用。</p>
         <Permissions :summary="scope" />
       </div>
+      <Releases v-if="panel === 'releases'" :key="draft.revision" :draft="draft" :options="options"
+        :releases="releases" :preview="preview" :blocked="dirty || conflict || busy"
+        @action="emit('release', $event)" />
     </fieldset>
     <p v-if="scope.unavailable" class="stale">有 {{ scope.unavailable }} 个引用已不可用，请重新选择或移除。</p>
     <footer>
       <span role="status">
-        <template v-if="busy">正在保存…</template>
+        <template v-if="busy">{{ ['save', 'autosave'].includes(pending) ? '正在保存…' : '正在处理…' }}</template>
         <template v-else-if="dirty">有未保存的修改</template>
         <template v-else-if="notice"><Check />{{ notice }}</template>
+        <template v-else-if="draft.id && !conflict">自动保存已开启</template>
       </span>
       <button type="button" :disabled="busy" @click="emit('back')">返回目录</button>
       <button class="solid" :disabled="!content.name.trim() || busy || conflict || !dirty || !!scope.unavailable">保存草稿</button>
@@ -148,6 +164,7 @@ footer span { flex: 1; font-size: 13px; display: flex; align-items: center; gap:
 @media (max-width: 590px) {
   .editor-tabs { justify-content: space-between; gap: 3px; }
   .editor-tabs button { padding: 12px 0; font-size: 13px; }
+  .editor-tabs { flex-wrap: wrap; }
   .pair { grid-template-columns: 1fr; gap: 0; }
   .types button { flex-direction: column; gap: 6px; font-size: 13px; padding: 8px 0; }
   footer { gap: 5px; padding-block: 12px; }
