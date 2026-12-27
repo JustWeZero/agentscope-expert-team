@@ -1,6 +1,6 @@
 <script setup>
 import { nextTick, ref } from 'vue'
-import { Ellipsis, Pencil, Trash2 } from 'lucide-vue-next'
+import { Copy, Ellipsis, Pencil, Trash2 } from 'lucide-vue-next'
 
 const props = defineProps({ item: Object, request: Function, disabled: Boolean })
 const emit = defineEmits(['changed', 'expired'])
@@ -11,6 +11,10 @@ const title = ref('')
 const removing = ref(false)
 const busy = ref(false)
 const error = ref('')
+const preview = ref(null)
+const checking = ref(false)
+const copyStatus = ref('')
+let generation = 0
 
 function show(event) {
   const box = event.currentTarget.getBoundingClientRect()
@@ -23,11 +27,43 @@ function show(event) {
 async function edit(remove) {
   popup.value.hidePopover()
   removing.value = remove
+  preview.value = null
+  copyStatus.value = ''
   title.value = props.item.title
   error.value = ''
   await nextTick()
   modal.value.showModal()
   field.value?.select()
+  if (remove) readPreview()
+}
+
+async function readPreview() {
+  const id = props.item.conversation_id
+  const current = ++generation
+  checking.value = true
+  try {
+    const { pending_count, verification_ids, deletion_notice } = await props.request('conversations/' + id)
+    if (current !== generation) return
+    preview.value = { count: pending_count, ids: verification_ids.join('\n'), notice: deletion_notice }
+    error.value = ''
+  } catch (e) {
+    if (current !== generation) return
+    if (['unauthenticated', 'forbidden'].includes(e.code)) return emit('expired')
+    if (e.code === 'not_found') return emit('changed', { id, removed: true })
+    error.value = '暂时无法获取未决写入笔数和核实标识。'
+  } finally {
+    if (current === generation) checking.value = false
+  }
+}
+
+async function copy() {
+  try {
+    await navigator.clipboard.writeText(preview.value.ids)
+    copyStatus.value = '已复制核实标识。'
+  } catch {
+    field.value?.select()
+    copyStatus.value = '请手动复制选中的核实标识。'
+  }
 }
 
 async function save() {
@@ -58,10 +94,24 @@ async function save() {
   </div>
   <Teleport to="body">
     <dialog ref="modal" class="edit-chat" :aria-label="removing ? '删除对话' : '重命名对话'"
-      @cancel="busy && $event.preventDefault()">
+      @close="generation++" @cancel="busy && $event.preventDefault()">
       <form @submit.prevent="save">
         <h2>{{ removing ? '删除对话？' : '重命名对话' }}</h2>
-        <p v-if="removing">将删除“{{ item.title }}”的所有问答，并停止正在生成的内容。删除后无法从历史中恢复。</p>
+        <template v-if="removing">
+          <p>将删除“{{ item.title }}”的所有问答，并停止正在生成的内容。删除后无法从历史中恢复。</p>
+          <template v-if="preview">
+            <p><strong>当前有 {{ preview.count }} 笔未决写入。</strong>{{ preview.notice }}</p>
+            <template v-if="preview.ids">
+              <label>核实标识<textarea ref="field" :value="preview.ids" readonly rows="2" @focus="$event.target.select()" /></label>
+              <button type="button" class="copy" @click="copy"><Copy :size="16" />复制核实标识</button>
+              <span role="status">{{ copyStatus }}</span>
+            </template>
+          </template>
+          <p v-else>删除不会撤销远端操作。
+            <span v-if="checking" role="status">正在查看未决写入…</span>
+            <button v-else type="button" class="copy" @click="readPreview">重新查看</button>
+          </p>
+        </template>
         <label v-else>对话标题<input ref="field" v-model="title" required maxlength="80" :disabled="busy" /></label>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <div class="buttons">
@@ -88,6 +138,9 @@ form, h2 { margin: 0; }
 h2 { font-size: 18px; }
 p { margin-top: 14px; font-size: 14px; line-height: 1.7; }
 label { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; font-size: 14px; }
+textarea { color: inherit; border-radius: 8px; border: 1px solid var(--border); padding: 8px; resize: vertical; }
+.copy, [role=status] { color: var(--accent); font-size: 13px; }
+.copy { gap: 6px; padding: 7px 0; }
 input { border-radius: 8px; border: 1px solid var(--border); height: 42px; }
 input:focus { outline: 2px solid var(--accent); }
 .buttons { display: flex; justify-content: end; gap: 10px; margin-top: 22px; }

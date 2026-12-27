@@ -12,6 +12,9 @@ import VariableManager from '../variables/VariableManager.vue'
 import RegistrationManager from '../registration/RegistrationManager.vue'
 import SettingsPanel from '../settings/SettingsPanel.vue'
 import ModelCenter from '../models/ModelCenter.vue'
+import Inbox from '../questions/Inbox.vue'
+import Reply from '../questions/Reply.vue'
+import { pendingFor, questionId } from '../questions/key.js'
 import RecentActions from './RecentActions.vue'
 import ContextMeter from './ContextMeter.vue'
 import TurnStats from './TurnStats.vue'
@@ -31,6 +34,8 @@ const expert = computed(() => experts.value.find(e => e.resource_id === selected
   && (!task.value || e.version === task.value.task.version)))
 const draft = ref('')
 const settings = ref()
+const inbox = ref()
+const questions = computed(() => pendingFor(task.value, props.user.principal_id))
 const sendMode = ref(null)
 const effort = ref('default')
 const error = ref('')
@@ -63,7 +68,7 @@ const receiptMissing = ref(false)
 function readReceipt() {
   try {
     const saved = JSON.parse(sessionStorage.getItem(receiptKey))
-    if (['submit', 'cancel'].includes(saved?.command) && /^[0-9a-f-]{36}$/.test(saved.key)) return saved
+    if (['submit', 'cancel', 'reply'].includes(saved?.command) && /^[0-9a-f-]{36}$/.test(saved.key)) return saved
   } catch { /* Private browsing can disable storage. */ }
   return null
 }
@@ -84,6 +89,7 @@ async function checkAccess() {
     if (id === generation && (user.org_id !== props.user.org_id || user.principal_id !== props.user.principal_id
       || user.workspace_id !== props.user.workspace_id)) clearAccess()
     else if (id === generation && JSON.stringify(user) !== JSON.stringify(props.user)) emit('expired')
+    else if (id === generation) inbox.value?.refresh()
   } catch (e) {
     if (id === generation && ['unauthenticated', 'forbidden', 'recovery'].includes(e.code)) clearAccess()
   }
@@ -98,6 +104,7 @@ function stop() {
 
 function clearAccess() {
   stop()
+  inbox.value?.clear()
   task.value = null
   recent.value = []
   experts.value = []
@@ -132,6 +139,11 @@ async function list(id) {
 
 function changed(event, publish = true) {
   if (publish) changes?.postMessage(event)
+  if (event.removed) {
+    inbox.value?.clear()
+    inbox.value?.refresh()
+    recent.value = recent.value.filter(item => item.conversation_id !== event.id)
+  }
   if (event.removed && task.value?.conversation_id === event.id) {
     draft.value = ''
     remember(null)
@@ -180,6 +192,7 @@ async function open(root, keep = false, conversation) {
     if (snapshot && !conversation && !['active', 'waiting'].includes(snapshot.state)) {
       return open(root, keep, snapshot.conversation_id)
     }
+    if (snapshot?.state === 'waiting' || waiting.value) inbox.value?.refresh()
     task.value = snapshot || null
     if (snapshot && root !== snapshot.root_id) history.replaceState(null, '', '/?task=' + snapshot.root_id)
     if (!keep || (snapshot && root !== snapshot.root_id)) effort.value = snapshot?.effort || 'default'
@@ -195,6 +208,8 @@ async function open(root, keep = false, conversation) {
       task.value = null
       draft.value = ''
       if (keep) remember(null)
+      inbox.value?.clear()
+      inbox.value?.refresh()
       recent.value = []
       history.replaceState(null, '', '/')
       await list(id).catch(() => {})
@@ -215,7 +230,19 @@ function locationChanged() {
 function navigate(root, conversation) {
   if (root !== task.value?.root_id) draft.value = ''
   history.pushState(null, '', root ? '/?task=' + root : '/')
-  open(root, false, conversation)
+  return open(root, false, conversation)
+}
+
+async function chooseQuestion(item) {
+  await navigate(item.root_id, item.conversation_id)
+  if (task.value?.conversation_id !== item.conversation_id) return
+  await nextTick()
+  const field = document.getElementById('reply-' + questionId(item))
+  if (field) field.focus()
+  else {
+    error.value = '这个问题已失效，请查看最新的待补充信息。'
+    inbox.value?.refresh()
+  }
 }
 
 async function action(body, path) {
@@ -241,12 +268,18 @@ async function action(body, path) {
     if (body.command === 'submit') {
       draft.value = ''
       navigate(receipt.root_id)
-    } else await open(receipt.root_id)
+    } else {
+      inbox.value?.refresh()
+      await open(receipt.root_id, true)
+    }
   } catch (e) {
     if (id !== generation) return
     if (['unauthenticated', 'forbidden'].includes(e.code)) clearAccess()
     else if (pendingReceipt.value) error.value = '发送状态未确认。请查询收据，避免重复发送。'
-    else if (body.command === 'cancel' && !['forbidden', 'unauthenticated'].includes(e.code)) await open(task.value.root_id)
+    else if (body.command === 'cancel' || body.command === 'reply') {
+      await open(task.value.root_id, true)
+      if (body.command === 'reply' && task.value?.root_id === body.root_id) failure(e)
+    }
     else failure(e)
   } finally {
     busy.value = false
@@ -374,6 +407,8 @@ onBeforeUnmount(() => {
         <strong v-else-if="task" :title="title">{{ title }}</strong>
       </div>
       <span class="tag" v-if="task">第 {{ task.task.version }} 版</span>
+      <Inbox ref="inbox" :space="space" :request="request" :principal="user.principal_id" :recent="recent"
+        :disabled="!!locked" @expired="clearAccess" @select="chooseQuestion" />
       <button class="compact right" aria-label="开始新对话" title="开始新对话" :disabled="locked" @click="navigate(null)"><SquarePen />新对话</button>
     </div>
     <div class="scroll" ref="thread">
@@ -415,9 +450,13 @@ onBeforeUnmount(() => {
             <LoaderCircle class="spinner" />{{ offline ? '连接中断，正在恢复…' : task.task.state === 'ready' ? '正在排队…' : task.context?.compressing ? '正在压缩上下文…' : activity.length ? '正在继续回答…' : '正在生成…' }}
           </p>
         </div>
-        <p v-else-if="waiting" role="status" class="activity" data-testid="waiting">
-          <CirclePause />工具结果待核实，已暂停且不会自动重发。
-        </p>
+        <template v-else-if="waiting">
+          <p role="status" class="activity" data-testid="waiting">
+            <CirclePause />{{ questions.length ? '等待你补充信息，回复后继续。' : '工具结果待核实，已暂停且不会自动重发。' }}
+          </p>
+          <Reply v-for="q in questions" :key="questionId(q)" :question="q" :disabled="!!(locked || pendingReceipt || offline)"
+            @reply="action($event, 'tasks/' + task.root_id + '/replies')" />
+        </template>
         <p v-else-if="task.state === 'cancelled'" class="activity" role="status"><CircleStop />已取消生成</p>
         <div v-else-if="task.blocked" class="error" role="alert">
           <CircleAlert />
@@ -440,7 +479,11 @@ onBeforeUnmount(() => {
         <button :disabled="busy" @click="refresh"><RefreshCw />{{ pendingReceipt ? '查询收据' : '刷新' }}</button>
         <button v-if="receiptMissing && pendingReceipt" :disabled="busy" @click="dismissReceipt">停止查询</button>
       </div>
-      <form @submit.prevent="send">
+      <div v-if="questions.length" class="controls pause-controls">
+        <button v-if="canCancel" type="button" class="cancel" data-testid="cancel" :disabled="!!(locked || pendingReceipt)"
+          @click="action(canCancel, 'tasks/' + task.root_id + '/cancel')"><CircleStop />取消任务</button>
+      </div>
+      <form v-else @submit.prevent="send">
         <textarea ref="input" aria-label="消息" data-testid="message" rows="2" v-model="draft" :readonly="!!locked"
           maxlength="32000" :placeholder="waiting ? '任务暂停，暂时无法追问' : task && !expert ? '专家不可用，请新建对话' : task ? '继续追问…' : '输入你的问题…'" @keydown="keydown" />
         <div class="controls">
@@ -469,6 +512,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.toolbar .right { margin-left: 0; }
+.pause-controls { justify-content: end; }
 .insert { flex: none; gap: 4px; font-size: 13px; padding: 6px; color: var(--accent); }
 .insert:hover:enabled { background: #eef7f3; }
 .insert svg { width: 16px; height: 16px; }
