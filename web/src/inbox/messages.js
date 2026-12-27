@@ -13,7 +13,7 @@ export function command(kind, message, source, recipient, reply) {
   if (!source?.available || !message.trim() || message.length > 32000) return
   const body = { kind, message, source: address(source) }
   if (kind === 'publish') return body
-  if (!recipient?.available || recipient.root_id === source.root_id) return
+  if (!recipient?.available || recipient.root_id === source.root_id || recipient.instance_id === source.instance_id) return
   body.recipient = address(recipient)
   if (kind === 'request') return { ...body, recipient_root_id: recipient.root_id }
   if (kind === 'reply' && reply?.kind === 'request'

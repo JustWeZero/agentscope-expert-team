@@ -1,0 +1,6 @@
+{"case": "pages", "utc": "2026-12-27T20:08:07.099470+00:00", "page_size": 1, "memory_pages": 2, "history_pages": 2, "samples_ms": [282.72, 283.59, 283.74, 274.17, 284.12], "median_ms": 283.59}
+{"case": "browser", "utc": "2026-12-27T20:08:17.390412+00:00", "source": "second", "revision": 2, "history": 2, "additional_inference": 0}
+{"case": "authority", "utc": "2026-12-27T20:09:05.910908+00:00", "other_member": 404, "other_role": 0, "unbound": 403}
+{"case": "source", "utc": "2026-12-27T20:09:22.904167+00:00", "version": 1, "visible_after_disable": 0, "manual": "unit"}
+{"case": "workspace_accounting", "utc": "2026-12-27T20:09:24.965928+00:00", "scopes": 2, "member_calls": [6, 1], "assets": 1, "requests": 7, "after_revoke_history": true, "files_per_caller": 2}
+{"case": "PASS", "utc": "2026-12-27T20:09:27.753087+00:00"}

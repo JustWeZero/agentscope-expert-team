@@ -39,7 +39,9 @@ const { tab, messages, cursors, next, filter, targets, more, subscriptions, busy
           <label class="first">查看收发记录
             <select :value="filter" :disabled="busy" @change="filterBy($event.target.value)">
               <option value="">当前空间的全部任务</option>
-              <option v-for="row in targets" :key="row.root_id" :value="row.root_id">#{{ row.root_id }} · {{ row.name }}</option>
+              <option v-for="row in targets" :key="row.root_id" :value="row.root_id" :disabled="!row.available">
+                #{{ row.root_id }} · {{ row.name }}
+              </option>
             </select>
           </label>
           <MessageList :messages="messages" :request="request" :busy="busy" @mark="mark" @respond="respond"
@@ -117,7 +119,7 @@ const { tab, messages, cursors, next, filter, targets, more, subscriptions, busy
             <h3>接收此任务消息的订阅者</h3>
             <p v-if="!source" class="explanation">选择来源任务后可查看订阅。</p>
             <p v-else-if="!subscriptions.length && !busy" class="explanation">尚无订阅者。</p>
-            <div class="subscriber" v-for="row in subscriptions" :key="token(row.recipient)">
+            <div class="subscriber" v-for="row in subscriptions" :key="token(row.recipient)" :data-recipient="row.recipient.root_id">
               <p>{{ label(row.recipient) }}</p>
               <div class="line">
                 <strong>{{ row.mode === 'passive' ? '仅收取消息' : '已开启跟进' }}</strong>

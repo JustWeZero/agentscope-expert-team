@@ -29,6 +29,7 @@ CREATE TABLE task_message_subscription (
     FOREIGN KEY (scope_id,recipient_task_id,recipient_attempt_no) REFERENCES attempt ON DELETE CASCADE,
     CHECK (source_root_id<>recipient_root_id)
 );
+CREATE INDEX task_message_subscription_source ON task_message_subscription(scope_id,source_task_id,source_attempt_no);
 ALTER TABLE task_message_subscription ENABLE ROW LEVEL SECURITY;
 CREATE POLICY own ON task_message_subscription USING (
     inbox_task_available(scope_id,source_task_id) AND inbox_task_available(scope_id,recipient_task_id)
@@ -127,6 +128,9 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $
 DECLARE
     inserted bigint;
 BEGIN
+    IF NOT EXISTS (SELECT FROM public.task_message_subscription s
+        WHERE (s.scope_id,s.source_task_id,s.source_attempt_no)=(NEW.scope_id,NEW.task_id,NEW.attempt_no)
+    ) THEN RETURN NULL; END IF;
     IF NOT public.inbox_task_available(NEW.scope_id, NEW.task_id) OR NOT EXISTS (
         SELECT FROM public.event e
         WHERE (e.scope_id,e.task_id,e.attempt_no,e.event_id,e.kind)=
@@ -134,9 +138,7 @@ BEGIN
     ) THEN RETURN NULL; END IF;
 
     INSERT INTO public.task_message(scope_id,source_task_id,source_attempt_no,source_event_id,kind)
-        SELECT NEW.scope_id,NEW.task_id,NEW.attempt_no,NEW.event_id,'result'
-        WHERE EXISTS (SELECT FROM public.task_message_subscription s
-            WHERE (s.scope_id,s.source_task_id,s.source_attempt_no)=(NEW.scope_id,NEW.task_id,NEW.attempt_no))
+        VALUES (NEW.scope_id,NEW.task_id,NEW.attempt_no,NEW.event_id,'result')
         ON CONFLICT DO NOTHING;
     IF NOT FOUND THEN RETURN NULL; END IF;
 
@@ -158,3 +160,31 @@ END $$;
 REVOKE ALL ON FUNCTION inbox_deliver_result() FROM PUBLIC;
 CREATE TRIGGER inbox_deliver_result AFTER INSERT ON expert_output FOR EACH ROW
     WHEN (NEW.body IS NOT NULL AND NEW.final_request_id IS NOT NULL) EXECUTE FUNCTION inbox_deliver_result();
+
+CREATE TABLE guide_finalization (
+    scope_id bigint,
+    task_id bigint,
+    attempt_no integer,
+    step_no integer,
+    request_id uuid NOT NULL,
+    through_input_id bigint NOT NULL,
+    PRIMARY KEY (scope_id,task_id,attempt_no,step_no),
+    FOREIGN KEY (scope_id,task_id,attempt_no) REFERENCES attempt ON DELETE CASCADE,
+    FOREIGN KEY (scope_id,task_id,request_id) REFERENCES model_call(scope_id,task_id,request_id) ON DELETE CASCADE
+);
+CREATE TRIGGER fixed BEFORE UPDATE ON guide_finalization FOR EACH ROW EXECUTE FUNCTION fixed_fields();
+ALTER TABLE guide_finalization ENABLE ROW LEVEL SECURITY;
+CREATE POLICY own ON guide_finalization USING (inbox_task_available(scope_id,task_id));
+
+CREATE FUNCTION guide_results_available(sid bigint,tid bigint,attempt integer) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+    SELECT public.inbox_task_available(sid,tid) AND NOT EXISTS (
+        SELECT FROM public.tool_result value
+        JOIN public.tool_call call USING(scope_id,task_id,call_id)
+        WHERE (call.scope_id,call.task_id,call.attempt_no)=(sid,tid,attempt)
+          AND NOT EXISTS (SELECT FROM public.result_scope visible
+              WHERE (visible.scope_id,visible.task_id,visible.attempt_no,visible.call_id,visible.ref,visible.version)=
+                    (call.scope_id,call.task_id,call.attempt_no,call.call_id,value.ref,value.version))
+    )
+$$;
+REVOKE ALL ON FUNCTION guide_results_available(bigint,bigint,integer) FROM PUBLIC;

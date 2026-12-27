@@ -157,10 +157,22 @@ def _relations(db, sid, nodes):
 
 
 def _timeline(db, sid, nodes, attempts):
+    ids = list(nodes)
     rows = db.execute(
-        """SELECT event_id,task_id,attempt_no,kind,occurred_at,call_alias,step_no
-        FROM event WHERE scope_id=%s AND task_id=ANY(%s) ORDER BY event_id DESC""",
-        (sid, list(nodes)),
+        """WITH recent_events AS MATERIALIZED (
+               SELECT event_id,task_id,attempt_no,kind,occurred_at,call_alias,step_no
+               FROM event WHERE scope_id=%s AND task_id=ANY(%s)
+                 AND kind NOT IN ('tool.started','tool.delta','tool.finished')
+               ORDER BY event_id DESC LIMIT 100
+           )
+           SELECT * FROM recent_events
+           UNION ALL
+           SELECT event_id,task_id,attempt_no,kind,occurred_at,call_alias,step_no
+           FROM event WHERE scope_id=%s AND task_id=ANY(%s)
+             AND (kind IN ('tool.started','tool.delta','tool.finished')
+               OR (kind='task.done' AND event_id < (SELECT min(event_id) FROM recent_events)))
+           ORDER BY event_id DESC""",
+        (sid, ids, sid, ids),
     ).fetchall()
     calls = [row[0] for row in rows if row[3].startswith("tool.")]
     details = _details(db, sid, calls)
@@ -267,6 +279,22 @@ def descendants(edges, start):
     return seen
 
 
+def _public_stops(db, sid, tid, stopped):
+    visible = [
+        row[0]
+        for row in db.execute(
+            """
+        SELECT t.task_id FROM task t JOIN preset_release p USING(scope_id,resource_id,version)
+         WHERE t.scope_id=%s AND t.task_id=ANY(%s) AND p.available ORDER BY t.task_id
+        """,
+            (sid, stopped),
+        )
+    ]
+    if tid not in visible:
+        raise missing()
+    return {"stopped": list(map(str, visible))}
+
+
 def stop(db, sid, root, key, body):
     tid = int(body.task_id)
     digest = sha256(f"{root}/{body.model_dump_json()}".encode()).digest()
@@ -283,7 +311,7 @@ def stop(db, sid, root, key, body):
             raise Rejected(
                 409, "idempotency_conflict", "此操作键已经用于另一项停止操作。"
             )
-        return {"stopped": list(map(str, prior[1]))}
+        return _public_stops(db, sid, tid, prior[1])
     tasks = db.execute(
         """SELECT task_id,attempt_no,revision_no,stop_epoch,state FROM task
           WHERE scope_id=%s AND root_id=%s ORDER BY task_id FOR UPDATE""",
@@ -341,4 +369,4 @@ def stop(db, sid, root, key, body):
         "INSERT INTO graph_stop(scope_id,key_hash,root_id,request_hash,stopped) VALUES(%s,%s,%s,%s,%s)",
         (sid, nonce, root, digest, sorted(selected)),
     )
-    return {"stopped": list(map(str, sorted(selected)))}
+    return _public_stops(db, sid, tid, sorted(selected))

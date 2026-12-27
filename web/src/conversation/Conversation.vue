@@ -8,6 +8,7 @@ import Workspace from '../login/Workspace.vue'
 import WorkspaceName from '../login/WorkspaceName.vue'
 import WorkFiles from '../files/WorkFiles.vue'
 import TaskMessages from '../inbox/TaskMessages.vue'
+import MemoryPanel from '../memory/MemoryPanel.vue'
 import Results from '../results/Results.vue'
 import SpacePanel from '../spaces/SpacePanel.vue'
 import KeyManager from '../keys/KeyManager.vue'
@@ -23,6 +24,7 @@ import { initialFingerprint, modes, same, useChat } from '../chat/session'
 import InstanceChoice from '../instances/InstanceChoice.vue'
 import RunInfo from '../instances/RunInfo.vue'
 import TaskActions from '../instances/TaskActions.vue'
+import TaskGraph from '../task-graph/TaskGraph.vue'
 import { operations } from '../instances/commands'
 import Inbox from '../questions/Inbox.vue'
 import Reply from '../questions/Reply.vue'
@@ -600,6 +602,8 @@ onBeforeUnmount(() => {
         </div>
         <p class="question" data-testid="question">{{ task.message }}</p>
         <div class="byline"><Orbit />{{ title }}</div>
+        <TaskGraph :key="'graph-' + task.root_id" :task="task" :request="request"
+          :disabled="!!(locked || pendingReceipt)" @expired="clearAccess" @changed="refresh" />
         <Reasoning v-if="task.reasoning && (running || task.state === 'done')" :key="task.root_id"
           :text="task.reasoning" :active="running && !querying && !task.progress" />
         <ToolActivity v-if="activity.length" :key="task.root_id" :turn="task" :request="request" @denied="resultDenied" />
@@ -633,6 +637,7 @@ onBeforeUnmount(() => {
         </div>
         <Results v-if="task.state === 'done' || task.state === 'failed' && activity.length"
           :request="request" :root="task.root_id" :key="'result-' + task.root_id" @expired="clearAccess" />
+        <MemoryPanel v-if="task.instance_id" :root="task.root_id" :key="'memory-' + task.root_id" :request="request" @expired="clearAccess" />
         <TurnStats v-if="task.state === 'done'" :stats="task.stats" />
         <RunInfo :turn="task" :key="'run-' + task.root_id" />
         <TaskActions :task="task" :targets="targets" :key="'actions-' + task.root_id"

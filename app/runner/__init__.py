@@ -20,7 +20,7 @@ from app.models.gateway import assistant_message, prompt_size
 from app.tools import Denied, authorize, check_prompt, native, uses_gateway
 from contracts.models import Blocked, Prompt
 
-from . import batch
+from . import batch, final_guidance
 from .budget import Budget, Exhausted
 from .recovery import UnknownOperation, restore, restore_files
 from .tools import feedback, invoke, invoke_native, invoke_remote, seal
@@ -49,6 +49,7 @@ async def generate(
         renew()
 
     async def measure(candidate):
+        from app.instances.guidance import authorize_final
         from app.tools.capabilities import with_preloaded_skills
 
         renew()
@@ -58,6 +59,8 @@ async def generate(
                 expert = with_preloaded_skills(turn.db, scope, expert)
             if candidate.tools:
                 check_prompt(turn.db, scope, expert, candidate, turn.msg)
+            if candidate.final_draft is not None:
+                authorize_final(turn.db, scope, turn.msg, expert)
         return await prompt_size(turn.broker, route, expert, candidate, turn.limit)
 
     async def summarize(chunk):
@@ -137,21 +140,33 @@ async def generate(
         except TimeoutError:
             raise Exhausted from None
 
+    def refresh_guidance(candidate):
+        from app.instances.guidance import queued
+
+        with turn.authorized():
+            return candidate.model_copy(update={"guides": queued(turn.db, turn.msg)})
+
+    def remember_summary(candidate, cut):
+        if cut:
+            turn.compaction = (turn.roots[cut - 1], candidate.summary, summaries[-1])
+            del turn.roots[:cut]
+
     summaries = []
     budget.check_next()
     if prompt.retry_of is not None:
         return prompt, await request(prompt)
-    if turn.instance_id is not None:
-        from app.instances.guidance import queued
-
-        with turn.authorized():
-            prompt = prompt.model_copy(update={"guides": queued(turn.db, turn.msg)})
+    track_guidance = turn.instance_id is not None and prompt.final_draft is None
+    if track_guidance:
+        prompt = refresh_guidance(prompt)
     prompt, cut = await prepare(prompt, turn.limit, measure, summarize)
+    remember_summary(prompt, cut)
+    if cut and track_guidance:
+        refreshed = refresh_guidance(prompt)
+        if refreshed.guides != prompt.guides:
+            prompt, cut = await prepare(refreshed, turn.limit, measure, summarize)
+            remember_summary(prompt, cut)
     if len(summaries) < len(sealed):
         raise Blocked("ledger_conflict")
-    if cut:
-        turn.compaction = (turn.roots[cut - 1], prompt.summary, summaries[-1])
-        del turn.roots[:cut]
     return prompt, await request(prompt)
 
 
@@ -183,14 +198,19 @@ async def _call(turn, gateway, prompt, progress, reasoning, renew):
 def _save_generation(
     turn, checkpoint, prompt, state, request_id, text, previous, binding, budget
 ):
+    through = None
+
     def publish(scope):
+        nonlocal through
         if prompt.tools:
             seal(turn, scope, state, prompt.step_no, request_id, previous, binding)
         if not state.pending:
             budget.check()
-            turn.publish(scope, answer=text, request_id=request_id)
+            through = final_guidance.defer(turn, prompt.step_no, request_id)
+            if through is None:
+                turn.publish(scope, answer=text, request_id=request_id)
 
-    return checkpoint.save(
+    saved = checkpoint.save(
         prompt.step_no,
         turn.files,
         state,
@@ -198,6 +218,7 @@ def _save_generation(
         request_id=request_id,
         on_publish=publish,
     )
+    return saved, through
 
 
 async def execute(
@@ -217,7 +238,9 @@ async def execute(
             budget.active_ms = min(budget.active_ms, expert.timeout_seconds * 1000)
         message = prompt.message
         store.client.head_bucket(Bucket=store.bucket)
-        resume = restore(turn, checkpoint, expert, prompt, budget, lookup)
+        resume = final_guidance.restore(turn, checkpoint, prompt, budget)
+        if resume is None:
+            resume = restore(turn, checkpoint, expert, prompt, budget, lookup)
         prompt, saved, sealed = resume.prompt, resume.snapshot, resume.summaries
         previous = saved.state if saved and saved.state.pending else None
         handle, _ = pool.call("open", ticket=wire)
@@ -324,13 +347,20 @@ async def execute(
                     text,
                     int(turn.msg.event_id),
                 )
+            if not state.pending and turn.compaction:
+                through_root, summary, summary_request = turn.compaction
+                state.context["final_compaction"] = [
+                    through_root,
+                    summary,
+                    str(summary_request),
+                ]
             budget.stamp(state)
             pool.call("renew", ticket=wire)
             if not state.pending:
                 pool.call("release", handle=handle)
                 handle = None
 
-            if not _save_generation(
+            saved, through = _save_generation(
                 turn,
                 checkpoint,
                 prompt,
@@ -340,10 +370,30 @@ async def execute(
                 previous,
                 binding,
                 budget,
-            ):
+            )
+            if not saved:
                 return "model_unknown"
             if not state.pending:
-                return "done"
+                if through is None:
+                    return "done"
+                budget.check_next()
+                with turn.authorized():
+                    prompt = final_guidance.next_prompt(
+                        turn, prompt, text, prompt.step_no, prompt.request_no, through
+                    )
+                previous = None
+                handle, _ = pool.call("open", ticket=wire)
+                request = pool.call(
+                    "infer",
+                    handle=handle,
+                    name=expert.name,
+                    instructions=expert.instructions,
+                    message=message,
+                )
+                if ModelRequest.model_validate(request).message != message:
+                    return "invalid_candidate"
+                pool.call("renew", ticket=wire)
+                continue
             pool.call("renew", ticket=wire)
             previous = state
             prompt = prompt.model_copy(

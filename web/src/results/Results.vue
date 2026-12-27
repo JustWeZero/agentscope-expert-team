@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, useId } from 'vue'
 import { ChartNoAxesCombined, Download, FileText, RefreshCw, X } from 'lucide-vue-next'
+import MemoryPanel from '../memory/MemoryPanel.vue'
 import StructuredResult from './StructuredResult.vue'
 import { size, stamp } from '../files/useFiles'
 
@@ -122,6 +123,8 @@ function save(file) {
             <button :disabled="busy" @click="save()"><Download />导出原文</button>
           </div>
           <StructuredResult :kind="raw ? 'text' : item.kind" :text="text" />
+          <MemoryPanel v-if="item.verification !== 'error' && text.trim()" :source="item" :long="Array.from(text).length > 4096"
+            :root="root" :request="request" @expired="emit('expired')" />
           <h3>来源</h3>
           <p>{{ item.producer }} · 发布版 {{ item.resource_version }} · {{ stamp(item.created_at) }} · {{ size(item.size_bytes) }}</p>
           <p>修订 {{ item.revision_no }} · 任务 #{{ item.task_id }} · 尝试 {{ item.attempt_no }} · 事件 #{{ item.artifact_id }}</p>

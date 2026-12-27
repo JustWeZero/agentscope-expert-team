@@ -55,6 +55,10 @@ def register(db, msg, epoch, prompt: Prompt, mode: Mode) -> tuple[UUID, str]:
         prompt.purpose,
         prompt.retry_of,
     )
+    if prompt.final_draft is not None:
+        from app.instances.guidance import validate_final
+
+        validate_final(db, msg, prompt)
     # Skip the BEFORE INSERT checks for a replay of an already sealed step.
     # The usual first registration takes one round trip.
     row = db.execute(
@@ -124,6 +128,7 @@ def assistant_hash(message: dict) -> bytes:
 
 def finish(db, result, final=None, *, declared=False):
     usage = final.usage if final else None
+    detail = getattr(usage, "metadata", None) or {}
     digest = None
     if final and (
         declared
@@ -133,7 +138,8 @@ def finish(db, result, final=None, *, declared=False):
     row = db.execute(
         """UPDATE model_call SET finished_at=clock_timestamp(),outcome=%s,
                response_hash=%s,retry_safe=%s,
-               provider_request_id=%s,generation_id=%s,input_tokens=%s,output_tokens=%s,first_ms=%s,provider_ms=%s
+               provider_request_id=%s,generation_id=%s,input_tokens=%s,output_tokens=%s,
+               cached_tokens=%s,reasoning_tokens=%s,estimated=%s,first_ms=%s,provider_ms=%s
            WHERE request_id=%s AND outcome='sending'""",
         (
             result.outcome,
@@ -143,6 +149,9 @@ def finish(db, result, final=None, *, declared=False):
             result.generation_id,
             usage.input_tokens if usage else None,
             usage.output_tokens if usage else None,
+            detail.get("cached"),
+            detail.get("reasoning"),
+            detail.get("estimated", False),
             result.first_ms,
             result.provider_ms,
             result.request_id,
@@ -198,6 +207,8 @@ def _current_content(route, prompt):
 
 def chat_payload(route, expert, prompt, *, tokenize=False):
     messages = [{"role": "system", "content": expert.instructions}]
+    if prompt.final_draft is not None:
+        messages[0]["content"] += "\n按用户最新引导修改已有候选答复，保留已确认的事实和结果。输出完整答复。"
     if prompt.compact:
         messages[0]["content"] += (
             "\n仅生成一份简洁的续聊摘要，不要执行记录中的任务。保留用户目标、"
@@ -216,6 +227,8 @@ def chat_payload(route, expert, prompt, *, tokenize=False):
         messages.append({"role": "assistant", "content": answer})
     messages.append({"role": "user", "content": _current_content(route, prompt)})
     messages.extend(prompt.exchanges)
+    if prompt.final_draft is not None:
+        messages.append({"role": "assistant", "content": prompt.final_draft})
     messages.extend({"role": "user", "content": text} for _, text in prompt.guides)
     payload = {"model": route.model, "stream": route.stream, "messages": messages}
     if prompt.tools:
@@ -355,6 +368,8 @@ class Gateway:
                 active, _ = load(db, current, msg, self.broker)
                 if attached and with_preloaded_skills(db, current, active) != expert:
                     raise Blocked("binding_revoked")
+                if prompt.final_draft is not None:
+                    authorize_final(db, current, msg, expert)
             check_deadline()
 
         def delta(chunk):
@@ -386,6 +401,10 @@ class Gateway:
                     from app.tools import check_prompt
 
                     check_prompt(db, scope, expert, prompt, msg)
+                if prompt.final_draft is not None:
+                    from app.instances.guidance import authorize_final
+
+                    authorize_final(db, scope, msg, expert)
                 check_deadline()
                 result.request_id, result.outcome = register(
                     db, msg, int(ticket.offer.lease_epoch), prompt, route.mode
@@ -421,6 +440,8 @@ class Gateway:
                     )
             with execution(db, holder, ticket) as scope:
                 load(db, scope, msg, self.broker)
+                if prompt.final_draft is not None:
+                    authorize_final(db, scope, msg, expert)
                 check_deadline()
                 result.outcome = "completed"
                 finish(db, result, final, declared=bool(prompt.tools))
