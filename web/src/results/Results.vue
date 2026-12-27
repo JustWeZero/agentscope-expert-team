@@ -1,10 +1,11 @@
 <script setup>
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, useId } from 'vue'
 import { ChartNoAxesCombined, Download, FileText, RefreshCw, X } from 'lucide-vue-next'
 import StructuredResult from './StructuredResult.vue'
 import { size, stamp } from '../files/useFiles'
 
-const props = defineProps({ request: Function, root: String })
+const props = defineProps({ request: Function, root: String, reference: Object })
+const titleId = props.reference ? 'message-result-' + useId() : 'result-title-' + props.root
 const emit = defineEmits(['expired'])
 const dialog = ref()
 const items = ref([])
@@ -60,8 +61,10 @@ function read(id) {
     raw.value = false
     const list = (await props.request(base.value)).items
     if (!valid()) return
-    items.value = list
-    const selected = id ? list.find(row => row.artifact_id === id) : list[0]
+    const ref = props.reference
+    items.value = ref ? list.filter(row => props.root === ref.root_id
+      && row.artifact_id === ref.ref && row.version === ref.version) : list
+    const selected = id ? items.value.find(row => row.artifact_id === id) : items.value[0]
     if (!selected) {
       error.value = '此任务暂无可查看的成果，请检查来源与授权。'
       return
@@ -95,11 +98,11 @@ function save(file) {
 </script>
 
 <template>
-  <button class="result-open" @click="open"><ChartNoAxesCombined />成果与来源</button>
+  <button class="result-open" @click="open"><ChartNoAxesCombined />{{ reference ? '查看所引成果' : '成果与来源' }}</button>
   <Teleport to="body">
-    <dialog ref="dialog" class="agent-center result-panel" :aria-labelledby="'result-title-' + root" @close="clear">
+    <dialog ref="dialog" class="agent-center result-panel" :aria-labelledby="titleId" @close="clear">
       <header class="agent-heading">
-        <div class="agent-heading-title"><h2 :id="'result-title-' + root">成果与来源</h2><div class="agent-scope">根任务 #{{ root }}</div></div>
+        <div class="agent-heading-title"><h2 :id="titleId">成果与来源</h2><div class="agent-scope">根任务 #{{ root }}</div></div>
         <button aria-label="刷新成果" :disabled="busy" @click="refresh"><RefreshCw :class="{ spinner: busy }" /></button>
         <button aria-label="关闭成果" @click="dialog.close()"><X /></button>
       </header>
