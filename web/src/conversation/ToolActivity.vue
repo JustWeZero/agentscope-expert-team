@@ -66,7 +66,7 @@ function outcome(tool) {
 </template>
 
 <style scoped>
-.trace { margin: 0 0 18px 42px; font-size: 14px; line-height: 1.65; color: #384e4a; }
+.trace { height: auto; width: auto; margin: 0 0 18px 42px; font-size: 14px; line-height: 1.65; color: #384e4a; }
 button { gap: 8px; padding: 4px 6px; margin-left: -6px; font-weight: 550; }
 button:not(:disabled):hover { background: #f1f6f4; }
 button:disabled { opacity: 1; cursor: default; }
