@@ -19,6 +19,7 @@ class _Current(NamedTuple):
     epoch: int
     due: datetime | None
     conversation_id: int
+    eligible_at: datetime
 
 
 def _scope(db: Connection, scope_id: str) -> Scope:
@@ -34,19 +35,22 @@ def _scope(db: Connection, scope_id: str) -> Scope:
 
 def _lock_slot(db: Connection, scope: Scope, holder: UUID, task: int) -> None:
     row = db.execute(
-        """SELECT run_limit,isolation FROM queue_policy
-           WHERE org_id=%s AND workspace_id=%s AND isolation IN ('probe','sandbox') FOR UPDATE""",
+        """SELECT run_limit FROM queue_policy
+           WHERE org_id=%s AND workspace_id=%s FOR UPDATE""",
         (scope.org_id, scope.workspace_id),
     ).fetchone()
     if not row:
         raise PermissionError
-    run_limit, isolation = row
+    (run_limit,) = row
     if not db.execute(
-        """SELECT holder FROM executor WHERE holder=%s AND isolation=%s
-           AND agent_ready=EXISTS (SELECT FROM task JOIN model_binding USING(scope_id,resource_id,version)
-                                  WHERE scope_id=%s AND task_id=%s)
-           FOR UPDATE""",
-        (holder, isolation, scope.scope_id, task),
+        """SELECT x.holder FROM executor x JOIN queue_policy p USING(isolation)
+           WHERE x.holder=%s AND p.org_id=%s AND p.workspace_id=%s
+             AND executor_compatible(x,p) AND x.expires_at>clock_timestamp()
+             AND x.agent_ready=EXISTS (
+                 SELECT FROM task JOIN model_binding USING(scope_id,resource_id,version)
+                 WHERE scope_id=%s AND task_id=%s)
+           FOR UPDATE OF x""",
+        (holder, scope.org_id, scope.workspace_id, scope.scope_id, task),
     ).fetchone():
         raise PermissionError
     busy, running = db.execute(
@@ -64,7 +68,7 @@ def _current_query(db: Connection, scope_id: int, task_id: int, owned: bool) -> 
         """
         SELECT t.root_id,t.revision_no,t.attempt_no,t.stop_epoch,b.event_id,
                b.action_version,t.resource_id,t.version,v.binding_ref,t.lease_epoch,
-               t.due,r.conversation_id
+               t.due,r.conversation_id,coalesce(t.due,t.ready_at)
         FROM task t JOIN root_task r USING(scope_id,root_id,revision_no,stop_epoch)
         JOIN attempt a USING(scope_id,task_id,attempt_no)
         JOIN outbox b USING(scope_id,task_id,attempt_no)
@@ -107,6 +111,7 @@ def _read_current(cursor: Cursor, scope: Scope, task_id: int) -> _Current:
         epoch,
         due,
         conversation_id,
+        eligible_at,
     ) = row
     message = ExecutionMessage(
         v=1,
@@ -123,18 +128,20 @@ def _read_current(cursor: Cursor, scope: Scope, task_id: int) -> _Current:
         version=ver,
         binding_ref=binding,
     )
-    return _Current(message, epoch, due, conversation_id)
+    return _Current(message, epoch, due, conversation_id, eligible_at)
 
 
 def _check_deadline(
-    db: Connection, scope: Scope, holder: UUID, due: datetime | None = None
+    db: Connection, scope: Scope, holder: UUID, task: int, due: datetime | None = None
 ) -> tuple[str, float]:
     row = db.execute(
         """SELECT x.isolation,least(x.expires_at, %s::timestamptz)-clock_timestamp()
            FROM executor x JOIN queue_policy p USING(isolation)
-           WHERE x.holder=%s AND x.v=1 AND x.capability='direct'
-             AND x.isolation IN ('probe','sandbox') AND p.org_id=%s AND p.workspace_id=%s""",
-        (due, holder, scope.org_id, scope.workspace_id),
+           WHERE x.holder=%s AND p.org_id=%s AND p.workspace_id=%s AND executor_compatible(x,p)
+             AND x.agent_ready=EXISTS (
+                 SELECT FROM task JOIN model_binding USING(scope_id,resource_id,version)
+                 WHERE scope_id=%s AND task_id=%s)""",
+        (due, holder, scope.org_id, scope.workspace_id, scope.scope_id, task),
     ).fetchone()
     if not row or row[1] <= timedelta():
         raise PermissionError
@@ -152,12 +159,14 @@ def _event_key(offer: Offer, kind: str) -> tuple:
     )
 
 
-def _event(db: Connection, offer: Offer, kind: str) -> bool:
+def _event(
+    db: Connection, offer: Offer, kind: str, *, eligible_at: datetime | None = None
+) -> bool:
     return bool(
         db.execute(
-            """INSERT INTO event(scope_id,task_id,attempt_no,lease_epoch,kind)
-           VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
-            _event_key(offer, kind),
+            """INSERT INTO event(scope_id,task_id,attempt_no,lease_epoch,kind,dispatch_eligible_at)
+           VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+            (*_event_key(offer, kind), eligible_at),
         ).rowcount
     )
 
@@ -179,10 +188,11 @@ def scan(db: Connection, holder: UUID) -> Offer | None:
            JOIN executor x USING(isolation)
            LEFT JOIN (SELECT org_id,workspace_id,count(*) AS running FROM active_leases
                       GROUP BY org_id,workspace_id) slots USING(org_id,workspace_id)
-           WHERE action='dispatch' AND x.holder=%s AND x.isolation IN ('probe','sandbox')
+           WHERE action='dispatch' AND x.holder=%s AND executor_compatible(x,queue_policy)
+             AND x.expires_at>statement_timestamp() AND x.agent_ready=requires_agent
              AND coalesce(running,0)<run_limit
              AND NOT EXISTS (SELECT FROM active_leases WHERE holder=%s)
-           ORDER BY eligible_at,task_id""",
+           ORDER BY priority DESC,eligible_at,task_id""",
         (holder, str(holder)),
     ).fetchall()
     for s, org, workspace, principal, task in candidates:
@@ -195,8 +205,10 @@ def scan(db: Connection, holder: UUID) -> Offer | None:
                     message=current.message, lease_epoch=str(current.epoch + 1)
                 )
                 if not _recorded(db, offer, "task.transmitted"):
-                    _event(db, offer, "task.transmitted")
-                _check_deadline(db, scope, holder)
+                    _event(
+                        db, offer, "task.transmitted", eligible_at=current.eligible_at
+                    )
+                _check_deadline(db, scope, holder, task)
                 return offer
         except PermissionError:
             continue
@@ -240,7 +252,7 @@ def claim(
             ).fetchone()[0]
             if not _event(db, offer, "task.claimed"):
                 raise PermissionError
-            _check_deadline(db, scope, holder, due)
+            _check_deadline(db, scope, holder, int(msg.task_id), due)
             return Ticket(offer=offer, holder=holder)
     except PermissionError:
         return None
@@ -290,7 +302,7 @@ def _fence(db: Connection, holder: UUID, ticket: Ticket, read=None):
                FROM membership m JOIN queue_policy p USING(org_id,workspace_id)
                JOIN executor x USING(isolation)
                WHERE m.scope_id=%s AND m.enabled AND x.holder=%s
-                 AND x.v=1 AND x.capability='direct' AND x.isolation='sandbox'
+                 AND x.isolation='sandbox' AND executor_compatible(x,p)
                  AND x.expires_at>clock_timestamp()
                FOR SHARE OF m,x""",
             (scope_id, holder),
@@ -309,7 +321,9 @@ def _fence(db: Connection, holder: UUID, ticket: Ticket, read=None):
                JOIN task t USING(scope_id,task_id,attempt_no)
                JOIN membership m USING(scope_id)
                JOIN queue_policy p USING(org_id,workspace_id)
-               WHERE p.isolation=x.isolation AND m.enabled
+               WHERE executor_compatible(x,p) AND m.enabled
+               AND x.agent_ready=EXISTS (SELECT FROM model_binding b
+                   WHERE (b.scope_id,b.resource_id,b.version)=(t.scope_id,t.resource_id,t.version))
                AND e.scope_id=%s AND e.task_id=%s AND e.attempt_no=%s
                AND e.lease_epoch=%s AND e.kind='task.started'
                AND least(t.due,x.expires_at)>clock_timestamp()""",
@@ -375,7 +389,7 @@ def execution(db: Connection, holder: UUID, ticket: Ticket) -> Iterator[Scope]:
     with db.transaction():
         scope, current, _ = _fence(db, holder, ticket)
         yield scope
-        _check_deadline(db, scope, holder, current.due)
+        _check_deadline(db, scope, holder, int(current.message.task_id), current.due)
 
 
 def check(db: Connection, holder: UUID, ticket: Ticket) -> SandboxGrant | None:
@@ -385,7 +399,9 @@ def check(db: Connection, holder: UUID, ticket: Ticket) -> SandboxGrant | None:
             current = _owned(db, scope, holder, ticket)
             if not _recorded(db, ticket.offer, "task.started"):
                 return None
-            isolation, remaining = _check_deadline(db, scope, holder, current.due)
+            isolation, remaining = _check_deadline(
+                db, scope, holder, int(current.message.task_id), current.due
+            )
             if isolation != "sandbox":
                 return None
             return SandboxGrant(
@@ -444,7 +460,7 @@ def apply(
                     raise PermissionError
             else:
                 return False
-            _check_deadline(db, scope, holder, current.due)
+            _check_deadline(db, scope, holder, key[1], current.due)
             return True
     except PermissionError:
         return False
