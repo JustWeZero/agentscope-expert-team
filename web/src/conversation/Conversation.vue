@@ -8,6 +8,7 @@ import Workspace from '../login/Workspace.vue'
 import WorkspaceName from '../login/WorkspaceName.vue'
 import WorkFiles from '../files/WorkFiles.vue'
 import TaskMessages from '../inbox/TaskMessages.vue'
+import MemoryPanel from '../memory/MemoryPanel.vue'
 import Results from '../results/Results.vue'
 import SpacePanel from '../spaces/SpacePanel.vue'
 import KeyManager from '../keys/KeyManager.vue'
@@ -631,6 +632,7 @@ onBeforeUnmount(() => {
         </div>
         <Results v-if="task.state === 'done' || task.state === 'failed' && activity.length"
           :request="request" :root="task.root_id" :key="'result-' + task.root_id" @expired="clearAccess" />
+        <MemoryPanel v-if="task.instance_id" :root="task.root_id" :key="'memory-' + task.root_id" :request="request" @expired="clearAccess" />
         <TurnStats v-if="task.state === 'done'" :stats="task.stats" />
         <RunInfo :turn="task" :key="'run-' + task.root_id" />
         <TaskActions :task="task" :targets="targets" :key="'actions-' + task.root_id"

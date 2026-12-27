@@ -128,7 +128,7 @@ def exercise(state, browser_tag=None):
         median_ms=median(samples),
     )
     if browser_tag:
-        from web import verify
+        from memory_panel import verify
 
         verify(state, c, browser_tag)
     request(two, current, status=404)
@@ -156,7 +156,7 @@ def exercise(state, browser_tag=None):
     )
     publish(owner, aid, "第二版")
     d = path(run(state, one, aid, "新版", "第二版运行", version=2))
-    assert len(request(one, d)["items"]) == 2
+    assert len(request(one, d)["items"]) == (3 if browser_tag else 2)
     write(owner, f"{API}/{aid}/releases/1/disable", {})
     request(one, current, status=404)
     request(one, old + "/history", status=404)

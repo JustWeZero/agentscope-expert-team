@@ -1,0 +1,5 @@
+{"case": "pages", "utc": "2026-12-27T19:59:57.784310+00:00", "page_size": 1, "memory_pages": 2, "history_pages": 2, "samples_ms": [542.7, 640.24, 691.06, 482.28, 601.88], "median_ms": 601.88}
+{"case": "browser", "utc": "2026-12-27T20:00:11.207472+00:00", "source": "second", "revision": 2, "history": 2, "additional_inference": 0}
+{"case": "authority", "utc": "2026-12-27T20:00:40.356710+00:00", "other_member": 404, "other_role": 0, "unbound": 403}
+{"case": "source", "utc": "2026-12-27T20:00:46.617543+00:00", "version": 1, "visible_after_disable": 0, "manual": "unit"}
+{"case": "PASS", "utc": "2026-12-27T20:00:48.350334+00:00"}
