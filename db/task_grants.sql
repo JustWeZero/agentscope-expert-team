@@ -73,3 +73,5 @@ GRANT SELECT,INSERT ON goal_origin,goal_input TO aet_tasks;
 GRANT SELECT ON work_deliveries,goal_material TO aet_tasks;
 GRANT EXECUTE ON FUNCTION goal_valid(bigint,bigint) TO aet_tasks;
 GRANT EXECUTE ON FUNCTION goal_task_valid(bigint,bigint) TO aet_tasks;
+GRANT SELECT,INSERT ON read_only_goal TO aet_tasks;
+GRANT INSERT (read_only) ON agent_trial_plan TO aet_tasks;
