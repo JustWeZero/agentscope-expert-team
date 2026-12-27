@@ -30,7 +30,7 @@ def check(name):
             "email": staff["email"], "password": password, "invite_token": invite["invite_token"],
         }, 201)
         staff_id = staff_user["principal_id"]
-        assert staff_user["role"] == "admin" and not staff_user["workspaces"][0]["is_admin"]
+        assert staff_user["role"] == "admin" and not staff_user["managed_workspace_ids"]
         assert len({u["workspaces"][1]["workspace_id"] for u in [root, user, staff_user]}) == 3
         pub = f"spaces/{public}"
         call(guest, pub + "/members", status=401)

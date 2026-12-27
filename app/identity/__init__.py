@@ -105,12 +105,14 @@ class Identity:
             "is_owner": self.role == "owner",
             "role": self.role,
             "workspace_id": str(self.scope.workspace_id),
+            "managed_workspace_ids": [
+                str(wid) for wid, space in self.spaces.items() if space.is_admin
+            ],
             "workspaces": [
                 {
                     "workspace_id": str(wid),
                     "kind": space.kind,
                     "name": space.name,
-                    "is_admin": space.is_admin,
                 }
                 for wid, space in self.spaces.items()
             ],
