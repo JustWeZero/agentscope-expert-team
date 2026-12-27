@@ -15,6 +15,8 @@ from versions import chat, emit, environment, lab, request
 from app.sandbox import Handle, _owner
 from app.scheduler import queue
 from app.tools import managed
+from app.team.permissions import freeze
+from contracts.agents import ResourceRef, TeamStep
 
 TEXT = "正文占位\r\n附表占位\r\n相同\r\n相同\r\n" + "甲" * 5200 + "指定尾段\r\n"
 TOOLS = ("file_list", "file_search", "file_read", "file_edit")
@@ -72,6 +74,35 @@ def prepare(state):
         "root_id"
     ]
     sibling(state, root, second)
+    with state.admin.transaction():
+        sid, rev, conversation, parent, child = state.admin.execute(
+            """SELECT r.scope_id,r.revision_no,r.conversation_id,min(t.task_id),max(t.task_id)
+               FROM root_task r JOIN task t USING(scope_id,root_id,revision_no)
+               WHERE r.root_id=%s GROUP BY 1,2,3""",
+            (int(root),),
+        ).fetchone()
+        instance = state.admin.execute(
+            """INSERT INTO chat_instance(scope_id,conversation_id,resource_id,version)
+               VALUES (%s,%s,%s,1) RETURNING instance_id""",
+            (sid, conversation, int(second["resource_id"])),
+        ).fetchone()[0]
+        state.admin.execute(
+            "INSERT INTO task_instance VALUES (%s,%s,%s)", (sid, child, instance)
+        )
+        state.admin.execute(
+            "INSERT INTO task_edge VALUES (%s,%s,%s,%s,%s,'delegate')",
+            (sid, int(root), rev, parent, child),
+        )
+        state.admin.execute("SELECT set_config('app.scope_id',%s,true)", (str(sid),))
+        agent = state.admin.execute(
+            "SELECT agent_id FROM agent_publication WHERE scope_id=%s AND resource_id=%s AND version=1",
+            (sid, int(second["resource_id"])),
+        ).fetchone()[0]
+        step = TeamStep(
+            key="附表",
+            candidate=ResourceRef(origin="personal", id=str(agent), version=1),
+        )
+        freeze(state.admin, sid, child, step, instruction="更新附表。")
     state.model_ref = model
     state.model.book.clear()
     return root
@@ -80,6 +111,9 @@ def prepare(state):
 def instruction(body):
     frames = body["messages"]
     (label,) = [label for label in LABELS if "revise-" + label in str(frames[0])]
+    if label == "附表":
+        assert frames[1]["content"] == "更新附表。"
+        assert "按各自职责" not in str(frames) and "正文占位" not in str(frames[:2])
     results = [json.loads(m["content"]) for m in frames if m["role"] == "tool"]
     assert {t["function"]["name"] for t in body["tools"]} == set(TOOLS)
     if not results:

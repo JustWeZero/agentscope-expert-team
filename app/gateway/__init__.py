@@ -108,73 +108,96 @@ class Turn:
     def authorized(self):
         return execution(self.db, self.holder, self.ticket)
 
-    def read(self):
-        with self.authorized() as scope:
-            expert, _ = load(self.db, scope, self.msg, self.broker)
-            row = self.db.execute(
-                """SELECT message,effort,conversation_id,context_limit,to_regclass('input_draft') IS NOT NULL,
-                          to_jsonb(root_task)->>'instance_id' FROM revision
-                   JOIN root_task USING(scope_id,root_id,revision_no)
-                   JOIN model_binding USING(scope_id)
-                   WHERE scope_id=%s AND root_id=%s AND revision_no=%s AND binding_ref=%s
-                     AND %s=(SELECT min(a.task_id) FROM task a WHERE
-                         (a.scope_id,a.root_id,a.revision_no)=(root_task.scope_id,root_task.root_id,root_task.revision_no))""",
-                (
-                    scope.scope_id,
-                    int(self.msg.root_id),
-                    self.msg.revision_no,
-                    self.msg.binding_ref,
-                    self.key[1],
-                ),
-            ).fetchone()
-            if not row or not row[0]:
-                raise Blocked("binding_invalid")
-            message, effort, conversation_id, self.limit, inputs, instance = row
-            self.instance_id = int(instance) if instance else None
-            cached = self.db.execute(
-                """SELECT cs.through_root,cs.body FROM context_summary cs
-                   JOIN root_task r USING(scope_id,root_id)
-                   JOIN task t USING(scope_id,root_id,revision_no)
-                   WHERE cs.scope_id=%s AND r.conversation_id=%s AND cs.root_id<%s
-                     AND r.state='done' AND t.resource_id=%s AND t.version=%s
-                     AND t.task_id=(SELECT min(a.task_id) FROM task a WHERE
-                          (a.scope_id,a.root_id,a.revision_no)=(r.scope_id,r.root_id,r.revision_no))
-                     AND (%s::bigint IS NULL OR (to_jsonb(r)->>'instance_id')::bigint=%s)
-                   ORDER BY cs.root_id DESC LIMIT 1""",
-                (
-                    scope.scope_id,
-                    conversation_id,
-                    int(self.msg.root_id),
-                    int(self.msg.resource_id),
-                    self.msg.version,
-                    self.instance_id,
-                    self.instance_id,
-                ),
-            ).fetchone()
-            through, summary = cached or (0, None)
-            history = prior_turns(
-                self.db,
+    def _initial(self, scope):
+        row = self.db.execute(
+            """SELECT message,effort,conversation_id,context_limit,to_regclass('input_draft') IS NOT NULL,
+                      to_jsonb(root_task)->>'instance_id' FROM revision
+               JOIN root_task USING(scope_id,root_id,revision_no)
+               JOIN model_binding USING(scope_id)
+               WHERE scope_id=%s AND root_id=%s AND revision_no=%s AND binding_ref=%s
+                 AND %s=(SELECT min(a.task_id) FROM task a WHERE
+                     (a.scope_id,a.root_id,a.revision_no)=(root_task.scope_id,root_task.root_id,root_task.revision_no))""",
+            (
+                scope.scope_id,
+                int(self.msg.root_id),
+                self.msg.revision_no,
+                self.msg.binding_ref,
+                self.key[1],
+            ),
+        ).fetchone()
+        if not row:
+            return self._delegation(), False
+        if not row[0]:
+            raise Blocked("binding_invalid")
+        message, effort, conversation_id, self.limit, inputs, instance = row
+        self.instance_id = int(instance) if instance else None
+        cached = self.db.execute(
+            """SELECT cs.through_root,cs.body FROM context_summary cs
+               JOIN root_task r USING(scope_id,root_id)
+               JOIN task t USING(scope_id,root_id,revision_no)
+               WHERE cs.scope_id=%s AND r.conversation_id=%s AND cs.root_id<%s
+                 AND r.state='done' AND t.resource_id=%s AND t.version=%s
+                 AND t.task_id=(SELECT min(a.task_id) FROM task a WHERE
+                      (a.scope_id,a.root_id,a.revision_no)=(r.scope_id,r.root_id,r.revision_no))
+                 AND (%s::bigint IS NULL OR (to_jsonb(r)->>'instance_id')::bigint=%s)
+               ORDER BY cs.root_id DESC LIMIT 1""",
+            (
                 scope.scope_id,
                 conversation_id,
                 int(self.msg.root_id),
                 int(self.msg.resource_id),
                 self.msg.version,
-                after=through,
-                instance_id=self.instance_id,
-            )
-            completed = [
-                t for t in history if t.state == "done" and t.message and t.answer
-            ]
-            self.roots = [int(t.root_id) for t in completed]
-            prompt = Prompt(
-                step_no=1,
-                request_no=1,
-                purpose="initial",
-                message=message,
-                effort=effort,
-                history=[(t.message, t.answer) for t in completed],
-                summary=summary,
-            )
+                self.instance_id,
+                self.instance_id,
+            ),
+        ).fetchone()
+        through, summary = cached or (0, None)
+        history = prior_turns(
+            self.db,
+            scope.scope_id,
+            conversation_id,
+            int(self.msg.root_id),
+            int(self.msg.resource_id),
+            self.msg.version,
+            after=through,
+            instance_id=self.instance_id,
+        )
+        completed = [t for t in history if t.state == "done" and t.message and t.answer]
+        self.roots = [int(t.root_id) for t in completed]
+        prompt = Prompt(
+            step_no=1,
+            request_no=1,
+            purpose="initial",
+            message=message,
+            effort=effort,
+            history=[(t.message, t.answer) for t in completed],
+            summary=summary,
+        )
+        return prompt, inputs
+
+    def _delegation(self):
+        if not self.db.execute("SELECT to_regclass('delegated_tools')").fetchone()[0]:
+            raise Blocked("binding_invalid")
+        assignment = self.db.execute(
+            """SELECT d.instruction,p.instance_id,b.context_limit
+               FROM task_tool_policy p JOIN delegated_tools d
+                 ON (d.scope_id,d.target_id,d.source_id)=(p.scope_id,p.task_id,p.source_id)
+               JOIN model_binding b ON b.scope_id=p.scope_id
+               WHERE (p.scope_id,p.task_id,p.attempt_no)=(%s,%s,%s)
+                 AND b.binding_ref=%s AND p.admitted AND d.instruction IS NOT NULL
+                 AND d.candidate=jsonb_build_object('id',p.candidate_id::text,'version',p.version,'origin',p.origin)""",
+            (*self.key, self.msg.binding_ref),
+        ).fetchone()
+        if not assignment:
+            raise Blocked("binding_invalid")
+        instruction, self.instance_id, self.limit = assignment
+        self.roots = []
+        return Prompt(step_no=1, request_no=1, purpose="initial", message=instruction)
+
+    def read(self):
+        with self.authorized() as scope:
+            expert, _ = load(self.db, scope, self.msg, self.broker)
+            prompt, inputs = self._initial(scope)
             from app.tools import declarations, visible
 
             self.tools = visible(self.db, scope, expert)
