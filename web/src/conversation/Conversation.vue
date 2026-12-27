@@ -43,7 +43,7 @@ const running = computed(() => task.value?.state === 'active')
 const waiting = computed(() => task.value?.state === 'waiting')
 const unfinished = computed(() => running.value || waiting.value)
 const activity = computed(() => task.value?.activity || [])
-const querying = computed(() => running.value && activity.value.at(-1)?.kind === 'tool.started')
+const querying = computed(() => running.value && ['tool.started', 'tool.delta'].includes(activity.value.at(-1)?.kind))
 const canCancel = computed(() => unfinished.value && task.value.allowed_actions.find(a => a.command === 'cancel'))
 const title = computed(() => recent.value.find(r => r.conversation_id === task.value?.conversation_id)?.expert || expert.value?.name || '预置专家')
 const suggestions = ['解释一个概念', '整理一段文字', '帮我拟个计划']
@@ -101,7 +101,7 @@ function clearAccess() {
   recent.value = []
   experts.value = []
   draft.value = ''
-  pendingReceipt.value = null
+  remember(null)
   history.replaceState(null, '', '/')
   error.value = '当前空间的访问权限已变化，请重新登录或切换空间。'
   emit('expired')
@@ -125,7 +125,7 @@ async function list(id) {
   const latest = task.value && data.recent.find(r => r.conversation_id === task.value.conversation_id)
   if (latest && latest.root_id !== task.value.root_id) {
     history.replaceState(null, '', '/?task=' + latest.root_id)
-    await open(latest.root_id)
+    await open(latest.root_id, false, latest.conversation_id)
   }
 }
 
@@ -133,14 +133,16 @@ function changed(event, publish = true) {
   if (publish) changes?.postMessage(event)
   if (event.removed && task.value?.conversation_id === event.id) {
     draft.value = ''
+    remember(null)
     history.replaceState(null, '', '/')
     open(null)
   } else list(generation).catch(failure)
 }
 
-async function open(root, keep = false) {
+async function open(root, keep = false, conversation) {
   stop()
   const id = generation
+  const path = conversation ? 'conversations/' + conversation : 'tasks/' + root
   menu.value = false
   error.value = ''
   if (!keep) {
@@ -148,37 +150,52 @@ async function open(root, keep = false) {
     task.value = null
     loading.value = true
   }
-  function reconnect() {
+  const reload = () => open(root, true, conversation)
+  function reconnect(retry = reload) {
     offline.value = true
     clearTimeout(timer)
-    timer = setTimeout(() => open(root, true), backoff)
+    timer = setTimeout(retry, backoff)
     backoff = Math.min(8000, backoff * 2)
+  }
+  function connect() {
+    if (id !== generation) return
+    let opened = false
+    const current = fn => () => { if (id === generation) fn() }
+    close = subscribe(task.value, path, {
+      reload: current(reload),
+      lost: current(() => {
+        recent.value = []
+        experts.value = []
+        changed({ id: task.value.conversation_id, removed: true }, false)
+      }),
+      connected: current(() => { opened = true; offline.value = false; backoff = 800 }),
+      disconnected: current(() => reconnect(opened ? connect : reload)),
+    })
   }
   let loaded = false
   try {
-    const snapshot = root && await props.request('tasks/' + root)
+    const snapshot = root && await props.request(path)
     if (id !== generation) return
+    if (snapshot && !conversation && !['active', 'waiting'].includes(snapshot.state)) {
+      return open(root, keep, snapshot.conversation_id)
+    }
     task.value = snapshot || null
-    if (!keep) effort.value = snapshot?.effort || 'default'
+    if (snapshot && root !== snapshot.root_id) history.replaceState(null, '', '/?task=' + snapshot.root_id)
+    if (!keep || (snapshot && root !== snapshot.root_id)) effort.value = snapshot?.effort || 'default'
     loaded = true
     if (snapshot) selected.value = snapshot.task.resource_id
     loading.value = false
-    if (unfinished.value) {
-      const current = fn => () => { if (id === generation) fn() }
-      close = subscribe(task.value, {
-        reload: current(() => open(root, true)),
-        lost: current(clearAccess),
-        connected: current(() => { offline.value = false; backoff = 800 }),
-        disconnected: current(reconnect),
-      })
-    }
+    if (snapshot) connect()
     await list(id)
   } catch (e) {
     if (id !== generation) return
     if (!loaded && keep && uncertain(e)) return reconnect()
     if (e.code === 'not_found') {
       task.value = null
-      if (keep) return clearAccess()
+      draft.value = ''
+      if (keep) remember(null)
+      recent.value = []
+      history.replaceState(null, '', '/')
       await list(id).catch(() => {})
       if (id !== generation) return
     }
@@ -194,10 +211,10 @@ function locationChanged() {
   open(/^[1-9]\d{0,18}$/.test(root) ? root : null)
 }
 
-function navigate(root) {
+function navigate(root, conversation) {
   if (root !== task.value?.root_id) draft.value = ''
   history.pushState(null, '', root ? '/?task=' + root : '/')
-  open(root)
+  open(root, false, conversation)
 }
 
 async function action(body, path) {
@@ -321,7 +338,7 @@ onBeforeUnmount(() => {
       <div v-for="item of recent" :key="item.conversation_id" class="recent-row"
         :class="{ current: item.conversation_id === task?.conversation_id }">
         <button :disabled="locked" :title="item.title" :aria-label="item.title"
-          :aria-current="item.conversation_id === task?.conversation_id ? 'page' : undefined" @click="navigate(item.root_id)">
+          :aria-current="item.conversation_id === task?.conversation_id ? 'page' : undefined" @click="navigate(item.root_id, item.conversation_id)">
           <MessageSquare /><span>{{ item.title }}</span><i v-if="item.state === 'active'" aria-label="进行中" />
         </button>
         <RecentActions :item="item" :disabled="!!locked" :request="request" @changed="changed" @expired="clearAccess" />
@@ -372,7 +389,7 @@ onBeforeUnmount(() => {
           <button v-for="(label, i) in suggestions" :key="label" @click="draft = prompts[i]; input.focus()">{{ label }}</button>
         </div>
       </div>
-      <article v-else :data-state="task.state" data-testid="dialogue">
+      <article v-else :data-state="task.state" :data-cursor="task.cursor" data-testid="dialogue">
         <div v-for="turn in task.history" :key="turn.root_id" class="past-turn" data-testid="history">
           <p class="question">{{ turn.message }}</p>
           <div class="byline"><Orbit />{{ title }}</div>
@@ -411,6 +428,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <TurnStats v-if="task.state === 'done'" :stats="task.stats" />
+        <p v-if="offline && !running" role="status" class="activity"><LoaderCircle class="spinner" />连接中断，正在恢复…</p>
       </article>
     </div>
     <div class="compose">

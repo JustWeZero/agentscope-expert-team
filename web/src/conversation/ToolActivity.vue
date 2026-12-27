@@ -1,13 +1,17 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ChevronDown, CircleCheck, CirclePause, GitBranch, LoaderCircle } from 'lucide-vue-next'
 
 const props = defineProps({ turn: { type: Object, required: true }, historical: Boolean })
 const expanded = ref(!props.historical)
 const running = computed(() => props.turn.state === 'active')
 const calls = computed(() => props.turn.activity.filter(a => a.kind === 'tool.started').length)
+watch(running, active => { if (active) expanded.value = true })
 function inProgress(item) {
-  return running.value && props.turn.activity.at(-1) === item
+  if (!running.value || item.kind !== 'tool.started') return false
+  if (!item.call_id) return props.turn.activity.at(-1) === item
+  return !props.turn.activity.some(a => a.kind === 'tool.finished' && a.call_id === item.call_id
+    && a.step_no === item.step_no && a.attempt_no === item.attempt_no)
 }
 function outcome(tool) {
   if (tool?.error === 'invalid_arguments') return '参数无效，未执行查询'
@@ -24,14 +28,15 @@ function outcome(tool) {
       <span v-if="!running" class="toggle">{{ expanded ? '收起' : '展开' }}<ChevronDown /></span>
     </button>
     <ol v-show="expanded" aria-live="polite">
-      <li v-for="item in turn.activity" :key="item.event_id" :data-kind="item.kind">
+      <li v-for="item in turn.activity" :key="item.event_id" :data-kind="item.kind"
+        :data-event="item.event_id" :data-step="item.step_no" :data-call="item.call_no" :data-ordinal="item.ordinal">
         <span class="dot">
-          <LoaderCircle v-if="inProgress(item) && item.kind === 'tool.started'" class="spinner" />
-          <CirclePause v-else-if="item.kind === 'tool.started' && item === turn.activity.at(-1)" />
+          <LoaderCircle v-if="inProgress(item)" class="spinner" />
+          <CirclePause v-else-if="item.kind === 'question.waiting' || (item.kind === 'tool.started' && item === turn.activity.at(-1))" />
           <CircleCheck v-else />
         </span>
         <div class="entry">
-          <span v-if="item.step_no && item.kind !== 'tool.finished'" class="step">第 {{ item.step_no }} 步</span>
+          <span v-if="item.step_no" class="step">第 {{ item.step_no }} 步<template v-if="item.call_no"> · 调用 {{ item.call_no }}</template></span>
           <template v-if="item.kind === 'step.completed'">
             <template v-if="item.purpose === 'summary'">已压缩历史对话，保留工具结果</template>
             <template v-else-if="item.tool">模型选择工具 <code>{{ item.tool.name }}</code></template>
@@ -46,7 +51,10 @@ function outcome(tool) {
             <code v-if="item.tool">{{ item.tool.name }}</code><span v-else>只读工具</span>
             <span v-if="item.tool?.field"> · 查询字段 <code>{{ item.tool.field }}</code></span>
           </span>
-          <template v-else>
+          <span v-else-if="item.kind === 'tool.delta'" class="note" data-testid="tool-delta">{{ item.delta }}</span>
+          <span v-else-if="item.kind === 'question.waiting'">等待你补充信息</span>
+          <span v-else-if="item.kind === 'question.resumed'">已收到补充信息，恢复任务</span>
+          <template v-else-if="item.kind === 'tool.finished'">
             <span data-testid="tool-progress">工具已返回</span>
             <span v-if="item.tool?.elapsed_ms != null" class="duration">{{ item.tool.elapsed_ms }} ms</span>
             <pre tabindex="0" data-testid="tool-result">{{ outcome(item.tool) }}</pre>
