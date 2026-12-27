@@ -282,6 +282,11 @@ async def execute(
             sealed = ()
             response = result.response
             if result.outcome != "completed" or not response or not response.is_last:
+                if turn.instance_id is not None and result.outcome in (
+                    "missing_finish",
+                    "missing_terminal",
+                ):
+                    return "model_unknown"
                 return failure(result.outcome)
             assistant = assistant_message(response.content)
             calls = assistant.get("tool_calls", [])
