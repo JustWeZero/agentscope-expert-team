@@ -222,14 +222,24 @@ def collect(admin, store, task, case):
     }
     expected = before - pinned
     assert len(expected) == (1 if case == "during" else 2)
-    assert all(f"/{task}/1/root/2/" in key for key in expected)
+    abandoned = {
+        r[0] for r in admin.execute("SELECT object_key FROM checkpoint_upload")
+    } - pinned
+    assert len(abandoned) == 2 and expected <= abandoned
+    assert all(f"/{task}/1/root/2/" in key for key in abandoned)
     assert not store.sweep(admin)
     admin.execute(
         "UPDATE checkpoint_upload SET expires_at=clock_timestamp()-interval '1 s'"
     )
     removed = set(store.sweep(admin))
-    assert removed == expected and keys() == pinned and not store.sweep(admin)
-    emit("collected", scenario=case, orphans=len(removed), pinned=len(pinned))
+    assert removed == abandoned and keys() == pinned and not store.sweep(admin)
+    emit(
+        "collected",
+        scenario=case,
+        reservations=len(removed),
+        orphans=len(expected),
+        pinned=len(pinned),
+    )
 
 
 def run(mode, cases, baseline=False):
