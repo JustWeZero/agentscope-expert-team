@@ -17,7 +17,7 @@ from starlette.exceptions import HTTPException
 
 from app import events as subscription
 from app import identity
-from app.identity import Rejected
+from app.identity import Rejected, registration
 from app.storage import scoped
 from app.tasks import commands, queries
 from contracts import tasks
@@ -38,6 +38,21 @@ class Credentials(BaseModel):
 
 class Setup(Credentials):
     setup_key: str = Field(default="", max_length=1024)
+
+
+class Registration(Credentials):
+    invite_token: str = Field(default="", max_length=128)
+
+
+class RegistrationPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    mode: registration.Mode
+
+
+class Invitation(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    email: str = Field(max_length=320)
+    role: registration.Role
 
 
 class Selection(BaseModel):
@@ -172,6 +187,36 @@ def setup(body: Setup, request: Request, response: Response):
             response,
             identity.setup(
                 db, body.email, body.password, body.setup_key, active_token(request)
+            ),
+        )
+
+
+@app.get("/api/v1/auth/registration")
+def registration_policy():
+    with connect() as db:
+        return {"mode": registration.mode(db)}
+
+
+@app.patch("/api/v1/auth/registration")
+def set_registration_policy(body: RegistrationPolicy, request: Request):
+    with connect() as db:
+        return {"mode": registration.change_mode(db, active_token(request), body.mode)}
+
+
+@app.post("/api/v1/auth/invitations", status_code=201)
+def invite(body: Invitation, request: Request):
+    with connect() as db:
+        return registration.invite(db, active_token(request), body.email, body.role)
+
+
+@app.post("/api/v1/auth/register", status_code=201)
+def register(body: Registration, request: Request, response: Response):
+    with connect() as db:
+        return signed_in(
+            request,
+            response,
+            registration.register(
+                db, body.email, body.password, body.invite_token, active_token(request)
             ),
         )
 
