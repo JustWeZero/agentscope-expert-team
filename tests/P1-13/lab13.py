@@ -157,6 +157,7 @@ def lab(mode, *, lease=30, owner_password=None, tools=(), deepseek_key_file=None
                 "0015_tool_display.sql",
                 "0016_registration.sql",
                 "0017_recovery.sql",
+                "0018_activity.sql",
             ] and not migrate.migrate(admin)
             emit("migrated", versions=applied)
             f = lab_env.live.fixture

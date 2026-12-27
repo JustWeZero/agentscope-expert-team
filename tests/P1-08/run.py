@@ -91,6 +91,7 @@ def upgrade(db, emit):
         "0015_tool_display.sql",
         "0016_registration.sql",
         "0017_recovery.sql",
+        "0018_activity.sql",
     ]
     assert migrate.migrate(db) == []
     emit(

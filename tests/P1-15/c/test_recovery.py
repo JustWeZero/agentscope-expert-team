@@ -161,7 +161,7 @@ def test_upgrade_live_pending():
             )
 
         assert cp.save(1, {}, state, request_id=rid, on_publish=legacy)
-        assert migrate.migrate(db) == ["0017_recovery.sql"]
+        assert migrate.migrate(db) == ["0017_recovery.sql", "0018_activity.sql"]
         assert migrate.migrate(db) == []
         assert db.execute(
             "SELECT request_id,writer_epoch FROM tool_call"

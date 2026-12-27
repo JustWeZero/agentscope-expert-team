@@ -57,6 +57,9 @@ assert.equal(rows[4].step_no, 4)
 for (const kind of ['task.failed', 'task.done', 'task.cancelled']) {
   assert.equal(applyEvent(snapshot, frame(kind)), 'reload')
 }
+assert.equal(applyEvent(snapshot, frame('task.started')), 'reload')
+assert.deepEqual(snapshot.activity, rows)
+snapshot.task.state = 'ready'
 assert.equal(applyEvent(snapshot, frame('task.started')), 'applied')
 assert.deepEqual(snapshot.activity, [])
 snapshot.state = 'cancelled'
