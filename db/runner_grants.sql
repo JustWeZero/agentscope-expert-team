@@ -49,3 +49,4 @@ GRANT SELECT,INSERT (scope_id,task_id,call_id,trial_id,receipt) ON agent_trial_e
 GRANT EXECUTE ON FUNCTION bound_preset_model(uuid) TO aet_runner;
 GRANT SELECT ON received_preset TO aet_runner;
 GRANT EXECUTE ON FUNCTION received_status() TO aet_runner;
+GRANT EXECUTE ON FUNCTION bound_image_target(bigint,bigint,integer) TO aet_runner;

@@ -32,3 +32,4 @@ GRANT SELECT,INSERT (scope_id,key_hash,request_hash,plan_id,trial_id,root_id) ON
 GRANT SELECT ON agent_trial_index TO aet_tasks;
 GRANT EXECUTE ON FUNCTION freeze_trial_binding(bigint,bigint,bigint,jsonb,bytea,jsonb),
     lock_trial_draft(bigint,bigint),trial_task_visible(bigint,bigint) TO aet_tasks;
+GRANT EXECUTE ON FUNCTION bound_image_target(bigint,bigint,integer) TO aet_tasks;
