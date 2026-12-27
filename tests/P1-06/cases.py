@@ -14,6 +14,7 @@ HASH = sha256(b"input").digest()
 KEY = sha256(b"command").digest()
 A = Scope(1, 1, 1, 1)
 B = Scope(2, 1, 1, 2)
+COMPRESSION_CONSTRAINT = "compression_request"
 OTHER = Scope(3, 1, 2, 1)
 
 
@@ -40,7 +41,7 @@ def rejects(db, error, case, emit):
         raise AssertionError(f"{case} accepted")
 
 
-def catalog(db, emit):
+def catalog(db, emit, *, allowed_unvalidated=()):
     constraints = db.execute("""
         SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid), convalidated
         FROM pg_constraint WHERE connamespace='public'::regnamespace ORDER BY 1,2
@@ -51,7 +52,9 @@ def catalog(db, emit):
     policies = db.execute(
         "SELECT tablename,qual FROM pg_policies WHERE schemaname='public' ORDER BY 1"
     ).fetchall()
-    assert all(row[3] for row in constraints)
+    unvalidated = {(table, name) for table, name, _, valid in constraints if not valid}
+    unexpected = unvalidated.difference(allowed_unvalidated)
+    assert not unexpected, unexpected
     assert {"current_revision", "current_attempt", "receipt_pkey", "outbox_pkey"} <= {
         r[1] for r in constraints
     }
@@ -64,7 +67,13 @@ def catalog(db, emit):
         "event",
         "membership",
     } <= {r[0] for r in policies}
-    emit("catalog", constraints=constraints, indexes=indexes, policies=policies)
+    emit(
+        "catalog",
+        database=db.info.dbname,
+        constraints=constraints,
+        indexes=indexes,
+        policies=policies,
+    )
 
 
 def seed(db):
@@ -805,11 +814,33 @@ def revoke_race(db, dsn, emit):
         db.execute("UPDATE membership SET enabled=true WHERE scope_id=2")
 
 
-def verify(db, dsn, emit):
-    catalog(db, emit)
+def reject_unlinked_compression(db, task, emit):
+    for kind in ("context.compacting", "context.compacted"):
+        try:
+            db.execute(
+                "INSERT INTO event(scope_id,task_id,attempt_no,kind) VALUES (1,%s,1,%s)",
+                (task, kind),
+            )
+        except errors.CheckViolation as exc:
+            assert exc.diag.constraint_name == COMPRESSION_CONSTRAINT
+            emit(
+                "compression_request_rejected",
+                kind=kind,
+                constraint=exc.diag.constraint_name,
+                sqlstate=exc.sqlstate,
+            )
+        else:
+            raise AssertionError(f"{kind} accepted without request_id")
+
+
+def verify(db, dsn, emit, *, current=False):
+    allowed = {("event", COMPRESSION_CONSTRAINT)} if current else set()
+    catalog(db, emit, allowed_unvalidated=allowed)
     db.execute("CREATE ROLE member_test NOLOGIN")
     seed(db)
     conv, root, task = transactions(db, dsn, emit)
+    if current:
+        reject_unlinked_compression(db, task, emit)
     identities(db, root, emit)
     revoke_race(db, dsn, emit)
     consume = (

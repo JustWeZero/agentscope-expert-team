@@ -7,8 +7,11 @@ import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import psycopg
+from psycopg.conninfo import make_conninfo
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -18,6 +21,7 @@ import cases
 import cluster
 import migrations
 import plans
+from app.storage import migrate
 
 
 def sources():
@@ -33,6 +37,21 @@ def sources():
         ).hexdigest()
         for p in sorted(paths)
     }
+
+
+def verify_initial_catalog(control, dsn, emit):
+    control.execute("CREATE DATABASE p106_initial TEMPLATE template0")
+    target = make_conninfo(dsn, dbname="p106_initial")
+    name = "0001_initial.sql"
+    with (
+        TemporaryDirectory() as temp,
+        psycopg.connect(target, autocommit=True) as db,
+    ):
+        initial = Path(temp)
+        (initial / name).write_bytes((migrate.MIGRATIONS / name).read_bytes())
+        with patch.object(migrate, "MIGRATIONS", initial):
+            assert migrate.migrate(db) == [name]
+        cases.catalog(db, emit)
 
 
 def main():
@@ -73,7 +92,8 @@ def main():
             )
             migrations.verify(dsn, emit)
             if not migration_only:
-                cases.verify(db, dsn, emit)
+                verify_initial_catalog(db, dsn, emit)
+                cases.verify(db, dsn, emit, current=True)
                 plans.verify(db, dsn, emit)
         assert files == sources()
         emit("PASS", shutdown=True)
