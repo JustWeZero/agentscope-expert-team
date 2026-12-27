@@ -76,6 +76,8 @@ def bind(db, sid, expert, names):
 
 
 def visible(db, scope, expert):
+    if not db.execute("SELECT to_regclass('public.native_binding')").fetchone()[0]:
+        return {}
     rows = db.execute(
         """SELECT b.name,b.tool_id,b.tool_version,v.content_hash
         FROM native_binding b JOIN resource_version v ON
