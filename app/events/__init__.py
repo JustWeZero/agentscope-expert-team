@@ -17,7 +17,9 @@ def stream(request, session, root_id, after, *, conversation=False):
         with session(request, "after") as (db, scope):
             if original is not None and original != scope:
                 raise Rejected(403, "forbidden", "工作空间已变化。")
-            return scope, events(db, scope, int(root_id), int(cursor), 50, conversation=conversation)
+            return scope, events(
+                db, scope, int(root_id), int(cursor), 50, conversation=conversation
+            )
 
     scope, initial = read(after)
 

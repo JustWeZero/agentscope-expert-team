@@ -145,7 +145,12 @@ def _activities(db, scope, rows):
     details = _details(db, scope, [int(a["event_id"]) for g in groups for a in g])
     for row, group in zip(rows, groups):
         row["activity"] = []
+        finished = {
+            item["call_ref"] for item in group if item["kind"] == "tool.finished"
+        }
         for item in group:
+            if item["kind"] == "tool.delta" and item["call_ref"] in finished:
+                continue
             previous = item.pop("previous_lease")
             detail = details.get(item["event_id"])
             if detail is None and (previous or item["kind"] == "step.completed"):
@@ -261,7 +266,8 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
                    usage.elapsed_ms, usage.input_tokens, usage.output_tokens,
                    t.task_id, t.attempt_no, t.state AS task_state, t.resource_id, t.version,
                    v.binding_ref, v.revoked_at, output.answer, output.progress, output.reasoning, output.failure,
-                   output.activity, output.budget,
+                   output.activity, output.budget, output.tool_waiting,
+                   to_regclass('pending_writes') IS NOT NULL AS managed,
                    (SELECT coalesce(max(e.event_id),0)
                       FROM task a JOIN root_task h USING(scope_id,root_id)
                       JOIN event e USING (scope_id,task_id)
@@ -281,9 +287,16 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
                        AND (t.state='done' OR (t.state='running' AND t.due>clock_timestamp()))) AS reasoning,
                     string_agg(o.body,'' ORDER BY e.event_id) FILTER
                       (WHERE e.kind='expert.delta' AND b.available
-                       AND t.state='running' AND t.due>clock_timestamp()) AS progress,
+                       AND t.state='running' AND t.due>clock_timestamp()
+                       AND e.event_id>coalesce((
+                           SELECT max(i.event_id) FROM event i
+                           WHERE (i.scope_id,i.task_id,i.attempt_no,i.lease_epoch)=
+                                 (t.scope_id,t.task_id,t.attempt_no,t.lease_epoch)
+                             AND i.kind='expert.intermediate'
+                       ),0)) AS progress,
                     max(o.failure) FILTER (WHERE e.kind='task.failed' AND t.state='failed') AS failure,
                     {_ACTIVITY} AS activity,
+                    bool_or(e.kind='task.waiting' AND to_jsonb(e)->>'call_alias' IS NOT NULL) AS tool_waiting,
                     (jsonb_agg(jsonb_build_object(
                       'step_no',to_jsonb(e)->'step_no',
                       'remaining_steps',to_jsonb(e)->'remaining_steps',
@@ -319,6 +332,13 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
         reason, owner, next_step = ISSUES[code]
         blocked = Blocked(
             code=code, reason=reason, responsible=owner, next_step=next_step
+        )
+    if task.state == "waiting" and row["tool_waiting"]:
+        blocked = Blocked(
+            code="tool_waiting",
+            reason="工具查询尚未返回，任务正在等待核实结果。",
+            responsible="执行服务",
+            next_step="请稍后刷新或取消任务，避免重复提交。",
         )
     if row["state"] in ("active", "waiting"):
         if row["revoked_at"] is not None:
@@ -368,8 +388,10 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
         cursor=str(row["cursor"]),
         blocked=blocked,
         allowed_actions=actions,
-        verification=_pending(db, s, root_id) if whole else [],
-        questions=questions(db, s, root_id) if task.state=="waiting" else [],
+        verification=_pending(db, s, root_id) if row["managed"] else [],
+        questions=questions(db, s, root_id)
+        if row["managed"] and task.state == "waiting"
+        else [],
     )
 
 
@@ -390,9 +412,17 @@ def questions(db, s, root_id=None):
     ).fetchall()
     model = InboxQuestion if root_id is None else Question
     return [
-        model(root_id=root, revision_no=revision, task_id=task, attempt_no=attempt,
-              question_id=qid, wait_version=wait, recipient_id=pid, text=text,
-              **({"conversation_id": cid} if root_id is None else {}))
+        model(
+            root_id=root,
+            revision_no=revision,
+            task_id=task,
+            attempt_no=attempt,
+            question_id=qid,
+            wait_version=wait,
+            recipient_id=pid,
+            text=text,
+            **({"conversation_id": cid} if root_id is None else {}),
+        )
         for root, revision, task, attempt, qid, wait, pid, text, cid in rows
     ]
 
@@ -400,9 +430,14 @@ def questions(db, s, root_id=None):
 def _pending(db, s, root_id):
     return [
         Verification(
-            operation_id=str(oid), observation=state, tracking=tracking,
-            queryable=can_query, query_ref=str(ref) if ref else None,
-            marked_at=marked, observed_at=observed, responsible="用户",
+            operation_id=str(oid),
+            observation=state,
+            tracking=tracking,
+            queryable=can_query,
+            query_ref=str(ref) if ref else None,
+            marked_at=marked,
+            observed_at=observed,
+            responsible="用户",
             next_step="请按原标识核实远端结果，避免重复提交。",
         )
         for oid, state, tracking, can_query, ref, marked, observed in db.execute(
@@ -433,12 +468,15 @@ def conversation(db, s, cid):
     ).fetchall()
     return Conversation(
         **current.model_dump(),
-        pending_count=len(writes), verification_ids=[str(ref) for ref, in writes if ref],
+        pending_count=len(writes),
+        verification_ids=[str(ref) for (ref,) in writes if ref],
         deletion_notice="删除会话不会撤销远端操作。请先保存需要核实的标识。",
     )
 
 
-def events(db: Connection, s: int, root_id: int, after: int, limit: int, *, conversation=False):
+def events(
+    db: Connection, s: int, root_id: int, after: int, limit: int, *, conversation=False
+):
     target = "conversation_id" if conversation else "root_id"
     previous = "previous_conversation" if conversation else "previous_root"
     rows = db.execute(
@@ -481,26 +519,44 @@ def events(db: Connection, s: int, root_id: int, after: int, limit: int, *, conv
             raise Rejected(409, "cursor_invalid", "事件游标已失效，请重新读取快照。")
         cursor = row[2]
     details = _details(
-        db, s, [row[2] for row in rows[:limit]
-                if row[5] in ("step.completed", "tool.started", "tool.delta", "tool.finished")],
+        db,
+        s,
+        [
+            row[2]
+            for row in rows[:limit]
+            if row[5]
+            in ("step.completed", "tool.started", "tool.delta", "tool.finished")
+        ],
     )
     model = ConversationEvent if conversation else Event
     page = [
         model(
-            event_id=str(event_id), task_id=str(task_id), attempt_no=attempt,
-            kind=kind, occurred_at=at, delta=delta, call_path=path, call_ref=alias,
-            ordinal=ordinal, call_no=ordinal + 1 if ordinal is not None else None,
-            wait_version=wait, **({"root_id": str(rid)} if conversation else {}),
+            event_id=str(event_id),
+            task_id=str(task_id),
+            attempt_no=attempt,
+            kind=kind,
+            occurred_at=at,
+            delta=delta,
+            call_path=path,
+            call_ref=alias,
+            ordinal=ordinal,
+            call_no=ordinal + 1 if ordinal is not None else None,
+            wait_version=wait,
+            **({"root_id": str(rid)} if conversation else {}),
             **details.get(str(event_id), {"step_no": step_no}),
         )
-        for _, _, event_id, task_id, attempt, kind, at, delta, step_no, rid, _, path, alias, ordinal, wait
-        in rows[:limit] if event_id is not None
+        for _, _, event_id, task_id, attempt, kind, at, delta, step_no, rid, _, path, alias, ordinal, wait in rows[
+            :limit
+        ]
+        if event_id is not None
     ]
     result = ConversationPage if conversation else EventPage
     return result(
-        **{target: str(root_id)}, events=page,
+        **{target: str(root_id)},
+        events=page,
         cursor=page[-1].event_id if page else str(after),
-        watermark=str(watermark), has_more=len(rows) > limit,
+        watermark=str(watermark),
+        has_more=len(rows) > limit,
     )
 
 
