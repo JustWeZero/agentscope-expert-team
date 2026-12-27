@@ -308,7 +308,7 @@ class Slot(AbstractContextManager):
             raise PermissionError("wrong sandbox allocation")
 
     def _request(self, handle: Handle, body: dict) -> dict:
-        if body["op"] not in ("read", "write") and bool(self.runtime.agent_image) != (
+        if body["op"] not in ("read", "write", "files") and bool(self.runtime.agent_image) != (
             body["op"] in ("infer", "complete", "feedback")
         ):
             raise PermissionError("operation unavailable")
@@ -366,6 +366,9 @@ class Slot(AbstractContextManager):
 
     def write(self, handle: Handle, path: str, data: bytes) -> dict:
         return self._request(handle, _write(path, data))
+
+    def files(self, handle: Handle, *, operation: str, **fields) -> dict:
+        return self._request(handle, {**fields, "op": "files", "operation": operation})
 
     def shell(self, handle: Handle, command: str, *, path: str | None = None) -> str:
         body = {"op": "shell", "command": command}
