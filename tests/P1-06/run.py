@@ -1,0 +1,77 @@
+"""Run from the repository root with Python 3.12 and the locked psycopg binary."""
+
+import hashlib
+import json
+import platform
+import subprocess
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+import psycopg
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT))
+
+import cases
+import cluster
+import migrations
+import plans
+
+
+def sources():
+    paths = [
+        *HERE.glob("*.py"),
+        *(ROOT / "app/storage").glob("*.py"),
+        *(ROOT / "db/migrations").glob("*.sql"),
+    ]
+    return {
+        p.relative_to(ROOT).as_posix(): hashlib.sha256(
+            p.read_text(encoding="utf-8").encode()
+        ).hexdigest()
+        for p in sorted(paths)
+    }
+
+
+def main():
+    if not __debug__:
+        raise RuntimeError("Assertions must be enabled")
+    output = HERE / ".runtime/replay.jsonl"
+    output.parent.mkdir(exist_ok=True)
+    with output.open("w", encoding="utf-8", newline="\n") as log:
+
+        def emit(case, **fields):
+            row = dict(case=case, utc=datetime.now(UTC), **fields)
+            print(
+                json.dumps(row, default=str, ensure_ascii=False), file=log, flush=True
+            )
+            print(case, fields if case.endswith("timing") else "", flush=True)
+
+        files = sources()
+        with cluster.cluster() as dsn, psycopg.connect(dsn, autocommit=True) as db:
+            emit(
+                "environment",
+                host=platform.platform(),
+                python=platform.python_version(),
+                psycopg=psycopg.__version__,
+                postgres=cluster.PG,
+                db=db.execute("""
+                 SELECT version(), current_setting('transaction_isolation'),
+                        current_setting('fsync'),current_setting('synchronous_commit')""").fetchone(),
+                head=subprocess.check_output(
+                    ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+                ).strip(),
+                sources_lf=files,
+                command="python tests/P1-06/run.py",
+                external_business_requests=0,
+            )
+            migrations.verify(dsn, emit)
+            cases.verify(db, dsn, emit)
+            plans.verify(db, dsn, emit)
+        assert files == sources()
+        emit("PASS", shutdown=True)
+
+
+if __name__ == "__main__":
+    main()
