@@ -1,0 +1,7 @@
+{"case": "schema", "utc": "2026-12-27T19:33:37.724690+00:00", "last": "0044_work_files.sql", "count": 44}
+{"case": "verified", "protocol": "chat", "images": false, "posts": 2}
+{"case": "siblings", "utc": "2026-12-27T19:33:43.708085+00:00", "action": "check", "rounds": 5, "workers": 2, "completed": 10}
+{"case": "siblings", "utc": "2026-12-27T19:33:44.177401+00:00", "action": "renew", "rounds": 5, "workers": 2, "completed": 10}
+{"case": "siblings", "utc": "2026-12-27T19:33:44.461954+00:00", "action": "execute", "rounds": 5, "workers": 2, "completed": 10}
+{"case": "renewal", "utc": "2026-12-27T19:33:44.517126+00:00", "waited_for_save": true, "wrong_holder": false}
+{"case": "PASS", "utc": "2026-12-27T19:33:46.738345+00:00"}

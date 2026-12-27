@@ -1,0 +1,8 @@
+  File "C:\work\project\aet-keys18\app\scheduler\queue.py", line 399, in check
+  File "C:\work\project\aet-keys18\app\scheduler\queue.py", line 276, in _owned
+  File "C:\work\project\aet-keys18\app\scheduler\queue.py", line 93, in _current
+  File "C:\work\project\aet-keys18\app\scheduler\queue.py", line 67, in _current_query
+psycopg.errors.DeadlockDetected: deadlock detected
+DETAIL:  Process 114 waits for ShareLock on transaction 836; blocked by process 113.
+Process 113 waits for ShareLock on transaction 835; blocked by process 114.
+CONTEXT:  while locking tuple (0,1) in relation "root_task"
