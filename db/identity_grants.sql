@@ -44,3 +44,8 @@ GRANT SELECT ON space_reference TO aet_identity;
 GRANT EXECUTE ON FUNCTION in_space(bigint,bigint,boolean),space_model_secret(bigint),
     space_model_impact(bigint),copy_space_model(bigint,bytea),
     attach_space_model(bigint,uuid,bytea) TO aet_identity;
+-- P1-22 personal package publication.
+GRANT SELECT, INSERT (scope_id,name,draft),
+    UPDATE (draft,revision,enabled,removed_at,active_version) ON capability_package TO aet_identity;
+GRANT SELECT, INSERT ON capability_release TO aet_identity;
+GRANT EXECUTE ON FUNCTION publish_capability_source(bigint,bigint,integer,text,bytea) TO aet_identity;
