@@ -77,7 +77,7 @@ class Handler(BaseHTTPRequestHandler):
         if protocol == "chat":
             self.chat(generation, text, None if second else call, stream)
         else:
-            self.responses(generation, text, None if second else call, stream)
+            self.send_responses(generation, text, None if second else call, stream)
 
     def send(self, value, *, event=None, document=False):
         raw = json.dumps(value, ensure_ascii=False)
@@ -122,6 +122,62 @@ class Handler(BaseHTTPRequestHandler):
         frame({}, reason)
         if s.scenario != "missing":
             self.wfile.write(b"data: [DONE]\n\n")
+
+    def send_responses(self, generation, text, call, stream):
+        s = self.server
+        base = {"id": generation, "model": s.model, "status": "in_progress", "output": []}
+        part = {"type": "output_text", "text": text}
+        message = {"type": "message", "id": "msg_1", "role": "assistant",
+                   "status": "completed", "content": [part]}
+        output = [message]
+        if call:
+            item = dict(call, type="function_call", id="fc_1", status="completed")
+            output.append(item)
+        full = dict(base, status="completed", output=output,
+                    usage={"input_tokens": 7, "output_tokens": 3, "total_tokens": 10})
+        if s.scenario == "length":
+            full.update(status="incomplete", incomplete_details={"reason": "max_output_tokens"})
+        if s.scenario == "mixed":
+            full["id"] = "wrong"
+        if s.scenario == "bad_usage":
+            full["usage"]["total_tokens"] = 99
+        if not stream:
+            self.send(full, document=True)
+            return
+        sequence = 0
+
+        def frame(name, **data):
+            nonlocal sequence
+            kind = "response." + name
+            self.send(dict(data, type=kind, sequence_number=sequence), event=kind)
+            sequence += 1
+
+        frame("created", response=base)
+        frame("in_progress", response=base)
+        frame("output_item.added", output_index=0, item=dict(message, status="in_progress", content=[]))
+        text_id = {"output_index": 0, "item_id": message["id"], "content_index": 0}
+        frame("content_part.added", **text_id, part=dict(part, text=""))
+        frame("output_text.delta", **text_id, delta=text[:2])
+        frame("output_text.delta", **text_id, delta=text[2:])
+        frame("output_text.done", **text_id, text=text)
+        frame("content_part.done", **text_id, part=part)
+        frame("output_item.done", output_index=0, item=message)
+        if call:
+            args = call["arguments"]
+            frame("output_item.added", output_index=1, item=dict(item, status="in_progress", arguments=""))
+            ref = {"output_index": 1, "item_id": item["id"]}
+            frame("function_call_arguments.delta", **ref, delta=args[:7])
+            if s.scenario == "wrong_id":
+                ref["item_id"] = "other"
+            frame("function_call_arguments.delta", **ref, delta=args[7:])
+            frame("function_call_arguments.done", **ref, arguments=args)
+            if s.scenario == "wrong_call":
+                item["call_id"] = "other"
+            frame("output_item.done", output_index=1, item=item)
+            if s.scenario == "final_mismatch":
+                item["arguments"] = "{}"
+        if s.scenario != "missing":
+            frame(full["status"], response=full)
 
 
 @contextmanager
