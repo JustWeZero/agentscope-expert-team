@@ -1,0 +1,4 @@
+{"case": "schema", "utc": "2026-12-27T19:56:24.460556+00:00", "last": "0048_task_inbox.sql", "count": 48}
+{"case": "verified", "protocol": "chat", "images": true, "posts": 2}
+{"case": "timing", "utc": "2026-12-27T19:56:46.452094+00:00", "baseline": true, "view": "snapshot", "ms": [414.27, 458.38, 463.45, 443.58, 423.04], "median_ms": 443.58}
+{"case": "PASS", "utc": "2026-12-27T19:56:46.454679+00:00", "duplicates": 0, "extra_http": 0}

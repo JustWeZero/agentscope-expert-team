@@ -1,0 +1,6 @@
+{"case": "schema", "utc": "2026-12-27T19:59:02.759931+00:00", "last": "0049_usage.sql", "count": 49}
+{"case": "verified", "protocol": "chat", "images": true, "posts": 2}
+{"case": "timing", "utc": "2026-12-27T19:59:43.387018+00:00", "baseline": false, "view": "snapshot", "ms": [825.54, 737.63, 772.74, 781.4, 739.43], "median_ms": 772.74}
+{"case": "timing", "utc": "2026-12-27T19:59:44.539280+00:00", "baseline": false, "view": "usage", "ms": [238.52, 240.09, 219.91, 238.0, 214.51], "median_ms": 238.0}
+{"case": "timing", "utc": "2026-12-27T19:59:45.832136+00:00", "baseline": false, "view": "workspace", "ms": [245.1, 257.55, 282.27, 273.74, 233.43], "median_ms": 257.55}
+{"case": "PASS", "utc": "2026-12-27T19:59:45.837889+00:00", "duplicates": 0, "extra_http": 0}

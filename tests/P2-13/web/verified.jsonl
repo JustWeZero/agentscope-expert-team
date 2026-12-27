@@ -1,0 +1,12 @@
+{"case": "schema", "utc": "2026-12-27T20:13:58.247004+00:00", "last": "0049_usage.sql", "count": 49}
+{"case": "verified", "protocol": "chat", "images": true, "posts": 2}
+{"case": "intervals", "utc": "2026-12-27T20:14:07.054595+00:00", "sum_ms": 10000, "union_ms": 8000, "uncounted_cache": null}
+{"case": "retry", "utc": "2026-12-27T20:14:32.310680+00:00", "pre_send": 1, "attempts": 2, "additional_http": 1, "tokens": 19, "receipt_replay": true}
+{"case": "reconcile", "utc": "2026-12-27T20:14:39.209899+00:00", "account": "formal", "actor": true, "version": 1, "receipts": 3, "private_fields": false}
+{"case": "reconcile", "utc": "2026-12-27T20:14:40.090390+00:00", "account": "trial", "actor": true, "version": 1, "receipts": 1, "private_fields": false}
+{"case": "security", "utc": "2026-12-27T20:14:40.384497+00:00", "wrong_space": 403, "bad_credential": 401, "table_read": false, "immutable": true}
+{"case": "PASS", "utc": "2026-12-27T20:14:40.384497+00:00", "formal": 3, "trial": 1, "missing": 1, "measured_zero": 1, "duplicates": 0}
+{"case": "open", "utc": "2026-12-27T20:14:57.260768+00:00", "ms": {"first": [236.28, 257.12, 267.12, 282.91, 274.46], "reopen": [211.85, 218.43, 255.06, 294.69, 244.93]}, "median_ms": {"first": 267.12, "reopen": 244.93}, "cursor": "29"}
+{"case": "refresh", "utc": "2026-12-27T20:14:58.521473+00:00", "ms": [184.14, 213.85, 202.83, 198.42, 179.89], "median_ms": 198.42, "extra_http": 0}
+{"case": "admin", "utc": "2026-12-27T20:15:00.964952+00:00", "filtered": 1, "stale_workspace": 403, "cleared": true}
+{"case": "PASS", "utc": "2026-12-27T20:15:01.121733+00:00", "screenshots": 4, "extra_http": 0, "page_errors": 0}
