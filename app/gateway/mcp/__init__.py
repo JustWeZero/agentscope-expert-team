@@ -6,6 +6,7 @@ import math
 from psycopg.types.json import Jsonb
 
 from app.gateway import variables
+from app.gateway.policy import current_plan
 from app.tools import digest
 from app.tools.capabilities import CapabilityDenied, definition, expert_refs
 from app.tools.results import clean
@@ -15,6 +16,8 @@ from .transport import MCPUnavailable, registered, session, tools
 
 
 def _active(turn, scope, ref, reply_id, call, control=None):
+    if not current_plan(turn):
+        raise CapabilityDenied("trial approval expired")
     refs, _ = expert_refs(turn.db, scope, int(turn.msg.resource_id), turn.msg.version)
     if ref not in refs:
         raise CapabilityDenied("tool is not bound to this expert")
