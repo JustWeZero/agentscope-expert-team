@@ -1,0 +1,9 @@
+{"case": "environment", "utc": "2026-12-27T18:04:01.785664+00:00", "applied": ["0001_initial.sql", "0002_identity.sql", "0003_revision_message.sql", "0004_dispatch.sql", "0005_sandbox.sql", "0006_checkpoints.sql", "0007_models.sql", "0008_expert.sql", "0009_turns.sql", "0010_conversations.sql", "0011_context.sql", "0012_reasoning.sql", "0013_requests.sql", "0014_tools.sql", "0015_tool_display.sql", "0016_registration.sql", "0017_recovery.sql", "0018_activity.sql", "0019_public_signup.sql", "0020_spaces.sql", "0021_personal_keys.sql", "0022_settings.sql", "0023_personal_models.sql", "0024_variables.sql", "0025_recovery.sql", "0026_batch_results.sql"], "pool": "853c2264-9fce-4e65-929e-3e18edc3aae8"}
+{"case": "scheduler", "utc": "2026-12-27T18:04:05.486105+00:00", "pid": 6012, "lease_s": 120, "health_s": 25, "port": 63353}
+{"case": "edits", "utc": "2026-12-27T18:04:10.879322+00:00", "first": {"text": "甲\r\n乙\r\n", "start": 1, "total": 4, "has_more": true, "sha256": "2238d5814f1aac90b71b602a33b7a1380a5fdfa175fc6e1e5da81bffe39c9bf3"}, "listing": 1, "matches": [1, 3], "stale": 2, "ambiguous": 1, "lines": 4}
+{"case": "authorization", "utc": "2026-12-27T18:04:11.428537+00:00", "bad_paths": 6, "symlinks": 2, "invalid_command": 1, "foreign_handle": 1}
+{"case": "command", "utc": "2026-12-27T18:04:11.594247+00:00", "timeout": "timeout", "timeout_ms": 31.33, "sort_ms": 49.45, "read_ms": 30.9, "total": 240000, "preview": 4096, "tail": "39998\n39999\n"}
+{"case": "revoked", "utc": "2026-12-27T18:04:12.189196+00:00", "after_cancel": "denied"}
+{"case": "scheduler_exit", "utc": "2026-12-27T18:04:12.616513+00:00", "pid": 6012, "code": 0}
+{"case": "control_exit", "utc": "2026-12-27T18:04:12.995107+00:00", "pid": 35776, "child_events": [], "requests": 4}
+{"case": "PASS", "utc": "2026-12-27T18:04:13.567560+00:00", "active_boxes": 0}

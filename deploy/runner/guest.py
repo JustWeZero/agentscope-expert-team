@@ -224,7 +224,7 @@ def file_index():
 
 def limited_command(data, name, timeout_ms):
     commands = {"sha256": "sha256sum", "sort": "sort", "count_lines": "wc"}
-    require(name in commands and type(timeout_ms) is int and 1 <= timeout_ms <= 1000)
+    require(name in commands and type(timeout_ms) is int and 1 <= timeout_ms <= 2000)
     args = ["/usr/bin/" + commands[name]]
     if name == "count_lines":
         args.append("-l")
@@ -476,7 +476,7 @@ def agent_session(report):
 
     async def exchange(request):
         nonlocal agent, names
-        if request.get("op") == "files" or (agent is None and request.get("op") in ("read", "write")):
+        if request.get("op") in ("files", "read") or (agent is None and request.get("op") == "write"):
             return command(request)
         if request.keys() in (
             {"op", "name", "instructions", "message"},
