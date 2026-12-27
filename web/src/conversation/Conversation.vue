@@ -5,6 +5,7 @@ import {
   Orbit, RefreshCw, SquarePen, X,
 } from 'lucide-vue-next'
 import Workspace from '../login/Workspace.vue'
+import WorkspaceName from '../login/WorkspaceName.vue'
 import RegistrationManager from '../registration/RegistrationManager.vue'
 import RecentActions from './RecentActions.vue'
 import ContextMeter from './ContextMeter.vue'
@@ -15,6 +16,7 @@ import { subscribe } from '../task/stream.js'
 import './conversation.css'
 
 const props = defineProps({ user: Object, pending: String, request: Function })
+const space = computed(() => props.user.workspaces.find(item => item.workspace_id === props.user.workspace_id))
 const emit = defineEmits(['select', 'logout', 'expired'])
 const experts = ref([])
 const recent = ref([])
@@ -319,13 +321,16 @@ onBeforeUnmount(() => {
   <div class="conversation">
     <div class="toolbar">
       <button class="compact" aria-label="打开菜单" @click="menu = true"><Menu /></button>
-      <div v-if="experts.length && !task" class="choose">
-        <select aria-label="选择预置专家" v-model="selected" :disabled="locked">
-          <option v-for="item in experts" :key="item.resource_id" :value="item.resource_id">{{ item.name }}</option>
-        </select>
-        <ChevronDown />
+      <div class="conversation-title">
+        <WorkspaceName :space="space" data-testid="active-workspace" />
+        <div v-if="experts.length && !task" class="choose">
+          <select aria-label="选择预置专家" v-model="selected" :disabled="locked">
+            <option v-for="item in experts" :key="item.resource_id" :value="item.resource_id">{{ item.name }}</option>
+          </select>
+          <ChevronDown />
+        </div>
+        <strong v-else-if="task" :title="title">{{ title }}</strong>
       </div>
-      <strong v-else :title="title">{{ title }}</strong>
       <span class="tag" v-if="task">第 {{ task.task.version }} 版</span>
       <button class="compact right" aria-label="开始新对话" title="开始新对话" :disabled="locked" @click="navigate(null)"><SquarePen />新对话</button>
     </div>
@@ -334,7 +339,12 @@ onBeforeUnmount(() => {
       <div v-else-if="!task" class="welcome">
         <div class="orbit"><Orbit /></div>
         <h2>{{ expert ? '今天想聊点什么？' : '暂无可用专家' }}</h2>
-        <p>{{ expert ? '向' + expert.name + '提问，可在同一对话中继续追问。' : '请切换空间或联系管理员发布预置专家。' }}</p>
+        <p v-if="expert">向{{ expert.name }}提问，可在同一对话中继续追问。</p>
+        <template v-else>
+          <p v-if="space.kind === 'public'">所有成员共用这个空间，每个人的对话仅自己可见。</p>
+          <p v-else-if="space.kind === 'personal'">只有你能进入这个个人空间。</p>
+          <p>请切换空间或联系管理员发布预置专家。</p>
+        </template>
         <div v-if="expert" class="ideas">
           <button v-for="(label, i) in suggestions" :key="label" @click="draft = prompts[i]; input.focus()">{{ label }}</button>
         </div>

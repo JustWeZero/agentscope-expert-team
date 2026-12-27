@@ -89,12 +89,16 @@
   min-width: 0;
 }
 .toolbar { gap: 12px; height: 73px; padding: 0 32px; border-bottom: 1px solid #edf0ef; }
+.conversation-title { min-width: 0; display: flex; flex-direction: column; align-items: start; }
+.conversation-title .space-name { font-size: 13px; color: #496960; }
+.conversation-title .space-name:only-child { font-size: 16px; font-weight: 600; color: #143834; }
+.conversation-title .choose { max-width: 100%; }
 .choose { position: relative; }
 .choose select {
   color: inherit;
   font: inherit;
   font-weight: 600;
-  padding: 10px 34px 10px 8px;
+  padding: 4px 32px 4px 0;
   border: none;
   appearance: none;
   background: none;

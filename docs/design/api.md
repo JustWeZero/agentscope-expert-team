@@ -24,6 +24,8 @@ Web 和直连客户端共用同源 /api/v1、同一 Cookie 和同一服务端身
 
 策略和邀请管理校验组织角色。身份响应的 role 取 owner、admin 或 member，is_owner 仅对 owner 为真。注册不可提交角色或空间。首次设置和新注册均进入同一公共空间，每人另有本人独占的个人空间。新用户不会获得其他成员的私有资源。
 
+侧栏显示本人有效空间的类型和完整 workspace_id。对话页顶部标出当前空间，即使未发布专家或窄屏收起侧栏也能核对。编号在同一部署内比较，不能作为授权凭据。向 /auth/workspace 提交无权进入的编号返回 403 forbidden，当前空间不变。不同账号在同一公共空间中的对话仍按本人范围隔离。
+
 未初始化返回 409 setup_required。仅邀请缺码返回 403 invite_required，提供的码无效、过期、复用或账号不符均返回 403 invalid_invite，包括开放模式。关闭时返回 403 registration_closed，非管理员修改策略或发码返回 403 registration_forbidden，账号已占用返回 409 account_exists。失败不消费邀请码。
 
 ## 请求和返回

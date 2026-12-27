@@ -1,9 +1,9 @@
 <script setup>
 import { Check, LogOut, UserRound, UsersRound } from 'lucide-vue-next'
+import WorkspaceName from './WorkspaceName.vue'
 
 defineProps({ user: Object, pending: String })
 defineEmits(['select', 'logout'])
-const names = { public: '公共空间', personal: '个人空间', shared: '共享空间' }
 </script>
 
 <template>
@@ -21,9 +21,7 @@ const names = { public: '公共空间', personal: '个人空间', shared: '共�
       @click="$emit('select', space.workspace_id)"
     >
       <component :is="space.kind === 'personal' ? UserRound : UsersRound" aria-hidden="true" />
-      <span :data-testid="user.workspace_id === space.workspace_id ? 'current-space' : undefined">
-        {{ names[space.kind] }}
-      </span>
+      <WorkspaceName :space="space" :current="user.workspace_id === space.workspace_id" />
       <span v-if="user.workspace_id === space.workspace_id" class="current">
         <Check aria-label="当前空间" />
       </span>
