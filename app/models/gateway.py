@@ -201,7 +201,11 @@ def chat_payload(route, expert, prompt, *, tokenize=False):
         payload["stream_options"] = {"include_usage": True}
     if (temperature := getattr(route, "temperature", None)) is not None:
         payload["temperature"] = temperature
-    if limit := getattr(route, "max_output_tokens", None):
+    limit = min(
+        (value for item in (route, expert) if (value := getattr(item, "max_output_tokens", None)) is not None),
+        default=None,
+    )
+    if limit is not None:
         payload["max_tokens"] = min(limit, 256) if prompt.compact else limit
     effort = prompt.effort if prompt.effort != "default" else getattr(route, "effort", "default")
     if not tokenize and getattr(route, "protocol", "chat") == "responses":
