@@ -9,6 +9,7 @@ from typing import Literal
 
 from psycopg import Connection
 
+from app.spaces.landing import accept_invitation
 from app.storage import Scope
 
 
@@ -83,11 +84,18 @@ def token_hash(token: str) -> bytes:
 
 
 @dataclass(frozen=True)
+class Workspace:
+    kind: Literal["public", "shared", "personal"]
+    name: str | None
+    is_admin: bool
+
+
+@dataclass(frozen=True)
 class Identity:
     scope: Scope
     email: str
     role: Literal["owner", "admin", "member"]
-    spaces: dict[int, str]
+    spaces: dict[int, Workspace]
 
     def public(self):
         return {
@@ -98,37 +106,50 @@ class Identity:
             "role": self.role,
             "workspace_id": str(self.scope.workspace_id),
             "workspaces": [
-                {"workspace_id": str(wid), "kind": kind}
-                for wid, kind in self.spaces.items()
+                {
+                    "workspace_id": str(wid),
+                    "kind": space.kind,
+                    "name": space.name,
+                    "is_admin": space.is_admin,
+                }
+                for wid, space in self.spaces.items()
             ],
         }
 
 
 def resolve(
-    db: Connection, org: int, person: int, preferred: int, *, explicit=False
+    db: Connection,
+    org: int,
+    person: int,
+    preferred: int,
+    *,
+    explicit=False,
+    link: int | None = None,
 ) -> Identity:
     rows = db.execute(
         """
         SELECT m.scope_id, w.workspace_id, w.kind, a.email,
-            CASE WHEN p.is_owner THEN 'owner' WHEN p.is_admin THEN 'admin' ELSE 'member' END
+            CASE WHEN p.is_owner THEN 'owner' WHEN p.is_admin THEN 'admin' ELSE 'member' END,
+            w.name, m.is_admin
         FROM identity_membership m JOIN workspace w USING(org_id,workspace_id)
         JOIN principal p USING(org_id, principal_id)
         JOIN local_account a USING(org_id, principal_id)
-        WHERE m.org_id=%s AND m.principal_id=%s AND m.enabled
+        WHERE m.org_id=%s AND m.principal_id=%s AND m.enabled AND w.archived_at IS NULL
         ORDER BY w.kind='public' DESC, w.workspace_id
         FOR SHARE OF m
     """,
         (org, person),
     ).fetchall()
-    selected = next((row for row in rows if row[1] == preferred), None)
-    if not rows or (explicit and not selected):
+    available = {row[1]: row for row in rows}
+    if not rows or (explicit and preferred not in available):
         raise Rejected(403, "forbidden", "无权访问此空间，请联系管理员。")
-    scope_id, wid, _, email, role = selected or rows[0]
+    target = link if not explicit and link in available else preferred
+    scope_id, wid, _, email, role, *_ = available.get(target, rows[0])
     return Identity(
         Scope(scope_id, org, wid, person),
         email,
         role,
-        {row[1]: row[2] for row in rows},
+        {wid: Workspace(kind, name, admin) for _, wid, kind, _, _, name, admin in rows},
     )
 
 
@@ -171,10 +192,11 @@ def create_account(
     ).fetchone()[0]
     db.execute(
         """
-        INSERT INTO identity_membership(org_id,workspace_id,principal_id)
-        VALUES (%s,%s,%s),(%s,%s,%s)
+        INSERT INTO identity_membership(org_id,workspace_id,principal_id,is_admin)
+        SELECT org_id,%s,principal_id,is_owner FROM principal WHERE org_id=%s AND principal_id=%s
+        UNION ALL SELECT %s,%s,%s,false
         """,
-        (org, public, person, org, personal, person),
+        (public, org, person, org, personal, person),
     )
     account = db.execute(
         """
@@ -220,7 +242,7 @@ def setup(db: Connection, email: str, password: str, key: str, old: str):
         return issue(db, create_account(db, org, owner, public, email, record), old)
 
 
-def login(db: Connection, email: str, password: str, old: str):
+def login(db: Connection, email: str, password: str, old: str, link: int | None = None):
     require_state(db, "ready")
     row = db.execute(
         """
@@ -233,7 +255,23 @@ def login(db: Connection, email: str, password: str, old: str):
     if not row or not secrets.compare_digest(digest, row[4]):
         raise Rejected(401, "invalid_credentials", "邮箱或密码错误，请重新输入。")
     with db.transaction():
-        return issue(db, resolve(db, *row[:3]), old)
+        org, person, last = row[:3]
+        destination = accept_invitation(db, org, person) or link
+        user = resolve(db, org, person, last, link=destination)
+        result = issue(db, user, old)
+        if user.scope.workspace_id != last:
+            remember_workspace(db, user.scope)
+        return result
+
+
+def remember_workspace(db: Connection, scope: Scope) -> None:
+    db.execute(
+        """
+        UPDATE local_account SET last_workspace_id=%s
+        WHERE org_id=%s AND principal_id=%s
+        """,
+        (scope.workspace_id, scope.org_id, scope.principal_id),
+    )
 
 
 def authenticate(db: Connection, token: str, target: int | None = None) -> Identity:
@@ -263,11 +301,5 @@ def authenticate(db: Connection, token: str, target: int | None = None) -> Ident
                 (chosen, digest),
             )
         if target is not None:
-            db.execute(
-                """
-                UPDATE local_account SET last_workspace_id=%s
-                WHERE org_id=%s AND principal_id=%s
-            """,
-                (chosen, org, person),
-            )
+            remember_workspace(db, identity.scope)
         return identity

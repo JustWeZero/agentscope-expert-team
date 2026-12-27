@@ -44,6 +44,10 @@ class Registration(Credentials):
     invite_token: str = Field(default="", max_length=128)
 
 
+class Login(Credentials):
+    workspace_id: tasks.Id | None = None
+
+
 class RegistrationPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     mode: registration.Mode
@@ -222,12 +226,15 @@ def register(body: Registration, request: Request, response: Response):
 
 
 @app.post("/api/v1/auth/login")
-def login(body: Credentials, request: Request, response: Response):
+def login(body: Login, request: Request, response: Response):
     with connect() as db:
         return signed_in(
             request,
             response,
-            identity.login(db, body.email, body.password, active_token(request)),
+            identity.login(
+                db, body.email, body.password, active_token(request),
+                int(body.workspace_id) if body.workspace_id else None,
+            ),
         )
 
 
