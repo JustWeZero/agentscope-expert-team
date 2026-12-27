@@ -1,0 +1,24 @@
+{"case": "source", "commit": "31ad49ed0e51069730c959278f6da6f3d7fbb5fa"}
+{"case": "environment", "postgres": 150020, "migrations": ["0001_initial.sql", "0002_identity.sql", "0003_revision_message.sql", "0004_dispatch.sql", "0005_sandbox.sql", "0006_checkpoints.sql", "0007_models.sql", "0008_expert.sql", "0009_turns.sql", "0010_conversations.sql", "0011_context.sql", "0012_reasoning.sql", "0013_requests.sql", "0014_tools.sql", "0015_tool_display.sql", "0016_registration.sql", "0017_recovery.sql", "0018_activity.sql", "0019_public_signup.sql", "0020_spaces.sql", "0021_personal_keys.sql", "0022_settings.sql", "0023_personal_models.sql", "0024_variables.sql", "0025_recovery.sql", "0026_space_models.sql", "0027_native_tools.sql", "0028_capabilities.sql", "0029_batch_results.sql", "0030_capability_discovery.sql", "0031_lazy_results.sql", "0032_dispatch_policy.sql"]}
+{"case": "http", "test": "read", "path": "conversations", "status": 200, "code": null, "request": "20fd25e5e0ae4c5fb1c68830ba9fe22c"}
+{"case": "http", "test": "unconfigured", "path": "tasks", "status": 404, "code": "not_found", "request": "a52073b60c1047e59477c95fbc48f1be"}
+{"case": "unconfigured", "experts": 0, "tasks": 0, "events": 0}
+{"case": "http", "test": "read", "path": "conversations", "status": 200, "code": null, "request": "6345a267421e41f19ab0353c0f814bc9"}
+{"case": "http", "test": "no_pool", "path": "tasks", "status": 503, "code": "executor_unavailable", "request": "027d01e97d6c4c74b2e688d293cac7b9"}
+{"case": "role_denied", "role": "aet_tasks", "query": "SELECT * FROM executor", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_tasks", "query": "SELECT * FROM scheduler_candidates", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_tasks", "query": "SELECT * FROM active_leases", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_scheduler", "query": "SELECT message FROM revision", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_scheduler", "query": "SELECT * FROM login_session", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_scheduler", "query": "SELECT * FROM receipt", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_scheduler", "query": "UPDATE membership SET enabled=true", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_scheduler", "query": "UPDATE queue_policy SET enabled=true", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_scheduler", "query": "SELECT * FROM admission_status()", "expected": "42501", "actual": "42501"}
+{"case": "scheduler", "pid": 5492, "health_s": 9, "lease_s": 2.4, "port": 55911}
+{"case": "workers", "pids": [29132, 33616], "holders": ["7e6fff02-4720-4b49-9de0-e1c7ab4cee7a", "a9385f2d-7a44-47c8-996d-9259514b497d"]}
+{"case": "http", "test": "switch", "path": "tasks", "status": 409, "code": "admission_closed", "request": "31a974cfcf6c42dca60d144242711ceb"}
+{"case": "http", "test": "incompatible", "path": "tasks", "status": 503, "code": "executor_unavailable", "request": "4797561d85744a66a8d634e7664fd606"}
+{"case": "http", "test": "full", "path": "tasks", "status": 429, "code": "queue_full", "request": "71bc6e2642a049e1824ba73b4140911f"}
+{"case": "http", "test": "cancel", "path": "tasks/1", "status": 200, "code": null, "request": "fbadc4d9a96d46228bcc359d476951c1"}
+{"case": "http", "test": "cancel", "path": "tasks/1/cancel", "status": 200, "code": null, "request": "75e65a59a04b4a60ac4c0d015e4b56a7"}
+{"case": "limits", "rejected_writes": 0, "replay": true}
