@@ -36,12 +36,13 @@ def seed(db, root_id, text="本次核对使用哪一批材料？", version=1):
         )
 
 
-def pending(db, root_id, *, queryable=True):
+def pending(db, root_id, *, queryable=True, task_id=None):
     """Install a separately recorded uncertain write on an active, unbound task."""
     with db.transaction():
         s, task, attempt, state = db.execute(
-            """SELECT scope_id,task_id,attempt_no,state FROM task WHERE root_id=%s FOR UPDATE""",
-            (root_id,),
+            """SELECT scope_id,task_id,attempt_no,state FROM task WHERE root_id=%s
+               AND (%s::bigint IS NULL OR task_id=%s) FOR UPDATE""",
+            (root_id,task_id,task_id),
         ).fetchone()
         if state == "ready":
             db.execute(

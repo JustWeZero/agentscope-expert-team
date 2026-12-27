@@ -4,6 +4,7 @@ from app.catalog import agents
 from app.catalog.agents.options import list_options
 from app.catalog.releases import bindings
 from app.identity import Rejected
+from app.team import policy
 from contracts.agents import AgentContent, DraftView, Name, PermissionSummary
 from contracts.tasks import Wire
 
@@ -57,6 +58,7 @@ def publish(db, user, agent_id, expected, body):
     summary = agents._summarize(*agents._visible(agents._selected(content), options))
     if summary.unavailable:
         raise Rejected(409, "dependency_unavailable", "所选版本已不可用，请重新选择。")
+    policy.validate_release(content, options)
     sid = user.scope.scope_id
     version = db.execute(
         "SELECT coalesce(max(version),0)+1 FROM agent_publication WHERE scope_id=%s AND agent_id=%s",
@@ -100,6 +102,7 @@ def history(db, user, agent_id):
                 status="disabled" if disabled else "published",
                 created_at=date,
                 permissions=summary,
+                unavailable_steps=policy.unavailable_steps(content, options),
                 available=bool(active and not summary.unavailable),
                 resource_id=str(rid) if rid else None,
             )

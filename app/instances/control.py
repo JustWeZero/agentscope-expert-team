@@ -56,7 +56,9 @@ def _current(db, scope_id, root_id, body):
             raise Rejected(
                 409, "release_revoked", "原绑定已不可用，请选择可用版本另开。"
             )
-        if target["kind"] != "native":
+        if target["kind"] != "native" and not (
+            target["kind"] == "supervisor" and body.command in ("revise", "guide")
+        ):
             raise Rejected(
                 409, "instance_unsupported", "当前仅原生专家支持此实例操作。"
             )
@@ -135,8 +137,10 @@ def retry(db, scope_id, root_id, body):
 
 
 def revise(db, scope_id, root_id, body, digest):
+    from app.goals.revision import lock_tree, retire
     from app.tasks.commands import _emit
 
+    old = lock_tree(db, scope_id, root_id, body.revision_no)
     row = _current(db, scope_id, root_id, body)
     if row["root_state"] not in ("active", "waiting"):
         raise Rejected(409, "stale_action", "已结束的任务请另开。")
@@ -151,20 +155,7 @@ def revise(db, scope_id, root_id, body, digest):
         int(body.stop_epoch) + 1,
         row["task_id"],
     )
-    db.execute(
-        """UPDATE task SET state='cancelled',holder=NULL,claimed_at=NULL,due=NULL
-           WHERE (scope_id,task_id)=(%s,%s)""",
-        (scope_id, task),
-    )
-    db.execute(
-        """UPDATE outbox SET consumed_at=clock_timestamp() WHERE (scope_id,task_id,attempt_no)=(%s,%s,%s)
-           AND action='dispatch' AND consumed_at IS NULL""",
-        (scope_id, task, body.attempt_no),
-    )
-    db.execute(
-        "INSERT INTO event(scope_id,task_id,attempt_no,kind) VALUES (%s,%s,%s,'task.cancelled')",
-        (scope_id, task, body.attempt_no),
-    )
+    retire(db, scope_id, body.revision_no, old)
     db.execute(
         """INSERT INTO revision(scope_id,root_id,revision_no,input_hash,message,effort)
            SELECT scope_id,root_id,%s,%s,%s,effort FROM revision WHERE (scope_id,root_id,revision_no)=(%s,%s,%s)""",
@@ -336,10 +327,10 @@ def snapshot_actions(
     history = attempts_for(db, scope_id, [root_id]).get(root_id, [])
     actions = []
     allowed = db.execute(
-        "SELECT instance_target_kind(%s,%s,%s)='native'",
+        "SELECT instance_target_kind(%s,%s,%s)",
         (scope_id, int(task.resource_id), task.version),
     ).fetchone()
-    if not allowed[0]:
+    if allowed[0] not in ("native", "supervisor"):
         return actions, history, remaining
     args = {
         "task_id": task.task_id,
@@ -352,7 +343,8 @@ def snapshot_actions(
         if root_state == "active":
             actions.append(Guide(command="guide", **args))
         if (
-            entry_mode != "once"
+            allowed[0] == "native"
+            and entry_mode != "once"
             and not db.execute(
                 _INPUT + " AND root_id=%s AND kind='follow_up' AND state='queued'",
                 (scope_id, root_id),
@@ -360,7 +352,8 @@ def snapshot_actions(
         ):
             actions.append(FollowUp(command="follow_up", **args))
     elif (
-        root_state == "failed"
+        allowed[0] == "native"
+        and root_state == "failed"
         and remaining
         and _retry_source(db, scope_id, int(task.task_id), task.attempt_no)
         and not busy(db, scope_id, instance_id)

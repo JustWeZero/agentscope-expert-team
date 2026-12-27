@@ -182,6 +182,10 @@ def check_prompt(db, scope, expert, prompt, msg):
 
 
 def authorize(turn, scope, binding):
+    from app.gateway.policy import current_plan
+
+    if not current_plan(turn):
+        raise Denied
     expert, _ = load(turn.db, scope, turn.msg, turn.broker)
     if visible(turn.db, scope, expert).get(_spec(binding).name) != binding:
         raise Denied

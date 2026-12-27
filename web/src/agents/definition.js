@@ -1,5 +1,7 @@
 import { Bot, Network, Plug } from 'lucide-vue-next'
 
+import { newTeam } from '../team/settings'
+
 export const kinds = {
   native: { name: '原生专家', icon: Bot },
   supervisor: { name: '主管', icon: Network },
@@ -12,6 +14,7 @@ export function emptyDraft(kind) {
   return {
     kind,
     content: {
+      ...(kind === 'supervisor' ? { team: newTeam() } : {}),
       name: '', responsibilities: '', instructions: '', input_description: '', output_description: '',
       model: null, connection: null, tools: [], skills: [], candidates: [],
       limits: { max_output_tokens: null, timeout_seconds: null }, is_default: false,

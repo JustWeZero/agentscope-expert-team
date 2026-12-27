@@ -1,0 +1,4 @@
+{"case": "policy", "utc": "2026-12-27T20:31:59.062107+00:00", "accepted": true, "rejected": ["step_mismatch", "prerequisite_missing", "budget_exceeded"], "invalid_evidence": 2}
+{"case": "history", "utc": "2026-12-27T20:32:00.556518+00:00", "native_ms": 111.95, "supervisor_ms": 121.55, "immutable": true}
+{"case": "revoked", "utc": "2026-12-27T20:32:01.100786+00:00", "gaps": ["登记 候选版本已停用或不再授权。"], "tasks": 0, "posts": 0}
+{"case": "PASS", "utc": "2026-12-27T20:32:02.677925+00:00"}

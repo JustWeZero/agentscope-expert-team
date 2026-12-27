@@ -2,6 +2,8 @@
 import { computed, nextTick, ref } from 'vue'
 import { Check, ChevronRight, ShieldCheck } from 'lucide-vue-next'
 import { describe, findOption, kinds, permissions, reference } from './definition'
+import Policy from '../team/Policy.vue'
+import { newTeam } from '../team/settings'
 import Candidates from './Candidates.vue'
 import Permissions from './Permissions.vue'
 import Resources from './Resources.vue'
@@ -23,7 +25,7 @@ const route = computed(() => external.value ? 'connection' : 'model')
 const resource = computed(() => external.value ? '外部连接' : '模型')
 const current = computed(() => content.value[route.value])
 const tabs = computed(() => ({
-  profile: '基本信息', resources: '资源与限制', ...(supervisor.value && { candidates: '候选编排' }), access: '权限范围',
+  profile: '基本信息', resources: '资源与限制', ...(supervisor.value && { candidates: '候选编排', team: '团队约束' }), access: '权限范围',
   ...(draft.value.id && { releases: '版本' }),
 }))
 const scope = computed(() => !props.dirty && draft.value.permissions
@@ -35,8 +37,11 @@ function select(key) {
 }
 
 function changeKind(kind) {
+  if (kind === draft.value.kind) return
   draft.value.kind = kind
+  if (kind === 'supervisor') content.value.team = newTeam()
   if (kind !== 'supervisor') {
+    delete content.value.team
     content.value.candidates = []
     content.value.is_default = false
   }
@@ -121,6 +126,7 @@ async function submit(event) {
       </div>
       <Candidates v-if="supervisor" v-show="panel === 'candidates'" :name="content.name"
         :options="options.candidates" v-model="content.candidates" />
+      <Policy v-if="supervisor" v-show="panel === 'team'" v-model="content.team" :selected="content.candidates" :options="options.candidates" />
       <div v-show="panel === 'access'">
         <h3><ShieldCheck />{{ dirty ? '当前选择的权限范围' : '权限范围' }}</h3>
         <p class="explanation">可用权限随你在当前空间的授权变化。停用或被撤权的版本不能使用。</p>

@@ -1,0 +1,4 @@
+{"case": "runs", "utc": "2026-12-27T20:30:04.107156+00:00", "outcomes": ["verified", "verified"], "posts": 14, "tools": ["file_list", "file_list", "file_search", "file_search", "file_read", "file_read", "file_read", "file_read", "file_edit", "file_edit", "file_edit", "file_edit", null, null]}
+{"case": "server_race", "utc": "2026-12-27T20:30:05.583808+00:00", "published": 1, "conflict": 1, "latest": 2, "original_unchanged": true, "ambiguous_rejected": 2, "sealed_replays": 2, "recipients": ["正文员", "正文员的绑定模型", "附表员", "附表员的绑定模型"]}
+{"case": "segments", "utc": "2026-12-27T20:30:07.503573+00:00", "links": 2, "offset": -180, "revoked_segments": 404, "revoked_downloads": 4}
+{"case": "PASS", "utc": "2026-12-27T20:30:09.345065+00:00"}

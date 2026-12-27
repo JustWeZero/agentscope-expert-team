@@ -92,6 +92,7 @@ def candidate_option(
         ref=ref,
         label=name,
         kind=kind,
+        tool_names=[tool.name for tool in content.tools],
         capabilities=list(dict.fromkeys(option.label for option in visible)),
         modalities=summary.modalities,
         writable_objects=summary.writable_objects,
@@ -267,7 +268,7 @@ def create(
             )
         return str(existing[0])
 
-    content = AgentContent.model_validate(body.model_dump(exclude={"kind"}))
+    content = body.new_content()
     _project(db, user, content, load_options, {})
     if content.is_default:
         _move_default(db, scope_id)

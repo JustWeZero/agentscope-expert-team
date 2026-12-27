@@ -7,6 +7,10 @@ import { modes } from './session'
 defineProps({ target: Object, files: Array, mode: String })
 const dialog = ref()
 const scope = ref()
+const fields = {
+  instructions: '提示词', message: '本次输入', conversation_history: '当前实例历史或摘要', attachments: '已选附件',
+  permitted_tool_definitions: '已授权工具说明', tool_results: '工具结果', authorized_mcp_arguments: '已授权的 MCP 参数',
+}
 let done
 
 function review(value) {
@@ -40,6 +44,7 @@ defineExpose({ review, finish })
           <dt>可写对象</dt><dd>{{ scope.writable.join('、') || '无' }}</dd>
           <dt>可能接收方</dt><dd>{{ scope.recipients.join('、') || '无' }}</dd>
           <dt>外发范围</dt><dd>{{ scope.permissions.external_targets.join('、') || '无' }}</dd>
+          <dt>外发字段</dt><dd>{{ scope.external_fields.map(field => fields[field] || field).join('、') || '无' }}</dd>
           <template v-if="files.length">
             <dt>附件</dt><dd>{{ files.map(file => file.name + ' · ' + version(file)).join('、') }}</dd>
           </template>

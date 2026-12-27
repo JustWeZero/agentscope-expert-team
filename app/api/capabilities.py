@@ -2,7 +2,6 @@
 
 from contextlib import contextmanager
 from hashlib import sha256
-from typing import Annotated
 
 from fastapi import APIRouter, Request
 from pydantic import Field, ValidationError
