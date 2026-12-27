@@ -13,26 +13,37 @@ from contracts.tools.mcp import ToolRef
 from .transport import MCPUnavailable, registered, session, tools
 
 
-def _active(turn, scope, ref, reply_id, call):
+def _active(turn, scope, ref, reply_id, call, control=None):
     refs, _ = expert_refs(turn.db, scope, int(turn.msg.resource_id), turn.msg.version)
     if ref not in refs:
         raise CapabilityDenied("tool is not bound to this expert")
     binding = definition(turn.db, scope, ref)
-    request = digest(binding.source, call)
+    selected_source = binding
+    if control is not None:
+        from app.tools import discovery
+
+        if (
+            discovery.bound(turn.db, scope, int(turn.msg.resource_id), turn.msg.version) != control
+            or binding.tool.load != "lazy"
+            or not discovery.inspected(turn, ref)
+        ):
+            raise CapabilityDenied("lazy tool was not inspected")
+        selected_source = control
+    request = digest(selected_source.source, call)
     row = turn.db.execute(
         """SELECT 1 FROM tool_call WHERE (scope_id,task_id,attempt_no)=(%s,%s,%s)
            AND call_path='root' AND reply_id=%s AND call_id=%s AND writer_epoch=%s
            AND started_at IS NOT NULL AND finished_at IS NULL AND wait_version IS NULL
            AND (source_id,source_version,input_hash)=(%s,%s,%s)""",
         (*turn.key, reply_id, call["id"], turn.epoch,
-         binding.source_id, binding.source_version, request),
+         selected_source.id, selected_source.version, request),
     ).fetchone()
     if not row:
         raise CapabilityDenied("tool has no matching committed call")
     return binding, request
 
 
-def _previous(db, key, fingerprint):
+def prior_dispatch(db, key, fingerprint):
     row = db.execute(
         """SELECT fingerprint,result FROM capability_dispatch
            WHERE (scope_id,task_id,call_id)=(%s,%s,%s)""",
@@ -74,20 +85,27 @@ def _project(result, fields: tuple[str, ...], credential: str | None) -> dict:
     return {"value": selected}
 
 
-async def invoke(turn, ref: ToolRef, reply_id: str, call: dict) -> dict:
+async def invoke(turn, ref: ToolRef, reply_id: str, call: dict, *, control=None) -> dict:
     """Use the exact verified assistant frame, then replay only a sealed receipt."""
     try:
         function = call["function"]
         args = json.loads(function["arguments"])
-        if call["type"] != "function" or function["name"] != ref.name or not isinstance(args, dict):
+        expected = ref.name if control is None else control.tool.name
+        if call["type"] != "function" or function["name"] != expected or not isinstance(args, dict):
             raise ValueError
+        if control is not None:
+            if args.get("action") != "call" or args.get("kind") != "tool" or args.get("name") != ref.name:
+                raise ValueError
+            args = args["arguments"]
+            if not isinstance(args, dict):
+                raise ValueError
         key = (*turn.key[:2], call["id"])
     except (KeyError, TypeError, ValueError, RecursionError):
         raise CapabilityDenied("invalid tool frame") from None
 
     with turn.authorized() as scope:
-        binding, fingerprint = _active(turn, scope, ref, reply_id, call)
-        previous = _previous(turn.db, key, fingerprint)
+        binding, fingerprint = _active(turn, scope, ref, reply_id, call, control)
+        previous = prior_dispatch(turn.db, key, fingerprint)
     if previous is not None:
         return previous
     if not binding.tool.spec.accepts(args):
@@ -106,7 +124,7 @@ async def invoke(turn, ref: ToolRef, reply_id: str, call: dict) -> dict:
             live = (await tools(peer)).get(ref.name)
             if live is None or live.fingerprint() != ref.fingerprint:
                 with turn.authorized() as scope:
-                    _active(turn, scope, ref, reply_id, call)
+                    _active(turn, scope, ref, reply_id, call, control)
                     turn.db.execute(
                         """UPDATE capability_release SET drifted=true
                            WHERE (scope_id,package_id,version)=(%s,%s,%s) AND NOT drifted""",
@@ -118,8 +136,8 @@ async def invoke(turn, ref: ToolRef, reply_id: str, call: dict) -> dict:
                 if latest != credential:
                     raise CapabilityDenied("MCP credential changed")
             with turn.authorized() as scope:
-                _active(turn, scope, ref, reply_id, call)
-                previous = _previous(turn.db, key, fingerprint)
+                _active(turn, scope, ref, reply_id, call, control)
+                previous = prior_dispatch(turn.db, key, fingerprint)
                 if previous is not None:
                     return previous
                 turn.db.execute(
@@ -134,7 +152,7 @@ async def invoke(turn, ref: ToolRef, reply_id: str, call: dict) -> dict:
             return {"error": "mcp_unavailable"}
         result = {"error": "transport_unknown"}
     with turn.authorized() as scope:
-        _active(turn, scope, ref, reply_id, call)
+        _active(turn, scope, ref, reply_id, call, control)
         turn.db.execute(
             """UPDATE capability_dispatch SET result=%s
                WHERE (scope_id,task_id,call_id)=(%s,%s,%s) AND result IS NULL""",

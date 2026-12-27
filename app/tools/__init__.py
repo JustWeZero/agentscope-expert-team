@@ -13,7 +13,7 @@ from app.checkpoints.payload import encode
 from contracts.models import Blocked
 from contracts.tools import ReadInput, ReadTool
 
-from . import capabilities
+from . import capabilities, discovery
 
 
 class Denied(Exception):
@@ -99,7 +99,7 @@ def visible(db, scope, expert):
             raise Blocked("definition_changed")
         bindings[name] = Binding(rid, version, tool)
     if db.execute("SELECT to_regclass('public.capability_expert_pin')").fetchone()[0]:
-        refs, _ = capabilities.expert_refs(db, scope, expert.resource_id, expert.version)
+        refs, skills = capabilities.expert_refs(db, scope, expert.resource_id, expert.version)
         for ref in refs:
             try:
                 binding = capabilities.definition(db, scope, ref)
@@ -109,11 +109,21 @@ def visible(db, scope, expert):
                 if ref.name in bindings:
                     raise Blocked("definition_changed")
                 bindings[ref.name] = binding
+        if (refs or skills) and discovery.needs_discovery(db, scope, refs, skills):
+            control = discovery.bound(db, scope, expert.resource_id, expert.version)
+            if control is not None:
+                if discovery.NAME in bindings:
+                    raise Blocked("definition_changed")
+                bindings[discovery.NAME] = control
     return bindings
 
 
 def _spec(binding):
     return binding.tool.spec if isinstance(binding, capabilities.Binding) else binding.tool
+
+
+def uses_gateway(binding):
+    return isinstance(binding, (capabilities.Binding, discovery.Binding))
 
 
 def declarations(bindings):
@@ -171,7 +181,7 @@ def validate(binding, call):
     if call["function"]["name"] != tool.name:
         raise Denied
     args = json.loads(call["function"]["arguments"])
-    if isinstance(binding, capabilities.Binding):
+    if uses_gateway(binding):
         if not isinstance(args, dict):
             raise Denied
         return args if tool.accepts(args) else None
