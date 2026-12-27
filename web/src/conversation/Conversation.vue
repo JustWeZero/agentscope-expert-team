@@ -25,6 +25,7 @@ import { initialFingerprint, modes, same, useChat } from '../chat/session'
 import InstanceChoice from '../instances/InstanceChoice.vue'
 import RunInfo from '../instances/RunInfo.vue'
 import TaskActions from '../instances/TaskActions.vue'
+import GoalPanel from '../goals/GoalPanel.vue'
 import TaskGraph from '../task-graph/TaskGraph.vue'
 import { operations } from '../instances/commands'
 import Inbox from '../questions/Inbox.vue'
@@ -54,7 +55,13 @@ const instance = ref()
 const instanceContext = computed(() => [
   selection.value?.resource_id, selection.value?.version, mode.value, task.value?.root_id,
 ].join('/'))
-watch(instanceContext, () => { instance.value = undefined })
+const goal = ref()
+watch(instanceContext, () => { instance.value = undefined; goal.value = undefined })
+function pinGoal(value) {
+  goal.value = value
+  instance.value = undefined
+  nextTick(() => input.value?.focus())
+}
 const single = computed(() => task.value?.mode === 'once')
 const draft = ref('')
 const settings = ref()
@@ -73,12 +80,13 @@ const running = computed(() => task.value?.state === 'active')
 const waiting = computed(() => task.value?.state === 'waiting')
 const unfinished = computed(() => running.value || waiting.value)
 const parallel = computed(() => !!(unfinished.value && !single.value && task.value.instance_id && instance.value))
-const paused = computed(() => unfinished.value && !parallel.value)
+const paused = computed(() => unfinished.value && (!task.value.instance_id || single.value))
 const placeholder = computed(() => {
   if (loading.value) return '正在读取对话…'
   if (!task.value) return '输入你的问题…'
   if (!expert.value) return '专家不可用，请新建对话'
-  if (parallel.value) return '输入独立问题，原任务会继续…'
+  if (goal.value) return '输入新目标，可附上补充材料…'
+  if (unfinished.value && !paused.value) return '发送新目标，原任务会保留…'
   if (waiting.value) return '任务暂停，暂时无法追问'
   if (paused.value) return single.value ? '单次运行中…' : '任务进行中，可选择并行提问'
   return '继续追问…'
@@ -109,7 +117,7 @@ const receiptMissing = ref(false)
 function readReceipt() {
   try {
     const saved = JSON.parse(sessionStorage.getItem(receiptKey))
-    if (['submit', 'cancel', 'reply', ...Object.keys(operations)].includes(saved?.command)
+    if (['submit', 'reopen', 'cancel', 'reply', ...Object.keys(operations)].includes(saved?.command)
       && /^[0-9a-f-]{36}$/.test(saved.key)) return saved
   } catch { /* Private browsing can disable storage. */ }
   return null
@@ -359,7 +367,7 @@ async function action(body, path) {
     }
     remember(null)
     if (id !== generation) return
-    if (body.command === 'submit') {
+    if (body.command === 'submit' || body.command === 'reopen') {
       draft.value = ''
       navigate(receipt.root_id)
     } else {
@@ -370,6 +378,10 @@ async function action(body, path) {
     if (id !== generation) return
     if (['unauthenticated', 'forbidden'].includes(e.code)) clearAccess()
     else if (pendingReceipt.value) error.value = '发送状态未确认。请查询收据，避免重复发送。'
+    else if (body.command === 'reopen' && ['source_changed', 'not_found'].includes(e.code)) {
+      goal.value = undefined
+      failure(e)
+    }
     else if (['permissions_changed', 'release_revoked'].includes(e.code)) {
       if (task.value && body.command !== 'submit') {
         const root = task.value.root_id
@@ -403,8 +415,9 @@ async function refresh() {
     const receipt = await props.request('task-receipts?command=' + command, null, key)
     if (id !== generation) return
     remember(null)
-    if (command === 'submit') draft.value = ''
-    navigate(receipt.root_id, undefined, command !== 'submit' && pinned.value)
+    const created = command === 'submit' || command === 'reopen'
+    if (created) draft.value = ''
+    navigate(receipt.root_id, undefined, !created && pinned.value)
   } catch (e) {
     if (id !== generation) return
     if (e.code === 'not_found') {
@@ -449,7 +462,9 @@ async function send() {
   const id = generation
   const message = draft.value
   const body = chat.payload(task.value?.conversation_id)
-  if (instance.value) body.instance = instance.value
+  const source = goal.value
+  if (source) body.instance = { mode: 'new' }
+  else if (instance.value) body.instance = instance.value
   preparing.value = true
   error.value = ''
   try {
@@ -463,8 +478,15 @@ async function send() {
     }
     if (id !== generation || !same(body, expert.value) || message !== draft.value) return
     preparing.value = false
-    await action({ command: 'submit', ...body, fingerprint,
-      message, effort: effort.value }, 'tasks')
+    if (source) {
+      delete body.mode
+      delete body.instance
+      await action({ command: 'reopen', ...body, ...source, fingerprint,
+        message, effort: effort.value }, 'tasks/' + source.source_root_id + '/reopen')
+    } else {
+      await action({ command: 'submit', ...body, fingerprint,
+        message, effort: effort.value }, 'tasks')
+    }
   } catch (e) {
     if (id === generation) failure(e)
   } finally {
@@ -490,7 +512,9 @@ function keydown(event) {
 watch(() => [task.value?.progress, task.value?.reasoning, task.value?.answer, task.value?.state,
   activity.value.at(-1)?.event_id], async () => {
   await nextTick()
-  if (thread.value) thread.value.scrollTop = thread.value.scrollHeight
+  if (!thread.value) return
+  if (questions.value.length) thread.value.querySelector('[data-testid="waiting"]')?.scrollIntoView({ block: 'start' })
+  else thread.value.scrollTop = thread.value.scrollHeight
 })
 onMounted(() => {
   if (changes) changes.onmessage = e => changed(e.data, false)
@@ -600,7 +624,7 @@ onBeforeUnmount(() => {
           <p v-else class="activity">{{ turn.state === 'cancelled' ? '已取消生成' : '未完成' }} · 未加入上下文</p>
           <RunInfo :turn="turn" />
           <a class="replay-link" :href="`/?replay=${encodeURIComponent(turn.root_id)}`">回放此任务</a>
-          <button v-if="turn.instance_id && ['active', 'waiting', 'failed'].includes(turn.state)" type="button" class="insert"
+          <button v-if="turn.instance_id" type="button" class="insert"
             :disabled="!!(locked || pendingReceipt)" @click="navigate(turn.root_id, undefined, true)">查看任务 #{{ turn.root_id }}</button>
         </div>
         <p class="question" data-testid="question">{{ task.message }}</p>
@@ -628,6 +652,7 @@ onBeforeUnmount(() => {
             @reply="action($event, 'tasks/' + task.root_id + '/replies')" />
         </template>
         <p v-else-if="task.state === 'cancelled'" class="activity" role="status"><CircleStop />已取消生成</p>
+        <p v-else-if="task.state === 'partial'" class="activity" role="status">部分完成。可选择已有成果，补充材料后另开目标。</p>
         <div v-else-if="task.blocked" class="error" role="alert">
           <CircleAlert />
           <div>
@@ -638,11 +663,14 @@ onBeforeUnmount(() => {
             <p>{{ task.blocked.next_step }}</p>
           </div>
         </div>
-        <Results v-if="task.state === 'done' || task.state === 'failed' && activity.length"
+        <Results v-if="['done', 'partial'].includes(task.state) || task.state === 'failed' && activity.length"
           :request="request" :root="task.root_id" :key="'result-' + task.root_id" @expired="clearAccess" />
         <MemoryPanel v-if="task.instance_id" :root="task.root_id" :key="'memory-' + task.root_id" :request="request" @expired="clearAccess" />
         <TurnStats v-if="task.state === 'done'" :stats="task.stats" />
         <RunInfo :turn="task" :key="'run-' + task.root_id" />
+        <GoalPanel v-if="task.instance_id && !single && expert" :key="'goal-' + task.root_id + task.state"
+          :task="task" :request="request" :disabled="!!(locked || pendingReceipt || offline)"
+          @pin="pinGoal" @expired="clearAccess" @open="navigate($event, undefined, true)" />
         <TaskActions :task="task" :targets="targets" :key="'actions-' + task.root_id"
           :disabled="!!(locked || pendingReceipt || offline)" @action="action" @restart="choose" />
         <button v-if="pinned" type="button" class="insert" :disabled="!!(locked || pendingReceipt)"
@@ -657,7 +685,7 @@ onBeforeUnmount(() => {
         <button :disabled="busy" @click="refresh"><RefreshCw />{{ pendingReceipt ? '查询收据' : '刷新' }}</button>
         <button v-if="receiptMissing && pendingReceipt" :disabled="busy" @click="dismissReceipt">停止查询</button>
       </div>
-      <div v-if="questions.length" class="controls pause-controls">
+      <div v-if="questions.length && paused" class="controls pause-controls">
         <button v-if="canCancel" type="button" class="cancel" data-testid="cancel" :disabled="!!(locked || pendingReceipt)"
           @click="action(canCancel, 'tasks/' + task.root_id + '/cancel')"><CircleStop />取消任务</button>
       </div>
@@ -670,12 +698,14 @@ onBeforeUnmount(() => {
           <ChatTools :target="expert" :mode="mode" :items="targets" :files="files" :unfinished="paused"
             :ongoing="!!task" :disabled="!!(locked || pendingReceipt)" :blocked="blocked" :uploading="uploading"
             @choose="choose" @upload="chat.upload" @remove="chat.remove" />
-          <InstanceChoice v-if="expert && (!unfinished || (task.instance_id && !single))"
+          <InstanceChoice v-if="!goal && expert && (!unfinished || (task.instance_id && !single))"
             v-model="instance" :key="instanceContext" :running="unfinished"
             :conversation="task?.conversation_id" :current="task?.instance_id" :target="expert" :request="request"
             :disabled="!!(locked || pendingReceipt)" @expired="clearAccess" />
           <button type="button" class="insert" v-if="parallel" :disabled="!!(locked || pendingReceipt)"
             @click="instance = undefined">退出并行提问</button>
+          <button type="button" class="insert" v-if="goal" :disabled="!!(locked || pendingReceipt)"
+            @click="goal = undefined">另开目标 · 引用 {{ goal.sources.length }} 份成果 · 取消引用</button>
         </div>
         <textarea ref="input" aria-label="消息" data-testid="message" rows="2" v-model="draft" :readonly="!!locked"
           maxlength="32000" :placeholder="placeholder" @keydown="keydown" />
@@ -696,7 +726,7 @@ onBeforeUnmount(() => {
           <span v-else>点击按钮发送</span>
           <button v-if="canCancel && !parallel" type="button" class="cancel" data-testid="cancel" :disabled="locked"
             @click="action(canCancel, 'tasks/' + task.root_id + '/cancel')"><CircleStop />{{ waiting ? '取消任务' : '取消生成' }}</button>
-          <button v-else type="submit" class="send" aria-label="发送消息" data-testid="send"
+          <button v-if="!paused" type="submit" class="send" aria-label="发送消息" data-testid="send"
             :disabled="cannotSend"><ArrowUp /></button>
         </div>
       </form>
@@ -713,6 +743,7 @@ onBeforeUnmount(() => {
 .target-controls :deep(ul) { order: 1; width: 100%; }
 .controls > span:first-child { display: inline; }
 .pause-controls { justify-content: end; }
+.controls { flex-wrap: wrap; }
 .insert { flex: none; gap: 4px; font-size: 13px; padding: 6px; color: var(--accent); }
 .insert:hover:enabled { background: #eef7f3; }
 .insert svg { width: 16px; height: 16px; }
