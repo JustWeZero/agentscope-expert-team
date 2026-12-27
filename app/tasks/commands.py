@@ -378,18 +378,11 @@ def _create(db: Connection, s: int, body: Submit, digest: bytes) -> tuple[int, i
 
 
 def _stop(db: Connection, s: int, root_id: int, body: Cancel) -> int:
+    from app.goals.revision import lock_tree, retire
+
     task_id = int(body.task_id)
     epoch = int(body.stop_epoch)
-    task = db.execute(
-        """
-        SELECT 1 FROM task
-        WHERE scope_id=%s AND task_id=%s AND root_id=%s
-          AND revision_no=%s AND attempt_no=%s AND stop_epoch=%s
-          AND state IN ('ready','running','waiting')
-        FOR UPDATE
-        """,
-        (s, task_id, root_id, body.revision_no, body.attempt_no, epoch),
-    ).fetchone()
+    tasks = lock_tree(db, s, root_id, body.revision_no)
     root = db.execute(
         """
         SELECT conversation_id, state, revision_no, stop_epoch FROM root_task r
@@ -402,7 +395,9 @@ def _stop(db: Connection, s: int, root_id: int, body: Cancel) -> int:
         raise Rejected(404, "not_found", "找不到任务，请检查当前空间。")
     conversation_id, state, revision, stop_epoch = root
     if (
-        not task
+        not tasks
+        or tasks[0][:3] != (task_id, body.attempt_no, epoch)
+        or tasks[0][3] not in ("ready", "running", "waiting")
         or state not in ("active", "waiting")
         or revision != body.revision_no
         or stop_epoch != epoch
@@ -416,14 +411,7 @@ def _stop(db: Connection, s: int, root_id: int, body: Cancel) -> int:
         """,
         (s, root_id),
     )
-    db.execute(
-        """
-        UPDATE task SET state='cancelled', holder=NULL, claimed_at=NULL, due=NULL
-        WHERE scope_id=%s AND task_id=%s
-        """,
-        (s, task_id),
-    )
-    _cancel_dispatch(db, s, task_id, body.attempt_no, body.revision_no, epoch)
+    retire(db, s, body.revision_no, tasks)
     return conversation_id
 
 
