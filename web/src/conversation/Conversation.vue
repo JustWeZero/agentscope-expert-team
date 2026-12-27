@@ -39,6 +39,7 @@ const space = computed(() => props.user.workspaces.find(item => item.workspace_i
 const emit = defineEmits(['select', 'logout', 'expired'])
 const chat = useChat(props.request, failure)
 const { targets, ordinary, mode, selection, target: expert, files, uploading, blocked } = chat
+const defaultUnavailable = ref(false)
 const selected = computed(() => ordinary.value.find(item => same(item, expert.value))?.key || '')
 const review = ref()
 const preparing = ref(false)
@@ -182,7 +183,8 @@ async function list(id) {
   if (id !== generation) return
   recent.value = data.recent
   targets.value = available.items
-  if (!task.value && !selection.value) {
+  defaultUnavailable.value = !!available.default_unavailable
+  if (!task.value && !selection.value && !defaultUnavailable.value) {
     chat.reset(ordinary.value.find(item => item.is_default) || ordinary.value.find(item => item.key === item.resource_id))
   }
   const latest = task.value && data.recent.find(r => r.conversation_id === task.value.conversation_id)
@@ -523,7 +525,7 @@ onBeforeUnmount(() => {
     </nav>
     <div class="identity">
       <WorkFiles :space="space" :root="task?.root_id" :request="request" :disabled="!!locked" @expired="clearAccess" />
-      <AgentCenter :space="space" :request="request" :disabled="!!locked" @expired="clearAccess" @changed="modelChanged" />
+      <AgentCenter :space="space" :manage="space.kind !== 'personal' && user.managed_workspace_ids.includes(space.workspace_id)" :request="request" :disabled="!!locked" @expired="clearAccess" @changed="modelChanged" />
       <ModelCenter :space="space" :request="request" :disabled="!!locked" @expired="clearAccess"
         @bound="modelChanged" @disabled="modelChanged" />
       <SettingsPanel ref="settings" :request="request" :disabled="!!locked"
@@ -562,10 +564,11 @@ onBeforeUnmount(() => {
       <div v-if="loading" class="welcome" role="status"><LoaderCircle class="spinner" />正在读取对话…</div>
       <div v-else-if="!task" class="welcome">
         <div class="orbit"><Orbit /></div>
-        <h2>{{ expert ? '今天想聊点什么？' : '暂无可用专家' }}</h2>
+        <h2>{{ expert ? '今天想聊点什么？' : defaultUnavailable ? '默认目标已不可用' : '暂无可用专家' }}</h2>
         <p v-if="expert" class="greeting">向{{ expert.name }}提问，{{ mode === 'once' ? '仅运行一次。' : '可在同一对话中继续追问。' }}</p>
         <template v-else>
-          <p v-if="space.kind === 'public'">所有成员共用这个空间，每个人的对话仅自己可见。</p>
+          <p v-if="defaultUnavailable">当前绑定已失效，请手动选择其他可用版本。</p>
+          <p v-else-if="space.kind === 'public'">所有成员共用这个空间，每个人的对话仅自己可见。</p>
           <p v-else-if="space.kind === 'personal'">只有你能进入这个个人空间。</p>
           <p>请选择对话目标，或在智能体中心发布专家。</p>
         </template>

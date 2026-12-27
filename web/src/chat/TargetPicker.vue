@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { AtSign, Check, ChevronDown, Search, X } from 'lucide-vue-next'
 import Permissions from '../agents/Permissions.vue'
-import { kinds, version } from '../agents/definition'
+import { kinds, origins, version } from '../agents/definition'
 import { modes, same, supports } from './session'
 
 const props = defineProps({
@@ -66,7 +66,7 @@ function apply() {
           type="button" :aria-pressed="!!same(item, choice)" @click="selected = item">
           <component :is="kinds[item.kind].icon" aria-hidden="true" />
           <span>{{ item.name }}
-            <small>{{ kinds[item.kind].name }} · {{ version(item) }} · #{{ item.resource_id }}{{ item.is_default ? ' · 默认' : '' }}</small>
+            <small>{{ origins[item.origin] ? origins[item.origin] + ' · ' : '' }}{{ kinds[item.kind].name }} · {{ version(item) }} · #{{ item.resource_id }}{{ item.is_default ? ' · 默认' : '' }}</small>
           </span>
           <Check v-if="same(item, choice)" />
         </button>

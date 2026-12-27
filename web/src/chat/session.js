@@ -32,7 +32,8 @@ function ordinaryOptions(items) {
   return available.map(item => ({
     ...item,
     key: latest.get(item.resource_id) === item.version ? item.resource_id : item.resource_id + '/' + item.version,
-    label: counts.get(item.name) === 1 ? item.name : item.name + ' · 第 ' + item.version + ' 版 #' + item.resource_id,
+    label: (item.origin === 'shared' ? '空间共享 · ' : '') + (counts.get(item.name) === 1
+      ? item.name : item.name + ' · 第 ' + item.version + ' 版 #' + item.resource_id),
   }))
 }
 

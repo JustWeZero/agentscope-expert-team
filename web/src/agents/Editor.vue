@@ -9,7 +9,7 @@ import Releases from '../agent-editor/Releases.vue'
 
 const props = defineProps({
   options: Object, dirty: Boolean, pending: String, conflict: Boolean, notice: String,
-  releases: Array, preview: Object,
+  releases: Array, preview: Object, shared: Boolean,
 })
 const emit = defineEmits(['save', 'back', 'release'])
 const busy = computed(() => !!props.pending)
@@ -73,14 +73,14 @@ async function submit(event) {
     <fieldset class="agent-body" :disabled="busy && pending !== 'autosave'">
       <div data-panel="profile" v-show="panel === 'profile'">
         <div v-if="!draft.id" class="segments types" role="group" aria-label="选择类型">
-          <button type="button" v-for="(kind, key) in kinds" :key="key" :aria-pressed="draft.kind === key"
+          <button type="button" v-for="(kind, key) in shared ? {native: kinds.native, supervisor: kinds.supervisor} : kinds" :key="key" :aria-pressed="draft.kind === key"
             @click="changeKind(key)"><component :is="kind.icon" aria-hidden="true" />{{ kind.name }}</button>
         </div>
         <h3 v-else>{{ kinds[draft.kind].name }} · 草稿修订 {{ draft.revision }}</h3>
         <label>名称 <span>必填</span>
           <input name="name" aria-label="名称" required maxlength="80" v-model="content.name" placeholder="为智能体命名" />
         </label>
-        <label v-if="supervisor" class="check-row"><input type="checkbox" v-model="content.is_default" />设为我的默认主管</label>
+        <label v-if="supervisor" class="check-row"><input type="checkbox" v-model="content.is_default" />{{ shared ? '设为空间默认主管' : '设为我的默认主管' }}</label>
         <label>职责<textarea v-model="content.responsibilities" rows="2" maxlength="2000" placeholder="负责哪些工作，何时适合使用？"></textarea></label>
         <div class="pair">
           <label>输入说明<textarea v-model="content.input_description" rows="2" maxlength="4000" placeholder="需要提供什么材料？"></textarea></label>
@@ -126,7 +126,7 @@ async function submit(event) {
         <p class="explanation">可用权限随你在当前空间的授权变化。停用或被撤权的版本不能使用。</p>
         <Permissions :summary="scope" />
       </div>
-      <Releases v-if="panel === 'releases'" :key="draft.revision" :draft="draft" :options="options"
+      <Releases :shared="shared" v-if="panel === 'releases'" :key="draft.revision" :draft="draft" :options="options"
         :releases="releases" :preview="preview" :blocked="dirty || conflict || busy"
         @action="emit('release', $event)" />
     </fieldset>
@@ -150,7 +150,7 @@ fieldset { margin: 0; border: 0; min-width: 0; }
 .editor-tabs { display: flex; border-bottom: 1px solid #e1eae7; padding: 0 var(--pad); gap: 18px; }
 .editor-tabs button { padding: 12px 5px; border-radius: 0; color: var(--secondary); border-bottom: 2px solid transparent; }
 .editor-tabs button[aria-pressed=true] { color: var(--accent); border-color: var(--accent); font-weight: 650; }
-.types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.types { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
 .types button { min-height: 46px; }
 .check-row { align-items: center; gap: 9px; justify-content: flex-start; }
 .check-row input { flex: none; width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }

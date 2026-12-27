@@ -5,7 +5,7 @@ import Compare from './Compare.vue'
 import Permissions from '../agents/Permissions.vue'
 import { version } from '../agents/definition'
 
-const props = defineProps({ draft: Object, options: Object, blocked: Boolean, releases: Array, preview: Object })
+const props = defineProps({ shared: Boolean, draft: Object, options: Object, blocked: Boolean, releases: Array, preview: Object })
 const emit = defineEmits(['action'])
 const name = ref('')
 const comparing = ref()
@@ -31,7 +31,7 @@ function modify(type, release) {
         <Eye />无工具预览
       </button>
     </div>
-    <p class="explanation">发布后仅本人可用。已发布的模型和工具版本会固定，后续修改需另行发布。</p>
+    <p class="explanation">{{ shared ? '发布后本空间成员可用，成员对话保持独立。' : '发布后仅本人可用。' }}已发布的模型和工具版本会固定，后续修改需另行发布。</p>
     <div v-if="preview" class="preview">
       <h4>修订 {{ preview.revision }} 的提示词</h4>
       <p class="explanation">仅展示生效的提示词，不调用模型和工具。</p>
@@ -59,6 +59,10 @@ function modify(type, release) {
         </div>
         <span :class="{ stale: !entry.available }">{{ entry.status === 'disabled' ? '已停用' : entry.available ? '已发布' : '依赖不可用' }}</span>
       </div>
+      <p v-if="entry.impact" class="explanation">
+        引用此版本的个人定义 {{ entry.impact.personal }} 个，空间定义 {{ entry.impact.spaces.length }} 个。
+        <span v-for="row of entry.impact.spaces" :key="row.id + '/' + row.version">{{ row.name }} · {{ version(row) }}　</span>
+      </p>
       <div class="actions">
         <button type="button" @click="comparing = comparing === entry.version ? null : entry.version">{{
           comparing === entry.version ? '收起比较' : '比较草稿' }}</button>

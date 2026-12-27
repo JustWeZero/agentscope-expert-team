@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { ChevronRight, Search, Users } from 'lucide-vue-next'
 import { kinds, origins, version } from './definition'
 
-const props = defineProps({ items: Array, busy: Boolean })
+const props = defineProps({ items: Array, busy: Boolean, shared: Boolean })
 const emit = defineEmits(['select'])
 const filters = defineModel()
 const duplicates = computed(() => {
@@ -26,13 +26,14 @@ const visible = computed(() => {
         <Search aria-hidden="true" />
         <input type="search" aria-label="搜索智能体" placeholder="搜索智能体名称" v-model="filters.query" />
       </div>
-      <select v-model="filters.origin" aria-label="来源">
+      <span v-if="shared" class="source">空间共享</span>
+      <select v-else v-model="filters.origin" aria-label="来源">
         <option value="">全部来源</option>
         <option v-for="(title, key) in origins" :key="key" :value="key">{{ title }}</option>
       </select>
       <select v-model="filters.kind" aria-label="智能体类型">
         <option value="">全部类型</option>
-        <option v-for="(kind, key) in kinds" :key="key" :value="key">{{ kind.name }}</option>
+        <option v-for="(kind, key) in shared ? {native: kinds.native, supervisor: kinds.supervisor} : kinds" :key="key" :value="key">{{ kind.name }}</option>
       </select>
     </div>
     <ul v-if="visible.length" aria-label="智能体目录">
@@ -43,7 +44,7 @@ const visible = computed(() => {
             <strong>{{ row.name }}<small v-if="duplicates.get(row.name) > 1"> #{{ row.id }}</small></strong>
             <span>{{ kinds[row.kind].name }} · {{ origins[row.origin] }}{{ !row.can_edit ? ' · 只读' : '' }}</span>
           </span>
-          <span class="state">{{ row.can_edit ? '草稿 · 修订 ' + row.revision : '已发布 · ' + version(row) }}</span>
+          <span class="state">{{ row.can_edit ? '草稿 · 修订 ' + row.revision : (row.status === 'disabled' ? '已停用' : row.available === false ? '依赖不可用' : '已发布') + ' · ' + version(row) }}</span>
           <ChevronRight aria-hidden="true" />
         </button>
       </li>
@@ -55,12 +56,14 @@ const visible = computed(() => {
     <div v-else class="agent-empty">
       <Users aria-hidden="true" />
       <h3>当前空间暂无智能体</h3>
-      <p>新建主管、原生专家或外部专家。个人草稿仅对你可见。</p>
+      <p v-if="shared">可新建主管和原生专家。发布后，空间成员可以直接使用。</p>
+      <p v-else>新建主管、原生专家或外部专家。个人草稿仅对你可见。</p>
     </div>
   </div>
 </template>
 
 <style scoped>
+.source { align-self: center; text-align: center; color: var(--secondary); }
 .filters { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr) 148px 148px; }
 ul { padding: 0; margin: 20px 0 0; list-style: none; }
 li + li { border-top: 1px solid #e3ece9; }

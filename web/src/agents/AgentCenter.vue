@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowLeft, CircleAlert, LoaderCircle, Network, Plus, RefreshCw, X } from 'lucide-vue-next'
 import WorkspaceName from '../login/WorkspaceName.vue'
 import Directory from './Directory.vue'
+import SharedSkill from './SharedSkill.vue'
 import Editor from './Editor.vue'
 import Permissions from './Permissions.vue'
 import Distribution from '../presets/Distribution.vue'
@@ -11,10 +12,26 @@ import Compare from '../agent-editor/Compare.vue'
 import { emptyDraft, findOption, kinds, origins, permissions, version } from './definition'
 import './agents.css'
 
-const props = defineProps({ space: Object, request: Function, disabled: Boolean })
+const props = defineProps({ space: Object, manage: Boolean, request: Function, disabled: Boolean })
 const emit = defineEmits(['expired', 'changed'])
 const dialog = ref()
 const catalog = ref()
+const shared = ref(false)
+const authoringSkill = ref(false)
+const base = computed(() => shared.value ? 'workspace/agent-definitions' : 'agents')
+let mutation
+
+async function agentRequest(path = '', body = null, key, method = body ? 'POST' : 'GET', options) {
+  const url = base.value + path
+  if (shared.value && method !== 'GET' && !key) {
+    const signature = JSON.stringify([url, method, options?.ifMatch, body])
+    if (mutation?.signature !== signature) mutation = { signature, key: crypto.randomUUID() }
+    key = mutation.key
+  }
+  const result = await props.request(url, body, key, method, options)
+  if (mutation?.key === key) mutation = null
+  return result
+}
 const draft = ref()
 const item = ref()
 const pending = ref('')
@@ -28,7 +45,7 @@ const saved = ref('')
 const filters = ref({ query: '', origin: '', kind: '' })
 const current = computed(() => draft.value && JSON.stringify(draft.value.content))
 const dirty = computed(() => draft.value && saved.value !== current.value)
-const heading = computed(() => draft.value ? (draft.value.id ? '编辑草稿' : '新建智能体')
+const heading = computed(() => authoringSkill.value ? '添加空间 Skill' : draft.value ? (draft.value.id ? '编辑草稿' : '新建智能体')
   : item.value ? '智能体详情' : '智能体中心')
 const selected = computed(() => item.value && findOption(catalog.value.options.candidates, item.value))
 let createKey, etag, timer, attempted
@@ -45,6 +62,7 @@ watch([current, pending, conflict, saved], () => {
 onBeforeUnmount(() => clearTimeout(timer))
 
 function reset() {
+  authoringSkill.value = false
   item.value = draft.value = createKey = etag = null
   releases.value = preview.value = remote.value = attempted = null
   error.value = notice.value = ''
@@ -56,6 +74,7 @@ function leave(close) {
   reset()
   if (close) {
     dialog.value.close()
+    shared.value = false
     catalog.value = null
     filters.value = { query: '', origin: '', kind: '' }
   } else focus('input[type=search]')
@@ -95,7 +114,31 @@ async function perform(action, fn) {
 }
 
 async function load() {
-  catalog.value = await props.request('agents')
+  catalog.value = await agentRequest()
+  if (shared.value && !catalog.value.manage) {
+    reset()
+    shared.value = false
+    catalog.value = await agentRequest()
+    error.value = '当前账号无法管理空间智能体。'
+  }
+}
+
+function switchDirectory(next) {
+  if (pending.value || next === shared.value) return
+  reset()
+  shared.value = next
+  filters.value = { query: '', kind: '', origin: '' }
+  catalog.value = null
+  perform('load', load)
+}
+
+function saveSkill(skill) {
+  perform('skill', async () => {
+    await agentRequest('/skills', skill)
+    authoringSkill.value = false
+    notice.value = '空间 Skill 已添加，可在资源配置中选择。'
+    await load()
+  })
 }
 
 function open() {
@@ -120,7 +163,7 @@ function accept({ data, etag: tag }) {
 }
 
 function readDraft(id) {
-  return props.request('agents/' + id + '/draft', null, null, 'GET', { withETag: true })
+  return agentRequest('/' + id + '/draft', null, null, 'GET', { withETag: true })
 }
 
 function compare() {
@@ -138,7 +181,7 @@ function merge(content) {
 
 async function detail(row) {
   if (dirty.value && !confirm('加载最新版本将丢弃本地修改，确认继续？')) return
-  if (!row.can_edit && row.status === 'published') {
+  if (!row.can_edit && row.version != null) {
     item.value = row
     return
   }
@@ -154,7 +197,7 @@ function save(automatic = false) {
     const { id, kind, content } = draft.value
     if (id) {
       attempted = current.value
-      const result = await props.request('agents/' + id + '/draft', content, null, 'PUT', { ifMatch: etag, withETag: true })
+      const result = await agentRequest('/' + id + '/draft', content, null, 'PUT', { ifMatch: etag, withETag: true })
       const edited = attempted !== current.value
       accept(result)
       if (edited) draft.value.content = content
@@ -162,7 +205,7 @@ function save(automatic = false) {
       const body = { kind, ...content }
       const signature = JSON.stringify(body)
       if (signature !== createKey?.signature) createKey = { signature, key: crypto.randomUUID() }
-      const created = await props.request('agents', body, createKey.key)
+      const created = await agentRequest('', body, createKey.key)
       accept(await readDraft(created.id))
       createKey = null
     }
@@ -174,24 +217,24 @@ function save(automatic = false) {
 function release({ type, name, version }) {
   if (conflict.value || dirty.value) return
   perform(type, async () => {
-    const agent = 'agents/' + draft.value.id
+    const agent = '/' + draft.value.id
     const path = agent + '/releases'
     const options = { ifMatch: etag }
     if (type === 'preview') {
-      preview.value = await props.request(agent + '/preview', {}, null, 'POST', options)
+      preview.value = await agentRequest(agent + '/preview', {}, null, 'POST', options)
       return
     }
     if (type === 'disable') {
-      await props.request(path + '/' + version + '/disable', {})
+      await agentRequest(path + '/' + version + '/disable', {})
       notice.value = '已停用版本'
     } else if (type === 'publish' || type === 'restore') {
       const target = type === 'publish' ? path : path + '/' + version + '/restore'
-      accept(await props.request(target, name ? { name } : {}, null, 'POST', { ...options, withETag: true }))
+      accept(await agentRequest(target, name ? { name } : {}, null, 'POST', { ...options, withETag: true }))
       notice.value = type === 'publish' ? '已发布版本' : '已还原为草稿'
     }
     if (type === 'publish' || type === 'disable') emit('changed')
     releases.value = null
-    releases.value = (await props.request(path)).releases
+    releases.value = (await agentRequest(path)).releases
     if (type !== 'history') await load()
   })
 }
@@ -202,23 +245,29 @@ function release({ type, name, version }) {
   <Teleport to="body">
     <dialog ref="dialog" class="agent-center" aria-labelledby="agents-title" @cancel.prevent="leave(true)">
       <header class="agent-heading">
-        <button v-if="draft || item" aria-label="返回智能体目录" :disabled="!!pending" @click="leave(false)"><ArrowLeft /></button>
+        <button v-if="draft || item || authoringSkill" aria-label="返回智能体目录" :disabled="!!pending" @click="leave(false)"><ArrowLeft /></button>
         <div class="agent-heading-title">
           <h2 id="agents-title">{{ heading }}</h2>
           <div class="agent-scope"><WorkspaceName :space="space" />
-            <span v-if="draft">仅本人可见</span><span v-else-if="item">{{ origins[item.origin] }} · 只读</span>
+            <span v-if="shared">空间草稿 · 仅管理员可见</span><span v-else-if="draft">仅本人可见</span><span v-else-if="item">{{ origins[item.origin] }} · 只读</span>
           </div>
         </div>
-        <TrialPanel v-if="draft?.id && draft.kind === 'native'" :key="draft.id" :request="request"
+        <TrialPanel :shared="shared" v-if="draft?.id && draft.kind === 'native'" :key="draft.id" :request="request"
           :draft="draft" :disabled="!!pending || dirty || conflict" @expired="emit('expired')" />
-        <Distribution v-if="!draft && !item" :request="request" :disabled="!!pending || !catalog"
+        <Distribution v-if="!draft && !item && !shared" :request="request" :disabled="!!pending || !catalog"
           :space="space" @expired="emit('expired')" @changed="emit('changed'); perform('load', load)" />
-        <button v-if="!draft && !item" aria-label="刷新目录" :disabled="!!pending" @click="perform('load', load)">
+        <button v-if="!draft && !item && !authoringSkill" aria-label="刷新目录" :disabled="!!pending" @click="perform('load', load)">
           <RefreshCw :class="{ spinner: pending === 'load' }" />
         </button>
-        <button v-if="!draft && !item" class="solid" :disabled="!!pending || !catalog" @click="create"><Plus />新建智能体</button>
+        <button v-if="!draft && !item && !authoringSkill" class="solid" :disabled="!!pending || !catalog" @click="create"><Plus />{{ shared ? '新建空间智能体' : '新建智能体' }}</button>
         <button aria-label="关闭智能体中心" :disabled="!!pending" @click="leave(true)"><X /></button>
       </header>
+      <nav v-if="manage && !draft && !item && !authoringSkill" aria-label="智能体管理范围" class="catalog-tabs">
+        <button :aria-pressed="!shared" :disabled="!!pending" @click="switchDirectory(false)">我的目录</button>
+        <button :aria-pressed="shared" :disabled="!!pending" @click="switchDirectory(true)">空间管理</button>
+        <button v-if="shared && catalog?.manage" :disabled="!!pending" @click="authoringSkill = true"><Plus />空间 Skill</button>
+      </nav>
+      <p v-if="notice && !draft && !authoringSkill" class="catalog-note" role="status">{{ notice }}</p>
       <div v-if="error || conflict" role="alert" class="error">
         <CircleAlert aria-hidden="true" /><span>{{ error || '已保留本地稿，自动保存已暂停。' }}</span>
         <button v-if="remote" @click="remote = null">返回编辑</button>
@@ -230,17 +279,26 @@ function release({ type, name, version }) {
         <Compare :other="remote.data.content" :local="draft.content" :options="catalog.options"
           :base="JSON.parse(saved)" @merge="merge" />
       </div>
-      <Editor v-if="draft" v-show="!remote" v-model="draft" :options="catalog.options" :pending="pending"
+      <SharedSkill v-if="authoringSkill" :busy="!!pending" @save="saveSkill" />
+      <Editor v-else-if="draft" :shared="shared" v-show="!remote" v-model="draft" :options="catalog.options" :pending="pending"
         :releases="releases" :preview="preview" @release="release"
         :notice="notice" :dirty="dirty" :conflict="conflict" @save="save()" @back="leave(false)" />
       <div v-else-if="item" class="agent-body released">
         <component :is="kinds[item.kind].icon" aria-hidden="true" />
         <h3>{{ item.name }}</h3>
-        <p>{{ kinds[item.kind].name }} · {{ version(item) }} · 已发布</p>
+        <p>{{ kinds[item.kind].name }} · {{ version(item) }} · {{ item.status === 'disabled' ? '已停用' : item.available === false ? '依赖不可用' : '已发布' }}</p>
+        <p v-if="item.responsibilities">{{ item.responsibilities }}</p>
         <Permissions v-if="selected" :summary="selected" />
       </div>
-      <Directory v-else-if="catalog" v-model="filters" :items="catalog.items" :busy="!!pending" @select="detail" />
+      <Directory v-else-if="catalog" :shared="shared" v-model="filters" :items="catalog.items" :busy="!!pending" @select="detail" />
       <p v-else-if="pending" class="agent-empty" role="status"><LoaderCircle class="spinner" />正在加载目录…</p>
     </dialog>
   </Teleport>
 </template>
+
+<style scoped>
+.catalog-tabs { display: flex; gap: 6px; padding: 12px var(--pad) 0; flex-wrap: wrap; }
+.catalog-tabs button[aria-pressed=true] { background: #e6f6f0; color: var(--accent); font-weight: 650; }
+.catalog-tabs button:last-child:not([aria-pressed]) { margin-left: auto; color: var(--accent); }
+.catalog-note { color: var(--accent); padding: 0 var(--pad); }
+</style>

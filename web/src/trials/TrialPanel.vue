@@ -6,7 +6,7 @@ import Reply from '../questions/Reply.vue'
 import { questionId } from '../questions/key'
 import { useTrials } from './useTrials'
 
-const props = defineProps({ request: Function, draft: Object, disabled: Boolean })
+const props = defineProps({ request: Function, shared: Boolean, draft: Object, disabled: Boolean })
 const emit = defineEmits(['expired'])
 const dialog = ref()
 const review = ref()
@@ -56,7 +56,7 @@ function open() {
       <header class="agent-heading">
         <div class="agent-heading-title">
           <h2 id="trial-heading">草稿试跑</h2>
-          <div class="subtitle">{{ draft.content.name }} · 修订 {{ draft.revision }}</div>
+          <div class="subtitle">{{ shared ? '空间草稿 · ' : '' }}{{ draft.content.name }} · 修订 {{ draft.revision }}</div>
         </div>
         <button :disabled="pending" title="刷新历史" aria-label="刷新试跑历史" @click="refresh"><RefreshCw /></button>
         <button :disabled="pending" aria-label="关闭试跑" @click="dialog.close()"><X /></button>

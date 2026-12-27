@@ -80,7 +80,8 @@ export function useTrials(props, emit) {
   async function list() {
     const version = sequence
     const response = await props.request('trials' + (hidden.value ? '?include_hidden=true' : ''))
-    if (open && version === sequence) items.value = response.items.filter(item => item.agent_id === props.draft.id)
+    if (open && version === sequence) items.value = response.items.filter(item => item.agent_id === props.draft.id
+      && (item.origin || 'personal') === (props.shared ? 'shared' : 'personal'))
   }
 
   async function read(id) {
