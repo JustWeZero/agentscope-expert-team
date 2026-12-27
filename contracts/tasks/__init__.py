@@ -27,7 +27,7 @@ Version = Annotated[int, Field(strict=True, ge=1, le=2**31 - 1)]
 Message = Annotated[str, Field(max_length=32000), AfterValidator(nonblank)]
 Key = Annotated[str, Field(pattern=r"^[A-Za-z0-9._:-]{1,128}$")]
 Operation = Literal[
-    "submit", "cancel", "reply", "retry", "revise", "guide", "follow_up"
+    "submit", "cancel", "reply", "retry", "revise", "guide", "follow_up", "reopen"
 ]
 Effort = Literal["default", "off", "low", "medium", "high"]
 ProtocolV1 = Annotated[int, Field(strict=True, ge=1, le=1)]
@@ -176,6 +176,7 @@ class Reply(QuestionKey):
 class Source(Attempt):
     artifact_id: Id
     version: Version
+    files: list[FileRef] = Field(default_factory=list, max_length=8)
 
 
 class Reopen(Wire):
@@ -186,7 +187,23 @@ class Reopen(Wire):
     resource_id: Id
     version: Version
     message: Message
-    sources: list[Source]
+    sources: list[Source] = Field(max_length=8)
+    draft_id: Id | None = None
+    attachments: list[FileRef] = Field(default_factory=list, max_length=8)
+    fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    effort: Effort = "default"
+    read_only: bool = False
+
+    @model_validator(mode="after")
+    def unique_inputs(self) -> Self:
+        files = [(f.file_id, f.version) for s in self.sources for f in s.files]
+        if len(files) > 8 or len(files) != len(set(files)):
+            raise ValueError("duplicate or excessive file input")
+        if len(self.sources) != len({s.artifact_id for s in self.sources}):
+            raise ValueError("duplicate artifact")
+        if bool(self.attachments) != bool(self.draft_id) or len(self.attachments) != len({a.file_id for a in self.attachments}):
+            raise ValueError("invalid attachment draft")
+        return self
 
 
 class Blocked(Wire):

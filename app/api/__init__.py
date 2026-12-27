@@ -26,6 +26,7 @@ from starlette.exceptions import HTTPException
 from app import events as subscription
 from app import identity, members, preferences
 from app.api import models
+from app.goals import api as goals_api
 from app.identity import Rejected, registration, tokens
 from app.members import avatar
 from app.spaces import management
@@ -746,6 +747,7 @@ app.include_router(memory.routes(task_session))
 app.include_router(inbox.routes(task_session))
 app.include_router(history_api.routes(task_session))
 app.include_router(graph.routes(task_session))
+app.include_router(goals_api.routes(task_session, connect))
 
 
 if DIST.is_dir():
