@@ -1,5 +1,7 @@
 # X12 发布与还原
 
+[Chromium 双标签实测](web/README.md)覆盖本地合并、在途保存、发布竞争、停用与还原。合入组织分发后发现空目录也会触发视图展开超时。限制查询计划展开后重跑智能体中心及版本用例均通过。
+
 在根目录使用离线依赖和项目虚拟环境，设置 `$env:PYTHONPATH=$PWD.Path`、`$env:AET_WEB_DIST=Join-Path $PWD web/dist` 后执行 `python -X utf8 tests/P2-02/releases.py`。使用一次性 PostgreSQL 与 RustFS、正式 API、独立 AgentScope 进程、受控模型 HTTP 服务及认证 MCP。
 
 - [版本记录](versions.jsonl)中，预览只组装指令，不向模型或工具发送数据。缺少条件返回 428。发布推进草稿，旧标签发布、还原返回 412。两次发布固定第 1 和 3 次修订，还原第 1 版生成第 5 次修订。
