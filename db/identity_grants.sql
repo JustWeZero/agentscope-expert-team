@@ -27,3 +27,10 @@ GRANT INSERT (scope_id,channel,operation,resource_id,version,outcome)
 GRANT SELECT, INSERT (scope_id,provider,model,version,protocol,stream,temperature,
         max_output_tokens,effort,context_limit,route_ref,credential_version,sealed,base),
     UPDATE (status,verification_started,reason,report) ON model_release TO aet_identity;
+
+-- P1-21 variable metadata and write-only credentials.
+GRANT SELECT, INSERT (org_id,workspace_id,owner_id,name), UPDATE (version), DELETE
+    ON runtime_variable TO aet_identity;
+GRANT SELECT (variable_id,org_id,workspace_id,host),
+    INSERT (variable_id,org_id,workspace_id,host,ciphertext), DELETE
+    ON runtime_variable_grant TO aet_identity;
