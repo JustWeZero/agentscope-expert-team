@@ -17,6 +17,7 @@ import httpx
 import psycopg
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
+from starlette.responses import FileResponse
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -55,6 +56,7 @@ def sources():
         *ROOT.glob("db/**/*.sql"),
         *ROOT.glob("web/src/**/*"),
         *HERE.glob("*.py"),
+        HERE / "spaces.html",
         Path(cluster.__file__),
         HERE.parent / "P1-07" / "browser.py",
         Path(setup_lab.__file__),
@@ -77,7 +79,7 @@ def sources():
 
 
 @contextmanager
-def environment(name):
+def environment(name, *, workspace_review=False):
     assert __debug__ and (setup_lab.DIST / "index.html").is_file()
     OUT.mkdir(exist_ok=True)
     with (OUT / f"{name}.jsonl").open("x", encoding="utf8", newline="\n") as log:
@@ -88,6 +90,9 @@ def environment(name):
                 print(case, fields if case.endswith("summary") else "", flush=True)
 
         async def timed(scope, receive, send):
+            if workspace_review and scope["type"] == "http" and scope["path"] == "/spaces.html" and scope["method"] == "GET":
+                page = FileResponse(HERE / "spaces.html", headers={"Cache-Control": "no-store"})
+                return await page(scope, receive, send)
             if scope["type"] != "http" or not scope["path"].startswith("/api/"):
                 return await app(scope, receive, send)
             started = time.perf_counter()

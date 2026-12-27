@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>核对工作空间 · 本机验收</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f2f7f5; color: #143834; font: 16px/1.65 system-ui, sans-serif }
+  main { max-width: 36rem; margin: 6vh auto; padding: 0 20px; overflow-wrap: anywhere }
+  a { color: #046b5c }
+  h1 { font-size: 26px; margin: 24px 0 4px }
+  p { margin: 6px 0 18px }
+  section { background: white; border: 1px solid #d6e3df; border-radius: 16px; padding: 20px }
+  b { font-size: 22px; color: #046b5c; font-variant-numeric: tabular-nums }
+  label { display: block; margin: 22px 0 8px; font-weight: 600 }
+  input, button { font: inherit; width: 100%; padding: 10px 14px; border-radius: 9px }
+  input { border: 1px solid #97b4ad }
+  button { margin: 12px 0; border: none; background: #056c5c; color: white; cursor: pointer }
+  button:disabled { opacity: .55 }
+  output { display: block; font-weight: 600 }
+  small { color: #526962; display: block; margin-top: 14px }
+</style>
+<main>
+  <a href="/">← 返回工作空间</a>
+  <h1>核对工作空间</h1>
+  <p id="account">正在读取当前账号…</p>
+  <section hidden>
+    <div id="spaces"></div>
+    <div>本窗口编号组合　<b id="pair"></b></div>
+    <form>
+      <label for="other">输入另一个窗口的编号组合</label>
+      <input id="other" required maxlength="39" autocomplete="off" placeholder="公共空间编号/个人空间编号">
+      <button>核对编号并尝试切换</button>
+    </form>
+    <output aria-live="polite"></output>
+    <small>仅供本机验收。在普通窗口和隐私窗口打开完全相同的网址，分别登录不同账号，互填对方显示的组合。不存在的编号也会被拒绝，请仔细核对。</small>
+  </section>
+</main>
+<script type="module">
+  const get = selector => document.querySelector(selector)
+  const output = get('output')
+  const field = get('#other')
+  const options = { cache: 'no-store', redirect: 'error' }
+  async function identity() {
+    const response = await fetch('/api/v1/auth/me', options)
+    if (!response.ok) throw new Error()
+    const user = await response.json()
+    const id = kind => user.workspaces.find(space => space.kind === kind).workspace_id
+    return {
+      user, shared: id('public'), personal: id('personal'),
+      key: [user.org_id, user.principal_id, user.workspace_id, id('public'), id('personal')].join('/')
+    }
+  }
+  let initial
+  try {
+    initial = await identity()
+    get('#account').textContent = initial.user.email + ' · 当前空间 #' + initial.user.workspace_id
+    get('#spaces').textContent = '公共空间 #' + initial.shared + '　个人空间 #' + initial.personal
+    get('#pair').textContent = initial.shared + '/' + initial.personal
+    get('section').hidden = false
+  } catch {
+    get('#account').textContent = '暂时无法读取空间。请返回工作空间，确认已登录后重试。'
+  }
+  field.oninput = () => { output.textContent = '' }
+  get('form').onsubmit = async event => {
+    event.preventDefault()
+    const pair = /^([1-9][0-9]{0,18})\/([1-9][0-9]{0,18})$/.exec(field.value.trim())
+    if (!pair) {
+      output.textContent = '请按另一个窗口显示的格式填写两个编号，中间用 / 分隔。'
+      return
+    }
+    const [, shared, target] = pair
+    if (shared !== initial.shared) {
+      output.textContent = '公共空间编号不同，请核对两个窗口的地址和编号。'
+      return
+    }
+    field.disabled = get('button').disabled = true
+    output.textContent = '正在核对…'
+    try {
+      const before = await identity()
+      if (before.key !== initial.key) throw new Error()
+      if (before.user.workspaces.some(space => space.workspace_id === target)) {
+        output.textContent = '该编号已在你的空间列表中，未尝试切换。请核对另一个账号的个人空间编号。'
+        return
+      }
+      const response = await fetch('/api/v1/auth/workspace', {
+        ...options, method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'aet-web' },
+        body: JSON.stringify({ workspace_id: target })
+      })
+      if (response.ok) {
+        output.textContent = '意外允许切换，请返回工作空间核查。请求号 ' + response.headers.get('X-Request-ID')
+        return
+      }
+      if (response.status !== 403 || (await response.json()).error?.code !== 'forbidden') throw new Error()
+      const after = await identity()
+      if (after.key !== before.key) throw new Error()
+      output.textContent = '公共空间编号一致（#' + shared + '）。所填空间 #' + target +
+        ' 不在本账号列表中，服务器拒绝切换（403）。当前空间仍为 #' + after.user.workspace_id + '。'
+    } catch {
+      output.textContent = '无法确认隔离。请刷新页面，核对当前账号和空间后重试。'
+    } finally {
+      field.disabled = get('button').disabled = false
+    }
+  }
+</script>
+</html>

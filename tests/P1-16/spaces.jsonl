@@ -1,0 +1,3 @@
+{"utc": "2026-12-27T16:46:31.012033+00:00", "case": "denied", "role": "owner", "public": "1", "personal": "2", "target": "3", "status": 403, "code": "forbidden", "request_id": "9aaca0fb74de4006b1ffc9f5a5e179ae", "unchanged": true}
+{"utc": "2026-12-27T16:46:31.839093+00:00", "case": "denied", "role": "member", "public": "1", "personal": "3", "target": "2", "status": 403, "code": "forbidden", "request_id": "6ce3d962597e41cda1121710aeb0e067", "unchanged": true}
+{"utc": "2026-12-27T16:46:32.519162+00:00", "case": "PASS", "shutdown": true}

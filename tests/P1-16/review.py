@@ -11,10 +11,11 @@ if __name__ == "__main__":
 
     stop = OUT / f"{name}.stop"
     with (
-        environment(name) as (url, _, _, _),
+        environment(name, workspace_review=True) as (url, _, _, _),
         patch.dict(os.environ, SETUP_KEY="", ALLOW_KEYLESS_SETUP="1"),
     ):
         print(f"P1-16 {url}  Disposable database. Use synthetic accounts only.", flush=True)
+        print(f"Compare workspaces after signing in: {url}/spaces.html", flush=True)
         print(f"Stop: New-Item -ItemType File -Path '{stop}'", flush=True)
         try:
             while not stop.is_file():

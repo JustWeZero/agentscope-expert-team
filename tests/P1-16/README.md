@@ -18,6 +18,16 @@
 
 [开放注册](screenshots/signup.png) · [管理员设置](screenshots/manager.png) · [离线复制](screenshots/copy.png) · [使用邀请码](screenshots/register.png) · [关闭后登录](screenshots/closed.png) · [窄屏截图](screenshots/)。浏览器用内存接收 `clipboard.writeText`，比对邀请码后通过真实 HTTP 兑换。未写系统剪贴板，未验证操作系统授权弹窗。截图遮住原始邀请码。
 
+## 双窗口核对空间
+
+首次人工体验中，所有者与普通成员均能进入公共空间。原界面只有类型名，空库无专家，无法区分同名空间。修订后，侧栏和对话页顶部都显示服务端返回的空间编号。公共空间共用，个人对话仍独立。无需发布专家即可验证空间成员权限。
+
+1. 普通窗口和隐私窗口使用同一审阅地址、同一端口，分别登录所有者与普通成员。公共空间编号应相同，个人空间编号应不同。分别切换到各自个人空间并刷新，核对顶部编号。
+2. 两个窗口各打开同一服务下的 `/spaces.html`。核对登录账号不同，互填对方显示的“公共编号/个人编号”组合。页面只在本机审阅夹具提供，不注册生产路由。
+3. 两边均应提示公共编号相同、所填个人空间未列出、服务器拒绝切换（403），当前空间不变。不存在的编号也会被拒绝，请核实对方确实能进入所填的空间。
+
+[浏览器脚本](spaces.py)在独立空库用两个 Chromium 会话实测。公共空间同为 1，个人空间分别为 2 与 3。所有者切到 3、成员切到 2 均为 403 forbidden，复读身份确认原账号、可见列表与当前空间不变。[请求记录](spaces.jsonl) · [所有者](screenshots/owner-public.png) · [普通成员](screenshots/member-public.png) · [窄屏拒绝结果](screenshots/member-denied-narrow.png)。编号只用于本次样本。人工验收仍待确认。
+
 ## 耗时
 
 两端按 [P1-07](../P1-07/browser.py) 同一流程各测 5 轮。每端仅一个账号，每轮使用全新浏览器上下文，并发度 1。首开等待登录表单可用，提交登录等待当前个人空间和退出按钮可用，再重开同一个会话。请求取 Resource Timing 的 requestStart 至 responseEnd，以请求号匹配 ASGI 的收发记录。所有登录均为 200。
@@ -50,6 +60,7 @@ npm.cmd --prefix web run build
 python tests/P1-16/upgrade.py
 python tests/P1-16/auth.py api-replay
 python tests/P1-16/onsite.py onsite-replay
+python tests/P1-16/spaces.py spaces-replay
 python tests/P1-16/login.py login-replay
 ```
 
