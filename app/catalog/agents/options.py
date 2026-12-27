@@ -1,0 +1,203 @@
+"""Resolve agent editor choices from the member's live catalog. No credentials in options."""
+
+from app.gateway.mcp.transport import MCPUnavailable, registered
+from app.models.network import targets
+from app.sandbox import variables
+from app.skills.packages import Manifest
+from contracts.agents import (
+    AgentItem,
+    AgentOptions,
+    NativeRef,
+    Option,
+    ResourceRef,
+)
+from contracts.tools.mcp import SkillRef, ToolRef
+from contracts.tools.native import SPECS
+
+_BUILTINS = {
+    "ask_user": "询问发起人",
+    "calculate": "计算",
+    "current_date": "日期和时区",
+    "inbox": "待答问题",
+    "history": "对话历史",
+    "recall": "读取记忆",
+    "remember": "保存记忆",
+    "file_list": "文件列表",
+    "file_read": "读取文件",
+    "file_search": "检索文件",
+    "file_edit": "编辑文件",
+    "file_command": "受限命令",
+}
+
+
+def _presets(db):
+    return db.execute(
+        """SELECT agent_id,agent_version,name,model_id,model_version,context_limit,mode
+           FROM available_presets() ORDER BY agent_id,agent_version DESC"""
+    ).fetchall()
+
+
+def list_published(db, user):
+    return [
+        AgentItem(
+            id=str(agent),
+            name=name,
+            kind="native",
+            origin="preset",
+            status="published",
+            can_edit=False,
+            version=version,
+        )
+        for agent, version, name, *_ in _presets(db)
+    ]
+
+
+def _models(db, user):
+    scope = user.scope
+    personal = user.spaces[scope.workspace_id].kind == "personal"
+    if personal:
+        rows = db.execute(
+            """SELECT id,version,provider,model,base FROM model_release
+               WHERE status='published' AND scope_id=%s ORDER BY provider,model,version DESC""",
+            (scope.scope_id,),
+        )
+    else:
+        rows = db.execute(
+            """SELECT id,version,settings->>'provider',settings->>'model',base FROM space_release
+               WHERE status='published' AND org_id=%s AND workspace_id=%s
+               ORDER BY asset_id,version DESC""",
+            (scope.org_id, scope.workspace_id),
+        )
+    approved = targets()
+    for rid, ver, provider, model, base in rows:
+        target = approved.get(provider)
+        if target and target.base == base:
+            yield Option[ResourceRef](
+                ref=ResourceRef(
+                    origin="personal" if personal else "shared",
+                    id=str(rid),
+                    version=ver,
+                ),
+                label=f"{target.label} · {model}",
+                modalities=["文本"],
+                external_targets=[f"模型服务 · {target.label}"],
+            )
+
+
+def _builtin(name):
+    writes = {
+        "remember": ["本人的专家记忆"],
+        "file_edit": ["本任务的文件版本"],
+        "ask_user": ["本任务的待答问题"],
+    }
+    return Option[NativeRef | ToolRef](
+        ref=NativeRef(name=name),
+        label=_BUILTINS[name],
+        writable_objects=writes.get(name, []),
+        recipients=["任务发起人"] if name == "ask_user" else [],
+        modalities=["文本文件"] if name.startswith("file_") else ["文本"],
+    )
+
+
+def _grants(db, user):
+    variables.bind(db, user.scope)
+    rows = db.execute(
+        """WITH effective AS (
+               SELECT DISTINCT ON (name) variable_id,name FROM runtime_variable
+               WHERE org_id=%s AND (owner_id IS NULL OR (owner_id=%s AND workspace_id=%s))
+               ORDER BY name, owner_id NULLS LAST
+           )
+           SELECT v.name, g.host FROM effective v
+           LEFT JOIN runtime_variable_grant g ON g.variable_id=v.variable_id AND g.workspace_id=%s
+           """,
+        (
+            user.scope.org_id,
+            user.scope.principal_id,
+            user.scope.workspace_id,
+            user.scope.workspace_id,
+        ),
+    )
+    by_name = {}
+    for name, host in rows:
+        by_name.setdefault(name, set()).add(host)
+    return by_name
+
+
+def _packages(db, user, result):
+    rows = db.execute(
+        """SELECT r.package_id,r.version,r.manifest
+           FROM capability_package p JOIN capability_release r USING(scope_id,package_id)
+           WHERE p.scope_id=%s AND p.enabled AND p.removed_at IS NULL
+             AND r.version=p.active_version AND NOT r.drifted ORDER BY r.package_id""",
+        (user.scope.scope_id,),
+    )
+    grants = None
+    for package_id, version, data in rows:
+        package = Manifest.model_validate(data)
+        fields = dict(package_id=str(package_id), version=version)
+        for skill in package.skills:
+            result.skills.append(
+                Option[SkillRef](
+                    ref=SkillRef(
+                        **fields, name=skill.name, fingerprint=skill.fingerprint()
+                    ),
+                    label=f"{package.name} · {skill.name}",
+                    modalities=["文本"],
+                )
+            )
+        if not package.tools:
+            continue
+        try:
+            destination = registered(package.endpoint)
+        except MCPUnavailable:
+            continue
+        if package.credential_variable:
+            if grants is None:
+                grants = _grants(db, user)
+            if destination.host not in grants.get(package.credential_variable, ()):
+                continue
+        for tool in package.tools:
+            result.tools.append(
+                Option[NativeRef | ToolRef](
+                    ref=ToolRef(
+                        **fields,
+                        name=tool.spec.name,
+                        fingerprint=tool.spec.fingerprint(),
+                    ),
+                    label=f"{package.name} · {tool.spec.name}",
+                    modalities=["文本"],
+                    external_targets=[f"MCP · {destination.host}"],
+                )
+            )
+
+
+def list_options(db, user):
+    result = AgentOptions(
+        models=list(_models(db, user)), tools=[_builtin(name) for name in SPECS]
+    )
+    seen = set()
+    for agent, version, name, model, source, limit, mode in _presets(db):
+        service = ["预置模型服务"] if mode == "live" else []
+        result.candidates.append(
+            Option[ResourceRef](
+                ref=ResourceRef(origin="preset", id=str(agent), version=version),
+                label=name,
+                kind="native",
+                modalities=["文本"],
+                recipients=[name],
+                external_targets=service,
+            )
+        )
+        if (model, source) in seen or not limit:
+            continue
+        seen.add((model, source))
+        result.models.append(
+            Option[ResourceRef](
+                ref=ResourceRef(origin="preset", id=str(model), version=source),
+                label=f"{name} · 预置模型",
+                modalities=["文本"],
+                external_targets=service,
+            )
+        )
+    _packages(db, user, result)
+    return result
