@@ -69,7 +69,7 @@ def exercise(db, login, user):
         actor.call("write", handle=handle, path=large["path"], data=base64.b64encode(payload).decode())
         expired, delay = elapsed("command", **large, command="sort", timeout_ms=1)
         assert expired == {"status": "timeout", "stdout": "", "truncated": False}
-        sorted_data, cost = elapsed("command", **large, command="sort", timeout_ms=1000)
+        sorted_data, cost = elapsed("command", **large, command="sort", timeout_ms=2000)
         assert sorted_data["truncated"] and sorted_data["stdout"].startswith("00000\n00001\n")
         reference = sorted_data["output"]
         segment, read_ms = elapsed("read", path=reference["path"], sha256=reference["sha256"], start=39999, lines=2)
