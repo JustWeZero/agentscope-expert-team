@@ -46,7 +46,8 @@ class Send(Wire):
 
 TARGETS = """
     SELECT r.root_id,r.instance_id,t.task_id,t.revision_no,t.attempt_no,
-           coalesce(c.title,b.name,r.root_id::text),coalesce(b.available,false)
+           CASE WHEN b.available THEN coalesce(c.title,b.name,r.root_id::text) ELSE '已停用' END,
+           coalesce(b.available,false)
     FROM root_task r JOIN task t USING(scope_id,root_id,revision_no)
     JOIN conversation c USING(scope_id,conversation_id)
     LEFT JOIN preset_release b USING(scope_id,resource_id,version)
@@ -230,7 +231,7 @@ def subscribe(db, sid, root, body):
             """SELECT inbox_enqueue(d.scope_id,d.delivery_id) FROM task_message_delivery d
             JOIN task_message m USING(scope_id,source_event_id) WHERE d.scope_id=%s AND m.kind='result'
             AND (m.source_task_id,m.source_attempt_no,d.recipient_task_id,d.recipient_attempt_no)=(%s,%s,%s,%s)
-            AND d.follow_up_id IS NULL ORDER BY d.delivery_id""",
+            AND d.follow_up_id IS NULL AND d.read_at IS NULL ORDER BY d.delivery_id""",
             (
                 sid,
                 int(source.task_id),

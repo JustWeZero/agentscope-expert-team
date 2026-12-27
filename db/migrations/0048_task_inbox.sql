@@ -107,7 +107,7 @@ BEGIN
     JOIN public.task_message_subscription s USING(scope_id,source_task_id,source_attempt_no,recipient_task_id,recipient_attempt_no)
     JOIN public.task t ON (t.scope_id,t.task_id,t.attempt_no)=(d.scope_id,d.recipient_task_id,d.recipient_attempt_no)
     JOIN public.root_task r ON (r.scope_id,r.root_id,r.revision_no,r.stop_epoch)=(t.scope_id,t.root_id,t.revision_no,t.stop_epoch)
-    WHERE (d.scope_id,d.delivery_id)=(sid,delivery) AND d.follow_up_id IS NULL AND s.mode='follow'
+    WHERE (d.scope_id,d.delivery_id)=(sid,delivery) AND d.follow_up_id IS NULL AND d.read_at IS NULL AND s.mode='follow'
       AND m.kind='result' AND public.inbox_task_available(sid,m.source_task_id)
       AND public.inbox_task_available(sid,d.recipient_task_id)
     FOR UPDATE OF d;
