@@ -9,6 +9,7 @@ import WorkspaceName from '../login/WorkspaceName.vue'
 import WorkFiles from '../files/WorkFiles.vue'
 import TaskMessages from '../inbox/TaskMessages.vue'
 import MemoryPanel from '../memory/MemoryPanel.vue'
+import UsagePanel from '../usage/UsagePanel.vue'
 import Results from '../results/Results.vue'
 import SpacePanel from '../spaces/SpacePanel.vue'
 import KeyManager from '../keys/KeyManager.vue'
@@ -530,6 +531,8 @@ onBeforeUnmount(() => {
       <TaskMessages :space="space" :root="task?.root_id" :request="request" :disabled="!!locked" @expired="clearAccess" />
       <WorkFiles :space="space" :root="task?.root_id" :request="request" :disabled="!!locked" @expired="clearAccess" />
       <AgentCenter :space="space" :manage="space.kind !== 'personal' && user.managed_workspace_ids.includes(space.workspace_id)" :request="request" :disabled="!!locked" @expired="clearAccess" @changed="modelChanged" />
+      <UsagePanel :space="space" :root="task?.root_id" :request="request" :disabled="!!locked"
+        :admin="user.managed_workspace_ids.includes(user.workspace_id)" @expired="clearAccess" />
       <ModelCenter :space="space" :request="request" :disabled="!!locked" @expired="clearAccess"
         @bound="modelChanged" @disabled="modelChanged" />
       <SettingsPanel ref="settings" :request="request" :disabled="!!locked"
