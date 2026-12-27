@@ -26,3 +26,4 @@ GRANT SELECT, INSERT (scope_id,task_id,call_id,lease_epoch,name,host,variable_id
     UPDATE (redemptions) ON runtime_variable_reference TO aet_runner;
 -- Runtime variable policies also check the organization role of the active member.
 GRANT SELECT (org_id,principal_id,is_owner,is_admin) ON principal TO aet_runner;
+GRANT INSERT ON tool_result TO aet_runner;

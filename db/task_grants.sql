@@ -22,3 +22,4 @@ GRANT SELECT ON tool_activity TO aet_tasks;
 
 GRANT SELECT ON pending_writes,question TO aet_tasks;
 GRANT UPDATE(answer,closed_at) ON question TO aet_tasks;
+GRANT SELECT ON result_scope,result_activity TO aet_tasks;
