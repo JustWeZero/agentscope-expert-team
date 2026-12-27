@@ -1,6 +1,7 @@
 const snapshotEvents = new Set([
   'task.done', 'task.failed', 'task.cancelled', 'task.waiting', 'question.waiting', 'question.resumed',
 ])
+const instanceEvents = new Set(['task.submitted', 'input.queued', 'input.applied', 'input.discarded'])
 const toolEvents = new Set(['tool.started', 'tool.delta', 'tool.finished'])
 
 // IDs can exceed Number.MAX_SAFE_INTEGER. Only compare canonical decimal strings.
@@ -8,6 +9,7 @@ export function applyEvent(task, event) {
   if (event.v !== 1 || typeof event.event_id !== 'string' || !/^[1-9]\d*$/.test(event.event_id)) return 'reload'
   const seen = BigInt(event.event_id) <= BigInt(task.cursor)
   if (event.root_id !== task.root_id) return seen ? 'ignore' : 'reload'
+  if (!seen && instanceEvents.has(event.kind)) return 'reload'
   if (task.state !== 'active' && task.state !== 'waiting') return 'ignore'
   if (event.task_id !== task.task.task_id || event.attempt_no !== task.task.attempt_no) return 'reload'
   if (seen) return 'ignore'
