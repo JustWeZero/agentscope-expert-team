@@ -7,6 +7,7 @@ import {
 import Workspace from '../login/Workspace.vue'
 import WorkspaceName from '../login/WorkspaceName.vue'
 import WorkFiles from '../files/WorkFiles.vue'
+import Results from '../results/Results.vue'
 import SpacePanel from '../spaces/SpacePanel.vue'
 import KeyManager from '../keys/KeyManager.vue'
 import VariableManager from '../variables/VariableManager.vue'
@@ -562,6 +563,7 @@ onBeforeUnmount(() => {
           <template v-if="turn.state === 'done'">
             <Reasoning v-if="turn.reasoning" :text="turn.reasoning" />
             <p class="answer">{{ turn.answer }}</p>
+            <Results :request="request" :root="turn.root_id" @expired="clearAccess" />
             <TurnStats :stats="turn.stats" />
           </template>
           <p v-else class="activity">{{ turn.state === 'cancelled' ? '已取消生成' : '未完成' }} · 未加入上下文</p>
@@ -600,6 +602,8 @@ onBeforeUnmount(() => {
             <p>{{ task.blocked.next_step }}</p>
           </div>
         </div>
+        <Results v-if="task.state === 'done' || task.state === 'failed' && activity.length"
+          :request="request" :root="task.root_id" :key="'result-' + task.root_id" @expired="clearAccess" />
         <TurnStats v-if="task.state === 'done'" :stats="task.stats" />
         <RunInfo :turn="task" :key="'run-' + task.root_id" />
         <TaskActions :task="task" :targets="targets" :key="'actions-' + task.root_id"

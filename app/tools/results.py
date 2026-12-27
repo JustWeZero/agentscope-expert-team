@@ -85,7 +85,7 @@ def disclose(data, *, public, chars=512, control=False):
         encode(payload),
         full[:1024] if public else None,
         structured,
-        content=full if public and truncated else None,
+        content=full if public and (truncated or structured is None) else None,
     )
 
 

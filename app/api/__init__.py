@@ -33,7 +33,7 @@ from app.storage import scoped
 from app.tasks import commands, queries
 from contracts import tasks
 
-from . import agents, capabilities, chat, distribution, files, trials, variables
+from . import agents, capabilities, chat, distribution, files, results, trials, variables
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 COOKIE = os.getenv("AET_SESSION_COOKIE", "aet_session")
@@ -737,6 +737,7 @@ app.include_router(distribution.routes(connect, require_session))
 app.include_router(trials.routes(connect, require_session))
 app.include_router(chat.routes(connect, current_identity))
 app.include_router(files.routes(connect, current_identity))
+app.include_router(results.routes(task_session))
 
 
 if DIST.is_dir():
