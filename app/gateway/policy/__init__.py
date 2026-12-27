@@ -73,6 +73,12 @@ def effective(db, msg) -> Policy:
     if row is None:
         raise Blocked("forbidden")
     read_only, names, parent = row
+    if parent is None and db.execute("SELECT to_regclass('supervisor_plan')").fetchone()[0]:
+        if db.execute(
+            "SELECT 1 FROM supervisor_plan WHERE (scope_id,task_id)=(%s,%s) AND NOT autonomous",
+            (int(msg.scope_id),int(msg.task_id)),
+        ).fetchone():
+            return Policy(True,frozenset())
     return Policy(
         read_only, None if names is None else frozenset(names), parent is not None
     )
