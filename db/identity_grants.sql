@@ -66,3 +66,4 @@ GRANT SELECT,INSERT(org_id,source_scope,agent_id,version,all_spaces,include_futu
       UPDATE(revoked_at) ON preset_policy TO aet_identity;
 GRANT SELECT,INSERT,DELETE ON preset_restriction TO aet_identity;
 GRANT SELECT ON preset_items,preset_dependencies,preset_grants,distributable TO aet_identity;
+GRANT EXECUTE ON FUNCTION received_items() TO aet_identity;
