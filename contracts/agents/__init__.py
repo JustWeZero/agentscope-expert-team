@@ -130,6 +130,7 @@ class Option[Ref: ResourceRef | NativeRef | ToolRef | SkillRef](Wire):
     ref: Ref
     label: str = Field(min_length=1)
     kind: AgentKind | None = None
+    capabilities: list[str] = Field(default_factory=list)
     modalities: list[str] = Field(default_factory=list)
     writable_objects: list[str] = Field(default_factory=list)
     recipients: list[str] = Field(default_factory=list)
