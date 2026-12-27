@@ -134,10 +134,8 @@ def _tools(turn, expert, prompt, state, generations):
                     turn, call["id"], row[6]
                 ):
                     continue
-                if (
-                    isinstance(binding, native.Native)
-                    and binding.name == "remember"
-                    and native.trial_effect_receipt(turn, call["id"]) is not None
+                if isinstance(binding, native.Native) and native.sealed_effect(
+                    turn, binding.name, call["id"]
                 ):
                     continue
             raise UnknownOperation

@@ -7,7 +7,7 @@ from hashlib import sha256
 
 from app.checkpoints.payload import validate_path
 from app.sandbox import Handle, Owner
-from app.tools import Denied
+from app.tools import Denied, managed
 
 
 def _verified(handle, turn, scope, snapshot):
@@ -38,11 +38,17 @@ def dispatch(turn, scope, snapshot, pool, handle, action, args):
         expected = []
         for path in sorted(files):
             pin = snapshot.file_version(path)
-            expected.append(dict(path=path, sha256=pin.sha256, bytes=pin.size))
+            expected.append({"path": path, "sha256": pin.sha256, "bytes": pin.size})
         if sorted(result["files"], key=lambda x: x["path"]) != expected:
             raise Denied
+        if snapshot.state is not None:
+            (pending,) = snapshot.state.pending
+            expected.extend(managed.listing(turn, scope, pending))
         return {"files": expected}
     validate_path(args.path)
+    if args.path.startswith("managed/") and snapshot.state is not None:
+        (pending,) = snapshot.state.pending
+        return managed.dispatch(turn, scope, pending, action, args)
     if args.path not in files:
         raise Denied
     pin = snapshot.file_version(args.path)
@@ -71,7 +77,11 @@ def dispatch(turn, scope, snapshot, pool, handle, action, args):
         data = base64.b64decode(
             pool.call("read", handle=handle, path=path), validate=True
         )
-        if output != dict(path=path, sha256=sha256(data).hexdigest(), bytes=len(data)):
+        if output != {
+            "path": path,
+            "sha256": sha256(data).hexdigest(),
+            "bytes": len(data),
+        }:
             raise Denied
         turn.files = {**files, path: data}
     if op == "edit":
@@ -83,7 +93,7 @@ def dispatch(turn, scope, snapshot, pool, handle, action, args):
             raise Denied
         lines[args.line - 1] = args.after + original[len(args.before) :]
         expected = "".join(lines).encode()
-        if result != dict(sha256=sha256(expected).hexdigest(), bytes=len(expected)):
+        if result != {"sha256": sha256(expected).hexdigest(), "bytes": len(expected)}:
             raise Denied
         actual = pool.call("read", handle=handle, path=args.path)
         if base64.b64decode(actual, validate=True) != expected:
