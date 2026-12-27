@@ -116,6 +116,20 @@ function clearAccess() {
   emit('expired')
 }
 
+async function resultDenied(source) {
+  if (!task.value) return
+  const { root_id, conversation_id } = task.value
+  for (const turn of [task.value, ...task.value.history]) {
+    for (const row of turn.activity) {
+      if (row.tool?.result_ref?.ref === source.ref) {
+        row.tool = { name: row.tool.name, access_lost: true }
+      }
+    }
+  }
+  await open(root_id, true, conversation_id)
+  if (task.value?.root_id === root_id) error.value = '此结果已不可访问，已清除读取的内容。'
+}
+
 function uncertain(e) {
   return !e.code || ['internal_error', 'unavailable'].includes(e.code)
 }
@@ -443,7 +457,7 @@ onBeforeUnmount(() => {
         <div v-for="turn in task.history" :key="turn.root_id" class="past-turn" data-testid="history">
           <p class="question">{{ turn.message }}</p>
           <div class="byline"><Orbit />{{ title }}</div>
-          <ToolActivity v-if="turn.activity?.length" :turn="turn" historical />
+          <ToolActivity v-if="turn.activity?.length" :turn="turn" historical :request="request" @denied="resultDenied" />
           <template v-if="turn.state === 'done'">
             <Reasoning v-if="turn.reasoning" :text="turn.reasoning" />
             <p class="answer">{{ turn.answer }}</p>
@@ -455,7 +469,7 @@ onBeforeUnmount(() => {
         <div class="byline"><Orbit />{{ title }}</div>
         <Reasoning v-if="task.reasoning && (running || task.state === 'done')" :key="task.root_id"
           :text="task.reasoning" :active="running && !querying && !task.progress" />
-        <ToolActivity v-if="activity.length" :key="task.root_id" :turn="task" />
+        <ToolActivity v-if="activity.length" :key="task.root_id" :turn="task" :request="request" @denied="resultDenied" />
         <p v-if="task.state === 'done'" class="answer" data-testid="answer">{{ task.answer }}</p>
         <div v-else-if="running">
           <p v-if="task.progress" class="answer progress" data-testid="progress">{{ task.progress }}</p>

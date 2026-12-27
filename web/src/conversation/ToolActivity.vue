@@ -1,8 +1,10 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { ChevronDown, CircleCheck, CirclePause, GitBranch, LoaderCircle } from 'lucide-vue-next'
+import { ChevronDown, CircleAlert, CircleCheck, CirclePause, GitBranch, LoaderCircle } from 'lucide-vue-next'
+import ResultDetail from '../capabilities/ResultDetail.vue'
 
-const props = defineProps({ turn: { type: Object, required: true }, historical: Boolean })
+const props = defineProps({ turn: { type: Object, required: true }, historical: Boolean, request: Function })
+const emit = defineEmits(['denied'])
 const expanded = ref(!props.historical)
 const running = computed(() => props.turn.state === 'active')
 const calls = computed(() => props.turn.activity.filter(a => a.kind === 'tool.started').length)
@@ -13,9 +15,20 @@ function inProgress(item) {
   return !props.turn.activity.some(a => a.kind === 'tool.finished' && a.call_ref === item.call_ref
     && a.step_no === item.step_no && a.attempt_no === item.attempt_no)
 }
+function failed(tool) {
+  return tool?.status === 'error' || !!tool?.error || ['conflict', 'timeout'].includes(tool?.structured?.status)
+}
+function progress(tool) {
+  if (failed(tool)) return '调用失败'
+  return tool && !tool.access_lost ? '工具已返回' : '无法查看结果'
+}
 function outcome(tool) {
+  if (tool?.access_lost) return '此结果已不可访问。'
+  if (tool?.structured?.status === 'conflict') return '文件版本或原文已变化，请重新核对。'
+  if (tool?.structured?.status === 'timeout') return '命令已超时并停止。'
   if (tool?.error === 'invalid_arguments') return '参数无效，未执行查询'
   if (tool?.error === 'not_found') return '未找到对应记录'
+  if (failed(tool)) return tool.detail || '未能完成本次调用。'
   return tool?.value ?? '此结果未开放展示'
 }
 </script>
@@ -31,7 +44,9 @@ function outcome(tool) {
       <li v-for="item in turn.activity" :key="item.event_id" :data-kind="item.kind"
         :data-event="item.event_id" :data-step="item.step_no" :data-call="item.call_no" :data-ordinal="item.ordinal">
         <span class="dot">
-          <LoaderCircle v-if="inProgress(item)" class="spinner" />
+          <CircleAlert v-if="failed(item.tool)" class="failure" />
+          <CirclePause v-else-if="item.kind === 'tool.finished' && (!item.tool || item.tool.access_lost)" />
+          <LoaderCircle v-else-if="inProgress(item)" class="spinner" />
           <CirclePause v-else-if="item.kind === 'question.waiting' || (item.kind === 'tool.started' && item === turn.activity.at(-1))" />
           <CircleCheck v-else />
         </span>
@@ -55,9 +70,13 @@ function outcome(tool) {
           <span v-else-if="item.kind === 'question.waiting'">等待你补充信息</span>
           <span v-else-if="item.kind === 'question.resumed'">已收到补充信息，恢复任务</span>
           <template v-else-if="item.kind === 'tool.finished'">
-            <span data-testid="tool-progress">工具已返回</span>
+            <span data-testid="tool-progress" :class="{ failure: failed(item.tool) }">{{ progress(item.tool) }}</span>
             <span v-if="item.tool?.elapsed_ms != null" class="duration">{{ item.tool.elapsed_ms }} ms</span>
-            <pre tabindex="0" data-testid="tool-result">{{ outcome(item.tool) }}</pre>
+            <span v-if="item.tool?.truncated" class="summary">模型仅收到截取的片段</span>
+            <pre v-if="failed(item.tool) || item.tool?.value != null || (!item.tool?.detail && !item.tool?.structured)" tabindex="0"
+              data-testid="tool-result" :class="{ failure: failed(item.tool) }">{{ outcome(item.tool) }}</pre>
+            <ResultDetail v-if="expanded && item.tool && !failed(item.tool) && (item.tool.detail || item.tool.structured || item.tool.result_ref)"
+              :tool="item.tool" :request="request" @denied="emit('denied', $event)" />
           </template>
         </div>
       </li>
@@ -79,10 +98,13 @@ li { display: flex; gap: 9px; position: relative; }
 li:not(:last-child) { padding-bottom: 9px; }
 li:not(:last-child)::before { content: ''; position: absolute; top: 20px; left: 7px; bottom: -3px; width: 1px; background: #c9dfd8; }
 .dot { display: flex; padding-top: 4px; }
-.entry { min-width: 0; }
+.entry { min-width: 0; flex: 1; }
 .step { margin-right: 9px; }
 .note { display: block; white-space: pre-wrap; }
 .duration { margin-left: 8px; }
+.summary { display: block; font-size: 13px; color: #526e66; }
+.failure { color: #aa3930; }
+pre.failure { background: #fff3ee; }
 code, pre { font: 13px/1.6 ui-monospace, Consolas, monospace; color: #155e51; background: #f2f7f5; border-radius: 5px; }
 code { padding: 2px 5px; }
 pre { max-height: min(200px, 26dvh); white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere; padding: 6px 10px; margin: 4px 0 0; }
