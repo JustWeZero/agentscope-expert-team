@@ -3,16 +3,17 @@
 from contextlib import contextmanager
 from typing import Annotated
 
-from fastapi import APIRouter, Header, Request, Response
+from fastapi import APIRouter, Header, Path, Request, Response
 
 from app.catalog import agents
 from app.catalog.releases import versions
 from app.identity import Rejected
 from contracts.agents import AgentContent, CreateAgent, DraftView
-from contracts.tasks import Id, Key, Version
+from contracts.tasks import Id, Key
 
 PREFIX = "/api/v1/agents"
 CommandKey = Annotated[Key, Header(alias="Idempotency-Key")]
+ReleaseVersion = Annotated[int, Path(ge=1, le=2**31 - 1)]
 
 
 def expected(request):
@@ -105,7 +106,7 @@ def routes(connect, require_session) -> APIRouter:
 
     @router.post("/{agent_id}/releases/{version}/restore")
     def restore(
-        agent_id: Id, version: Version, request: Request, response: Response
+        agent_id: Id, version: ReleaseVersion, request: Request, response: Response
     ) -> DraftView:
         with session(request) as (db, user):
             result = versions.restore(
@@ -114,7 +115,7 @@ def routes(connect, require_session) -> APIRouter:
         return tagged(response, result)
 
     @router.post("/{agent_id}/releases/{version}/disable")
-    def disable(agent_id: Id, version: Version, request: Request):
+    def disable(agent_id: Id, version: ReleaseVersion, request: Request):
         with session(request) as (db, user):
             return versions.disable(db, user, int(agent_id), version)
 
