@@ -10,6 +10,7 @@ from app.checkpoints import Blocked, Snapshot
 from app.gateway.candidate import last_assistant
 from app.gateway.mcp import sealed_dispatch
 from app.models.gateway import assistant_hash
+from app.tools import native
 from contracts.models import Blocked as ModelBlocked
 from contracts.models import Prompt
 
@@ -82,10 +83,10 @@ def _tools(turn, expert, prompt, state, generations):
     if (
         state.agent_name != expert.name
         or state.agent_state["context"][0]["content"][0]["text"] != prompt.message
-        or sum(m["role"]=="assistant" for m in transcript) != len(generations)
+        or sum(m["role"] == "assistant" for m in transcript) != len(generations)
     ):
         raise Blocked("wrong reply or input")
-    pending = {p.id:p for p in state.pending}
+    pending = {p.id: p for p in state.pending}
     rows = turn.db.execute(
         """SELECT request_id,step_no,reply_id,call_id,source_id,source_version,input_hash,
                   started_at IS NOT NULL,result_hash,consumed_by,wait_version,ordinal
@@ -93,13 +94,16 @@ def _tools(turn, expert, prompt, state, generations):
              AND call_path='root' ORDER BY step_no,ordinal""",
         turn.key,
     ).fetchall()
-    assistants=[m for m in transcript if m["role"]=="assistant"]
-    frames=[(i,assistant,ordinal,call) for i,assistant in enumerate(assistants)
-            for ordinal,call in enumerate(assistant["tool_calls"])]
-    if len(frames)!=len(rows):
+    assistants = [m for m in transcript if m["role"] == "assistant"]
+    frames = [
+        (i, assistant, ordinal, call)
+        for i, assistant in enumerate(assistants)
+        for ordinal, call in enumerate(assistant["tool_calls"])
+    ]
+    if len(frames) != len(rows):
         raise Blocked("wrong number of tools")
-    for (i,assistant,ordinal,call),row in zip(frames,rows,strict=True):
-        model=generations[i]
+    for (i, assistant, ordinal, call), row in zip(frames, rows, strict=True):
+        model = generations[i]
         binding = turn.tools.get(call["function"]["name"])
         if not binding:
             raise tools.Denied
@@ -125,11 +129,17 @@ def _tools(turn, expert, prompt, state, generations):
             raise Blocked("wrong tool source")
         result = (state.receipts if current else state.results).get(call["id"])
         if row[7] and row[8] is None:
-            if (
-                current and result is None and tools.uses_gateway(binding)
-                and sealed_dispatch(turn, call["id"], row[6])
-            ):
-                continue
+            if current and result is None:
+                if tools.uses_gateway(binding) and sealed_dispatch(
+                    turn, call["id"], row[6]
+                ):
+                    continue
+                if (
+                    isinstance(binding, native.Native)
+                    and binding.name == "remember"
+                    and native.trial_effect_receipt(turn, call["id"]) is not None
+                ):
+                    continue
             raise UnknownOperation
         expected = sha256(result.encode()).digest() if result is not None else None
         consumed = None if current else generations[i + 1].request_id
@@ -213,7 +223,7 @@ def restore(turn, checkpoint, expert, prompt, budget, lookup=None):
         transcript = state.context["transcript"]
         size = len(transcript[len(exchanges)]["tool_calls"])
         exchanges = transcript[: len(exchanges) + size + 1]
-        if exchanges[-1]["role"]=="tool" or state.receipts:
+        if exchanges[-1]["role"] == "tool" or state.receipts:
             step += 1
         prompt = prompt.model_copy(
             update={"purpose": "continuation", "exchanges": tuple(exchanges)}

@@ -209,7 +209,56 @@ def question(turn, scope, call_id, query):
     return None
 
 
-def run(turn, scope, name, query):
+def trial_effect_receipt(turn, call_id):
+    if not turn.db.execute(
+        "SELECT to_regclass('public.agent_trial_effect')"
+    ).fetchone()[0]:
+        return None
+    row = turn.db.execute(
+        "SELECT receipt FROM agent_trial_effect WHERE (scope_id,task_id,call_id)=(%s,%s,%s)",
+        (*turn.key[:2], call_id),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def _trial_memory(turn, trial_id, name, query, call_id):
+    from psycopg.types.json import Jsonb
+
+    db = turn.db
+    scope_id, task_id = turn.key[:2]
+    key = (scope_id, trial_id, query.key)
+    if name == "recall":
+        row = db.execute(
+            "SELECT body,version FROM agent_trial_memory WHERE (scope_id,trial_id,name)=(%s,%s,%s)",
+            key,
+        ).fetchone()
+        return {"value": row[0], "version": row[1]} if row else {"error": "not_found"}
+    if not call_id or not query.value.strip():
+        return {"error": "invalid_arguments"}
+    previous = trial_effect_receipt(turn, call_id)
+    if previous is not None:
+        return previous
+    if query.expected_version == 0:
+        row = db.execute(
+            """INSERT INTO agent_trial_memory(scope_id,trial_id,name,body)
+               VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING version""",
+            (*key, query.value),
+        ).fetchone()
+    else:
+        row = db.execute(
+            """UPDATE agent_trial_memory SET body=%s,version=version+1
+               WHERE (scope_id,trial_id,name,version)=(%s,%s,%s,%s) RETURNING version""",
+            (query.value, *key, query.expected_version),
+        ).fetchone()
+    result = {"version": row[0]} if row else {"error": "version_conflict"}
+    db.execute(
+        "INSERT INTO agent_trial_effect(scope_id,task_id,call_id,trial_id,receipt) VALUES (%s,%s,%s,%s,%s)",
+        (scope_id, task_id, call_id, trial_id, Jsonb(result)),
+    )
+    return result
+
+
+def run(turn, scope, name, query, *, call_id=None):
     db = turn.db
     sid = scope.scope_id
     rid = int(turn.msg.resource_id)
@@ -241,6 +290,16 @@ def run(turn, scope, name, query):
             (sid, rid, sid, int(turn.msg.root_id)),
         ).fetchall()
         return {"messages": [body for (body,) in reversed(rows)]}
+    if (
+        name in ("recall", "remember")
+        and db.execute("SELECT to_regclass('public.agent_trial_memory')").fetchone()[0]
+    ):
+        (trial_id,) = db.execute(
+            "SELECT trial_id FROM resource WHERE (scope_id,resource_id)=(%s,%s)",
+            (sid, rid),
+        ).fetchone()
+        if trial_id is not None:
+            return _trial_memory(turn, trial_id, name, query, call_id)
     if name == "recall":
         row = db.execute(
             """SELECT body,version FROM native_memory

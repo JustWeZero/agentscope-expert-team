@@ -24,3 +24,11 @@ GRANT SELECT ON pending_writes,question TO aet_tasks;
 GRANT UPDATE(answer,closed_at) ON question TO aet_tasks;
 GRANT SELECT ON result_scope,result_activity TO aet_tasks;
 GRANT EXECUTE ON FUNCTION received_status() TO aet_tasks;
+
+GRANT SELECT,INSERT (scope_id,agent_id,draft_revision,mode,permissions),UPDATE (hidden_at) ON agent_trial TO aet_tasks;
+GRANT SELECT,INSERT (scope_id,trial_id,agent_id,draft_revision,mode,input_hash,approval_hash),UPDATE (scope_id)
+    ON agent_trial_plan TO aet_tasks;
+GRANT SELECT,INSERT (scope_id,key_hash,request_hash,plan_id,trial_id,root_id) ON agent_trial_receipt TO aet_tasks;
+GRANT SELECT ON agent_trial_index TO aet_tasks;
+GRANT EXECUTE ON FUNCTION freeze_trial_binding(bigint,bigint,bigint,jsonb,bytea,jsonb),
+    lock_trial_draft(bigint,bigint),trial_task_visible(bigint,bigint) TO aet_tasks;
