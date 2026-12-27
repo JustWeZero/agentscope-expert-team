@@ -271,11 +271,11 @@ P3-03 的普通新目标独立受理。P3-07 的定向补答沿用完整问题�
 
 ## 空间目录接口
 
-[三个中心](../../02-Design.md#工作空间共享的三个中心)按 P1-25、P2-14、P4-10 逐步接入。下列是拟建路由。服务端从认证上下文确定当前组织、空间和主体，不接受请求体指定其他所有者。Web 和业务 API 共用授权判定。
+[三个中心](../../02-Design.md#工作空间共享的三个中心)按 P1-25、P2-14、P4-10 逐步接入。模型和智能体定义已可使用。连接中心在 P4 接入。服务端从认证上下文确定当前组织、空间和主体，不接受请求体指定其他所有者。Web 和业务 API 共用授权判定。
 
 | 路径 | 可见内容和使用方式 |
 |---|---|
-| `/workspace/models` | 已发布的模型版本、供应商、协议、能力和可用状态。供主管及原生专家配置时引用 |
+| `/space-models` | 已发布的模型版本、供应商、协议、能力和可用状态。供主管及原生专家配置时引用 |
 | `/workspace/agent-connections` | 连接版本、外部协议、服务身份说明、技能或操作、模态、发送范围和核实能力。供外部专家绑定 |
 | `/workspace/agent-definitions` | 已发布的主管、原生或外部专家版本、职责、限制、依赖可用性及允许动作。供点名和候选选择 |
 
@@ -283,3 +283,29 @@ P3-03 的普通新目标独立受理。P3-07 的定向补答沿用完整问题�
 - 只有当前空间管理员可创建或修改共享资源。用 `POST` 创建，更新草稿须带 `If-Match`。验证连接、试跑共享草稿、查看影响、发布、停用和删除也须管理权限。管理响应也不回显凭据。管理写入带幂等键并记录审计。验证报告须匹配当前草稿和凭据版本。
 - 个人和空间草稿均以来源、资源号、版本引用允许的依赖。外部连接还须指定能力。提交任务只引用智能体发布版。平台在受理前解析并锁定[成员引用](database.md#空间资源和成员引用)，拒绝临时模型、目标地址或凭据覆盖。
 - 跨空间、不可见或已退出返回 `404`。普通成员管理共享项返回 `403`。旧草稿版本返回 `412`。重检失效、依赖停用或带引用删除返回 `409`，给出维护方和下一步。仍有成员资格的用户可查本人历史、收据及取消在途任务。
+
+管理员通过 `/workspace/agent-definitions` 创建原生专家和主管。`/{id}/draft` 的 GET 返回 ETag，PUT 携带 If-Match。创建、更新、命名发布、还原和停用使用幂等键。版本记录的 `impact` 列出引用该版的空间主管与个人引用数量。普通成员只能查看共享发布摘要，不能读管理员提示词和试跑结果。成员点名时采用 `/chat/targets` 返回的本人资源号和版本。默认主管依赖失效时，`default_unavailable` 提示显式选择其他版本。
+
+## 实例、消息和个人数据
+
+所有路径相对 `/api/v1`。任务根、实例、文件、事件等编号用十进制字符串传输。每次访问均限定在登录主体当前的空间，不能用旧链接越过撤权。
+
+| 调用 | 行为 |
+|---|---|
+| `GET /conversations/{id}/instances?resource_id=…&version=…` | 返回当前会话、角色和版本的实例。提交时可选择自动匹配、新建或指定实例。占用中的实例不可同时复用 |
+| `POST /tasks/{root}/guides`、`POST /tasks/{root}/follow-ups` | 固定任务、修订、尝试和停止代次。引导在原任务消费，追问在原任务成功收尾后另建根。消息键用于查回原收据 |
+| `GET /task-message-targets`、`GET /task-messages` | 查看本人的可投递地址和收件箱。按实例和来源事件去重，正文不复制成果 |
+| `/tasks/{root}/message-subscriptions`、`POST /tasks/{root}/messages` | 读取或更新订阅。支持发布、定向请求和按投递号回复。已读使用 `POST /task-messages/{delivery}/read`，不触发跟进 |
+| `GET /tasks/{root}/results` | 每个成果由原始事件和版本标识。4 KiB 以内可内联，正文和下载分别在 `/{artifact}/{version}/content` 与 `/{artifact}/{version}/download`。原有工具分段引用仍按工具结果号查询 |
+| `GET /files?root_id=…`、`/files/{root}/{file}` | 查询工作文件和版本记录。按固定版预览或下载。旧版写冲突返回 409 并保留修改。单文件删除留史，整会话删除回收对象 |
+| `GET /tasks/{root}/memory/access` | 当前角色的记忆读写与实例历史权限。记忆可跨本人同角色的实例检索，实例历史只能按原实例读取 |
+| `GET /tasks/{root}/memory`、`POST /tasks/{root}/memory` | 用 q、after、limit 搜索。写入携带消息键、key 和 expected_version，新建时版本为零。保存 value 或引用来源 artifact_id 与 version，更新正文不能解除来源限制 |
+| `GET /tasks/{root}/memory/history` | 按事件倒序返回已交付问答。下一页传 before。记忆与历史每页最多 50 条 |
+| `GET /tasks/{root}/graph` | 返回同会话有权查看的任务、尝试、依赖、委派、投递及最近 100 条可见事件。工具调用按尝试和调用编号关联 |
+| `POST /tasks/{root}/graph/stop` | 携带消息键、task_id、revision_no、attempt_no、stop_epoch 和 scope。attempt 停一次尝试，branch 沿委派关系取消，all 只停止所选根的活动任务 |
+| `GET /tasks/{root}/replay` | 首次读取固定 upper，续页带原 upper 与 after。limit 默认 50，上限 100。实时新增事件在重新打开回放后可见 |
+| `GET /tasks/{root}/replay/frame` | 指定 upper 与 at 重建当时的文件、成果和候选。每次重查访问权限，不补执行历史动作 |
+| `GET /usage` | account 为 formal 或 trial。可按本人的 root_id 筛选。每页 25 组。实报、估算和缺报分列，缓存与推理分项不再加到总量 |
+| `GET /usage/shared`、`GET /usage/shared/requests` | 当前空间管理员按共享模型资源号和版本汇总及对账。可限定供应商请求号。无会话、任务正文、提示词和凭据 |
+
+这些接口的权限边界、事件顺序和恢复示例见[任务消息](../../tests/P2-09/server/README.md)、[个人记忆与分账](../../tests/P2-10/README.md)和[任务关系图](../../tests/P2-11/web/README.md)。
