@@ -1,4 +1,6 @@
 #requires -Version 7.4
+param([switch]$PrepareOnly)
+
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $runtime = Join-Path $PSScriptRoot '.runtime'
@@ -15,6 +17,7 @@ try {
         throw "PostgreSQL 压缩包校验失败，请检查 $runtime"
     }
     tar -xf $archive
+    if ($PrepareOnly) { return }
     uv run --no-project --python 3.12 --with 'psycopg[binary]==3.3.11' "$PSScriptRoot/run.py" > replay.jsonl
     Get-Content -LiteralPath replay.jsonl -Tail 2
 } finally {

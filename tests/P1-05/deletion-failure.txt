@@ -1,0 +1,1 @@
+AssertionError: transfer-12 re-registered after deletion=True
