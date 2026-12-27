@@ -1,6 +1,6 @@
 # AgentScope 专家团队
 
-当前可在 PostgreSQL 上运行[首次设置、本地登录和空间选择](tests/P1-07/README.md)。[任务 API](docs/design/api.md#任务契约-v1) 支持提交、查收据、取快照、按游标读事件和取消。[P1-08](tests/P1-08/README.md) 记录固定版本的受理流程。[P1-09 隔离验证](tests/P1-09/README.md) 可启动独立调度服务与两个执行进程，复现竞争领取、过期接管、取消及限流。只运行执行资格探针，尚未接入真实专家推理。
+当前可在 PostgreSQL 上运行[首次设置、本地登录和空间选择](tests/P1-07/README.md)。[任务 API](docs/design/api.md#任务契约-v1) 支持提交、查收据、取快照、按游标读事件和取消。[P1-08](tests/P1-08/README.md) 记录固定版本的受理流程。[P1-09 隔离验证](tests/P1-09/README.md) 可启动独立调度服务与两个执行进程，复现竞争领取、过期接管、取消及限流。[P1-10 Sandbox](docs/design/sandbox.md) 增加独立执行池、受限 Shell、权限监测和故障回收。尚未接入真实专家推理。
 
 1. [需求规格](01-Requirements.md) 说明用户怎样直接使用专家或通过主管组织协作。
 2. [系统设计](02-Design.md) 定义任务模型、调度、权限、故障恢复和通用接入方案。
@@ -23,6 +23,22 @@ uv run --frozen uvicorn app.api:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
 打开 [本机入口](http://127.0.0.1:8000/)，输入所有者邮箱和密码，按页面提示填写安装密钥。密码须为 8 至 128 位，只能使用英文字母和数字，至少各一个。完成后进入公共空间。选中个人空间并退出，重新登录会回到该空间。安装完成后可移除服务端安装密钥。部署边界、恢复指引和 API 请求见[身份接口设计](docs/design/api.md)。
+
+## 运行 P1-10
+
+[独立执行池部署](deploy/runner/README.md) 列出镜像摘要、架构检查和启动命令。调度端使用 [0005 迁移](db/migrations/0005_sandbox.sql) 和独立的 SANDBOX_KEY。实验空间须显式选择 sandbox。探针仅用于既有验证，不能代领 Sandbox 任务。无兼容健康端时新请求返回 503，保留查询、同键重放和取消。
+
+[隔离复现](tests/P1-10/README.md) 从临时空库启动独立控制面、调度与执行进程。需预先缓存固定摘要的 Linux 镜像和本地 PostgreSQL 测试包。无需修改手动验证环境或加载 .env。两种架构分开运行。
+
+```powershell
+$env:P110_ARCH = 'amd64'
+uv run --frozen python tests/P1-10/run.py
+$env:P110_ARCH = 'arm64'
+uv run --frozen python tests/P1-10/run.py
+Remove-Item Env:P110_ARCH
+```
+
+恢复实验只复制经过归属和摘要校验的工作文件。模型网关、正式检查点、Agent 推理和变量授权分别留给 P1-11、P1-12、P1-13 和 P1-21。
 
 ## 保留的工程设置
 

@@ -1,0 +1,263 @@
+"""PID 1 in a disposable Linux sandbox, started via python -I -u -c."""
+
+import base64
+import errno
+import hashlib
+import json
+import os
+import signal
+import stat
+import subprocess
+import sys
+from contextlib import contextmanager
+from pathlib import Path
+
+CGROUP = Path("/sys/fs/cgroup")
+LIMITS = {"cpu.max": "50000 100000", "memory.max": "100663296", "pids.max": "32"}
+MAX_FILE = 256 * 1024
+MAX_LINE = 352 * 1024
+
+
+def require(condition):
+    if not condition:
+        raise ValueError
+
+
+def usage():
+    cpu = dict(line.split() for line in (CGROUP / "cpu.stat").read_text().splitlines())
+    return {
+        "memory_peak_B": int((CGROUP / "memory.peak").read_text()),
+        "cpu_us": int(cpu["usage_usec"]),
+        "pids": int((CGROUP / "pids.current").read_text()),
+    }
+
+
+def check_storage():
+    report = {"mounts": []}
+    for path in ("/root-write", "/etc/write"):
+        try:
+            with open(path, "xb"):
+                raise ValueError
+        except OSError as exc:
+            require(exc.errno == errno.EROFS)
+            report[path] = exc.errno
+
+    sizes = {"/work": 4 * 1024**2, "/tmp": 2 * 1024**2}
+    for line in Path("/proc/mounts").read_text().splitlines():
+        _, path, kind, options, *_ = line.split()
+        if path not in sizes:
+            require(
+                path in ("/", "/etc/hosts", "/etc/hostname", "/etc/resolv.conf")
+                or path.split("/")[1] in ("proc", "sys", "dev")
+            )
+            continue
+        require(kind == "tmpfs")
+        require({"rw", "noexec", "nodev", "nosuid"} <= set(options.split(",")))
+        info = os.stat(path)
+        require(
+            info.st_uid == info.st_gid == 65532 and stat.S_IMODE(info.st_mode) == 0o700
+        )
+        fs = os.statvfs(path)
+        require(fs.f_blocks * fs.f_frsize == sizes.pop(path))
+        report["mounts"].append(line)
+        probe = Path(path, ".noexec")
+        with probe.open("xb") as output:
+            output.write(b"#!/bin/sh\nexit 0\n")
+        probe.chmod(0o700)
+        try:
+            subprocess.run([probe], check=True, timeout=1)
+            raise ValueError
+        except OSError as exc:
+            require(exc.errno == errno.EACCES)
+            report["noexec"] = exc.errno
+        finally:
+            probe.unlink()
+    require(not sizes)
+    return report
+
+
+def ready(arch):
+    require(os.getpid() == 1 and sys.platform == "linux")
+    machine = os.uname().machine
+    require(machine == {"amd64": "x86_64", "arm64": "aarch64"}[arch])
+    require(os.getuid() == os.geteuid() == os.getgid() == os.getegid() == 65532)
+    require(set(os.getgroups()) <= {65532})
+    status = dict(
+        line.split(":", 1)
+        for line in Path("/proc/self/status").read_text().splitlines()
+    )
+    for cap in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"):
+        require(int(status[cap], 16) == 0)
+    require(int(status["NoNewPrivs"]) == 1 and int(status["Seccomp"]) == 2)
+    limits = {key: (CGROUP / key).read_text().strip() for key in LIMITS}
+    require(limits == LIMITS and int((CGROUP / "memory.swap.max").read_text()) == 0)
+    require(os.getcwd() == "/work" and not os.listdir(".") and not os.listdir("/tmp"))
+    require(os.listdir("/sys/class/net") == ["lo"])
+    require(not os.path.lexists("/var/run/docker.sock"))
+    require(
+        os.environ.keys()
+        <= {
+            "PATH",
+            "HOME",
+            "HOSTNAME",
+            "LANG",
+            "GPG_KEY",
+            "PYTHON_VERSION",
+            "PYTHON_SHA256",
+            "AET_INSTANCE",
+        }
+    )
+    require(len(os.environ.get("AET_INSTANCE", "").encode()) <= 256)
+    return {
+        "machine": machine,
+        "python": sys.version.split()[0],
+        "uid": os.getuid(),
+        "gid": os.getgid(),
+        "caps": int(status["CapEff"], 16),
+        "nnp": int(status["NoNewPrivs"]),
+        "seccomp": int(status["Seccomp"]),
+        "cwd": os.getcwd(),
+        "files": os.listdir("."),
+        "tmp": os.listdir("/tmp"),
+        "interfaces": os.listdir("/sys/class/net"),
+        "socket": False,
+        "env": sorted(os.environ),
+        "namespaces": {
+            key: os.readlink("/proc/self/ns/" + key)
+            for key in ("pid", "mnt", "net", "ipc")
+        },
+        "limits": limits,
+        "load": Path("/proc/loadavg").read_text().strip(),
+        **check_storage(),
+        **usage(),
+    }
+
+
+@contextmanager
+def work_file(path, create=False):
+    require(len(path.encode()) <= 256 and path.isprintable())
+    require("\\" not in path and ":" not in path)
+    parts = path.split("/")
+    require(len(parts) <= 16 and not {"", ".", ".."}.intersection(parts))
+    directory = os.O_DIRECTORY | os.O_NOFOLLOW
+    parent = os.open(".", directory)
+    try:
+        for part in parts[:-1]:
+            if create:
+                try:
+                    os.mkdir(part, 0o700, dir_fd=parent)
+                except FileExistsError:
+                    pass
+            child = os.open(part, directory, dir_fd=parent)
+            os.close(parent)
+            parent = child
+        flags = os.O_RDWR | os.O_CREAT if create else os.O_RDONLY
+        fd = os.open(
+            parts[-1], flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=parent
+        )
+    finally:
+        os.close(parent)
+    try:
+        info = os.fstat(fd)
+        require(
+            stat.S_ISREG(info.st_mode)
+            and info.st_nlink == 1
+            and info.st_size <= MAX_FILE
+        )
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def shell(script, stdin=subprocess.DEVNULL):
+    output = subprocess.check_output(
+        ["/bin/sh", "-euc", script],
+        stdin=stdin,
+        stderr=subprocess.DEVNULL,
+        env={
+            "PATH": "/usr/bin:/bin",
+            "AET_INSTANCE": os.environ.get("AET_INSTANCE", ""),
+        },
+        timeout=1,
+    )
+    require(len(output) <= 256)
+    return output.decode().removesuffix("\n")
+
+
+def command(request):
+    match request:
+        case {"op": "write", "path": str(path), "data": str(data)} if len(request) == 3:
+            payload = base64.b64decode(data, validate=True)
+            require(len(payload) <= MAX_FILE)
+            with work_file(path, create=True) as fd:
+                # Truncate only after fstat has ruled out hard links.
+                require(os.write(fd, payload) == len(payload))
+                os.ftruncate(fd, len(payload))
+                os.lseek(fd, 0, os.SEEK_SET)
+                content = os.read(fd, MAX_FILE + 1)
+            require(content == payload)
+            return {
+                "bytes": len(content),
+                "sha256": hashlib.sha256(content).hexdigest(),
+                "head": base64.b64encode(content[:16]).decode(),
+                **usage(),
+            }
+        case {"op": "read", "path": str(path)} if len(request) == 2:
+            with work_file(path) as fd:
+                content = os.read(fd, MAX_FILE + 1)
+                require(len(content) == os.fstat(fd).st_size <= MAX_FILE)
+            return {"data": base64.b64encode(content).decode()}
+        case {"op": "shell", "command": "pwd"} if len(request) == 2:
+            return {"stdout": shell("pwd")}
+        case {"op": "shell", "command": "instance"} if len(request) == 2:
+            return {"stdout": shell('printf %s "$AET_INSTANCE"')}
+        case {"op": "shell", "command": "sha256", "path": str(path)} if (
+            len(request) == 3
+        ):
+            with work_file(path) as fd:
+                digest = shell("exec sha256sum", fd).removesuffix("  -")
+            require(len(digest) == 64)
+            return {"stdout": digest}
+        case _:
+            raise ValueError
+
+
+def unique_object(pairs):
+    obj = dict(pairs)
+    require(len(pairs) == len(obj))
+    return obj
+
+
+def main():
+    signal.signal(signal.SIGALRM, lambda *_: os._exit(124))
+    signal.setitimer(signal.ITIMER_REAL, 10)
+    (arch,) = sys.argv[1:]
+    print(json.dumps(ready(arch)), flush=True)
+    active = False
+    while line := sys.stdin.buffer.readline(MAX_LINE + 1):
+        if len(line) > MAX_LINE or not line.endswith(b"\n"):
+            print('{"error":"denied"}', flush=True)
+            return
+        try:
+            request = json.loads(line.decode(), object_pairs_hook=unique_object)
+            require(isinstance(request, dict))
+            if request.get("op") == "ping":
+                require(request.keys() == {"op", "ttl"})
+                ttl = request["ttl"]
+                require(type(ttl) in (int, float) and 0 < ttl <= 5)
+                signal.setitimer(signal.ITIMER_REAL, ttl)
+                active = True
+                result = {"ok": True}
+            else:
+                require(active)
+                result = command(request)
+        except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
+            result = {"error": "denied"}
+        print(json.dumps(result, separators=(",", ":")), flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        os._exit(1)

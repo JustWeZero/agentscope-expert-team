@@ -6,6 +6,7 @@ import secrets
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from hashlib import sha256
+from queue import Empty, Full, LifoQueue
 from threading import Event, Thread
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -16,7 +17,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError
 
 from app.scheduler import queue
-from contracts.worker import Hello, Offer, Ticket, Welcome
+from contracts.worker import Hello, Offer, SandboxGrant, Ticket, Welcome
 
 log = logging.getLogger("uvicorn.error")
 
@@ -37,12 +38,23 @@ def _bearer(
     return auth.credentials
 
 
-def create_app(dsn: str, key: str, *, health: float = 15, lease: float = 30) -> FastAPI:
+def create_app(
+    dsn: str,
+    key: str,
+    *,
+    sandbox_key: str | None = None,
+    health: float = 15,
+    lease: float = 30,
+) -> FastAPI:
     ttl = timedelta(seconds=health)
     duration = timedelta(seconds=lease)
     if not dsn.strip() or not key.strip() or min(ttl, duration) <= timedelta():
         raise ValueError("Missing scheduler configuration or invalid duration")
+    if sandbox_key and sandbox_key.strip() == key.strip():
+        raise ValueError("Sandbox and probe keys must be distinct")
+    keys = {"probe": key, "sandbox": sandbox_key}
     interval = min(health, lease) / 3
+    idle_checks: LifoQueue[psycopg.Connection] = LifoQueue(maxsize=4)
 
     def connect():
         return psycopg.connect(
@@ -75,6 +87,8 @@ def create_app(dsn: str, key: str, *, health: float = 15, lease: float = 30) -> 
         finally:
             stop.set()
             thread.join(5)
+            while not idle_checks.empty():
+                idle_checks.get_nowait().close()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -83,14 +97,26 @@ def create_app(dsn: str, key: str, *, health: float = 15, lease: float = 30) -> 
         body: Annotated[Hello, Depends(_body(Hello))],
         secret: Annotated[str, Depends(_bearer)],
     ) -> Welcome:
-        if not secrets.compare_digest(secret.encode(), key.encode()):
+        expected = keys[body.isolation]
+        if (
+            not expected
+            or not expected.strip()
+            or not secrets.compare_digest(secret.encode(), expected.encode())
+        ):
             raise HTTPException(401)
         token = secrets.token_urlsafe(32)
         holder = uuid4()
-        with connect() as db:
-            db.execute(
-                """INSERT INTO executor(holder,token_hash,v,capability,isolation,expires_at)
-                   VALUES (%s,%s,%s,%s,%s,clock_timestamp()+%s)""",
+        with connect() as db, db.transaction():
+            if body.isolation == "sandbox":
+                db.execute(
+                    """DELETE FROM executor WHERE pool_id=%s AND slot_id=%s
+                       AND expires_at<=clock_timestamp()""",
+                    (body.pool_id, body.slot_id),
+                )
+            registered = db.execute(
+                """INSERT INTO executor(holder,token_hash,v,capability,isolation,expires_at,pool_id,slot_id)
+                   VALUES (%s,%s,%s,%s,%s,clock_timestamp()+%s,%s,%s)
+                   ON CONFLICT (pool_id,slot_id) DO NOTHING""",
                 (
                     holder,
                     sha256(token.encode()).digest(),
@@ -98,21 +124,28 @@ def create_app(dsn: str, key: str, *, health: float = 15, lease: float = 30) -> 
                     body.capability,
                     body.isolation,
                     ttl,
+                    body.pool_id,
+                    body.slot_id,
                 ),
-            )
+            ).rowcount
+            if not registered:
+                raise HTTPException(409, "slot already registered")
         return Welcome(holder=holder, token=token, interval=interval)
+
+    def authenticate(db: psycopg.Connection, token: str) -> UUID:
+        row = db.execute(
+            """SELECT holder FROM executor WHERE token_hash=%s
+               AND expires_at>clock_timestamp() AND v=1 AND capability='direct'
+               AND isolation IN ('probe','sandbox')""",
+            (sha256(token.encode()).digest(),),
+        ).fetchone()
+        if not row:
+            raise HTTPException(401)
+        return row[0]
 
     def session(token: Annotated[str, Depends(_bearer)]):
         with connect() as db:
-            row = db.execute(
-                """SELECT holder FROM executor WHERE token_hash=%s
-                   AND expires_at>clock_timestamp() AND v=1 AND capability='direct'
-                   AND isolation='probe'""",
-                (sha256(token.encode()).digest(),),
-            ).fetchone()
-            if not row:
-                raise HTTPException(401)
-            yield db, row[0]
+            yield db, authenticate(db, token)
 
     Session = Annotated[tuple[psycopg.Connection, UUID], Depends(session)]
     Reply = Annotated[Ticket, Depends(_body(Ticket))]
@@ -131,6 +164,13 @@ def create_app(dsn: str, key: str, *, health: float = 15, lease: float = 30) -> 
                     (ttl, holder),
                 ).rowcount
             )
+
+    @app.post("/retire")
+    def retire(client: Session) -> bool:
+        db, holder = client
+        return bool(
+            db.execute("DELETE FROM executor WHERE holder=%s", (holder,)).rowcount
+        )
 
     @app.post("/offer")
     def offer(client: Session, wait: bool = False) -> Offer | None:
@@ -159,6 +199,29 @@ def create_app(dsn: str, key: str, *, health: float = 15, lease: float = 30) -> 
     def renew(body: Reply, client: Session) -> bool:
         return queue.apply(*client, body, "renew")
 
+    @app.post("/sandbox/check")
+    def check(
+        body: Reply, token: Annotated[str, Depends(_bearer)]
+    ) -> SandboxGrant | None:
+        # This high-frequency endpoint never issues LISTEN. Only reuse idle
+        # connections, never sessions, scopes, lease decisions or transactions.
+        try:
+            db = idle_checks.get_nowait()
+        except Empty:
+            db = connect()
+        try:
+            grant = queue.check(db, authenticate(db, token), body)
+            if db.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
+                raise RuntimeError("unfinished sandbox check transaction")
+        except BaseException:
+            db.close()
+            raise
+        try:
+            idle_checks.put_nowait(db)
+        except Full:
+            db.close()
+        return grant
+
     @app.post("/finish")
     def finish(body: Reply, client: Session) -> bool:
         return queue.apply(*client, body, "finish")
@@ -167,4 +230,8 @@ def create_app(dsn: str, key: str, *, health: float = 15, lease: float = 30) -> 
 
 
 def factory() -> FastAPI:
-    return create_app(os.environ["SCHEDULER_DATABASE_URL"], os.environ["WORKER_KEY"])
+    return create_app(
+        os.environ["SCHEDULER_DATABASE_URL"],
+        os.environ["WORKER_KEY"],
+        sandbox_key=os.environ.get("SANDBOX_KEY"),
+    )

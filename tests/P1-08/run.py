@@ -75,7 +75,11 @@ def upgrade(db, emit):
         assert state == ([1, 2], False)
         emit("migration_rollback", sqlstate=exc.sqlstate, history_and_message=state)
     db.execute("DROP EVENT TRIGGER interrupt; DROP FUNCTION interrupt()")
-    assert migrate.migrate(db) == ["0003_revision_message.sql", "0004_dispatch.sql"]
+    assert migrate.migrate(db) == [
+        "0003_revision_message.sql",
+        "0004_dispatch.sql",
+        "0005_sandbox.sql",
+    ]
     assert migrate.migrate(db) == []
     emit(
         "migration_retry",

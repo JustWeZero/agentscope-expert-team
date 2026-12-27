@@ -1,14 +1,21 @@
 """Dispatch and lease transactions for the trusted scheduler."""
 
 from datetime import datetime, timedelta
-from typing import Literal
+from typing import Literal, NamedTuple
 from uuid import UUID
 
 from psycopg import Connection
 
 from app.storage import Lease, Scope, lock_lease, scoped
 from contracts.tasks import ExecutionMessage
-from contracts.worker import Offer, Ticket
+from contracts.worker import Offer, SandboxGrant, Ticket
+
+
+class _Current(NamedTuple):
+    message: ExecutionMessage
+    epoch: int
+    due: datetime | None
+    conversation_id: int
 
 
 def _scope(db: Connection, scope_id: str) -> Scope:
@@ -24,31 +31,36 @@ def _scope(db: Connection, scope_id: str) -> Scope:
 
 def _lock_slot(db: Connection, scope: Scope, holder: UUID) -> None:
     row = db.execute(
-        """SELECT run_limit FROM queue_policy
-           WHERE org_id=%s AND workspace_id=%s AND isolation='probe' FOR UPDATE""",
+        """SELECT run_limit,isolation FROM queue_policy
+           WHERE org_id=%s AND workspace_id=%s AND isolation IN ('probe','sandbox') FOR UPDATE""",
         (scope.org_id, scope.workspace_id),
     ).fetchone()
     if not row:
         raise PermissionError
-    db.execute("SELECT holder FROM executor WHERE holder=%s FOR UPDATE", (holder,))
+    run_limit, isolation = row
+    if not db.execute(
+        "SELECT holder FROM executor WHERE holder=%s AND isolation=%s FOR UPDATE",
+        (holder, isolation),
+    ).fetchone():
+        raise PermissionError
     busy, running = db.execute(
         """SELECT count(*) FILTER (WHERE holder=%s),
                   count(*) FILTER (WHERE org_id=%s AND workspace_id=%s)
            FROM active_leases""",
         (str(holder), scope.org_id, scope.workspace_id),
     ).fetchone()
-    if busy or running >= row[0]:
+    if busy or running >= run_limit:
         raise PermissionError
 
 
 def _current(
     db: Connection, scope: Scope, task_id: int, *, owned: bool = False
-) -> tuple[ExecutionMessage, int, datetime | None]:
+) -> _Current:
     row = db.execute(
         """
         SELECT t.root_id,t.revision_no,t.attempt_no,t.stop_epoch,b.event_id,
                b.action_version,t.resource_id,t.version,v.binding_ref,t.lease_epoch,
-               t.due
+               t.due,r.conversation_id
         FROM task t JOIN root_task r USING(scope_id,root_id,revision_no,stop_epoch)
         JOIN attempt a USING(scope_id,task_id,attempt_no)
         JOIN outbox b USING(scope_id,task_id,attempt_no)
@@ -79,6 +91,7 @@ def _current(
         binding,
         epoch,
         due,
+        conversation_id,
     ) = row
     message = ExecutionMessage(
         v=1,
@@ -95,21 +108,22 @@ def _current(
         version=ver,
         binding_ref=binding,
     )
-    return message, epoch, due
+    return _Current(message, epoch, due, conversation_id)
 
 
 def _check_deadline(
     db: Connection, scope: Scope, holder: UUID, due: datetime | None = None
-) -> None:
-    valid = db.execute(
-        """SELECT 1 FROM executor x JOIN queue_policy p USING(isolation)
-           WHERE x.holder=%s AND x.v=1 AND x.capability='direct' AND x.isolation='probe'
-             AND p.org_id=%s AND p.workspace_id=%s
-             AND least(x.expires_at, %s::timestamptz)>clock_timestamp()""",
-        (holder, scope.org_id, scope.workspace_id, due),
+) -> tuple[str, float]:
+    row = db.execute(
+        """SELECT x.isolation,least(x.expires_at, %s::timestamptz)-clock_timestamp()
+           FROM executor x JOIN queue_policy p USING(isolation)
+           WHERE x.holder=%s AND x.v=1 AND x.capability='direct'
+             AND x.isolation IN ('probe','sandbox') AND p.org_id=%s AND p.workspace_id=%s""",
+        (due, holder, scope.org_id, scope.workspace_id),
     ).fetchone()
-    if not valid:
+    if not row or row[1] <= timedelta():
         raise PermissionError
+    return row[0], row[1].total_seconds()
 
 
 def _event_key(offer: Offer, kind: str) -> tuple:
@@ -147,20 +161,24 @@ def scan(db: Connection, holder: UUID) -> Offer | None:
     candidates = db.execute(
         """SELECT scope_id,org_id,workspace_id,principal_id,task_id
            FROM scheduler_candidates JOIN queue_policy USING(org_id,workspace_id)
+           JOIN executor x USING(isolation)
            LEFT JOIN (SELECT org_id,workspace_id,count(*) AS running FROM active_leases
                       GROUP BY org_id,workspace_id) slots USING(org_id,workspace_id)
-           WHERE action='dispatch' AND isolation='probe' AND coalesce(running,0)<run_limit
+           WHERE action='dispatch' AND x.holder=%s AND x.isolation IN ('probe','sandbox')
+             AND coalesce(running,0)<run_limit
              AND NOT EXISTS (SELECT FROM active_leases WHERE holder=%s)
            ORDER BY eligible_at,task_id""",
-        (str(holder),),
+        (holder, str(holder)),
     ).fetchall()
     for s, org, workspace, principal, task in candidates:
         scope = Scope(s, org, workspace, principal)
         try:
             with scoped(db, scope):
                 _lock_slot(db, scope, holder)
-                msg, epoch, _ = _current(db, scope, task)
-                offer = Offer(message=msg, lease_epoch=str(epoch + 1))
+                current = _current(db, scope, task)
+                offer = Offer(
+                    message=current.message, lease_epoch=str(current.epoch + 1)
+                )
                 if not _recorded(db, offer, "task.transmitted"):
                     _event(db, offer, "task.transmitted")
                 _check_deadline(db, scope, holder)
@@ -178,14 +196,14 @@ def claim(
         scope = _scope(db, msg.scope_id)
         with scoped(db, scope):
             _lock_slot(db, scope, holder)
-            actual, epoch, old_due = _current(db, scope, int(msg.task_id))
+            current = _current(db, scope, int(msg.task_id))
             if (
-                actual != msg
-                or epoch + 1 != int(offer.lease_epoch)
+                current.message != msg
+                or current.epoch + 1 != int(offer.lease_epoch)
                 or not _recorded(db, offer, "task.transmitted")
             ):
                 return None
-            if old_due is None:
+            if current.due is None:
                 count = db.execute(
                     """UPDATE outbox SET consumed_at=clock_timestamp()
                        WHERE scope_id=%s AND task_id=%s AND attempt_no=%s AND action='dispatch'
@@ -213,32 +231,62 @@ def claim(
         return None
 
 
-def apply(
-    db: Connection,
-    holder: UUID,
-    ticket: Ticket,
-    action: Literal["start", "renew", "finish"],
-) -> bool:
+def _owned(db: Connection, scope: Scope, holder: UUID, ticket: Ticket) -> _Current:
     if holder != ticket.holder:
-        return False
+        raise PermissionError
     offer = ticket.offer
     msg = offer.message
-    key = int(msg.scope_id), int(msg.task_id)
     token = Lease(
-        *key,
+        scope.scope_id,
+        int(msg.task_id),
         msg.attempt_no,
         msg.revision_no,
         int(msg.stop_epoch),
         int(offer.lease_epoch),
         str(holder),
     )
+    lock_lease(db, token)
+    current = _current(db, scope, token.task_id, owned=True)
+    if current.message != msg or current.epoch != token.lease_epoch:
+        raise PermissionError
+    return current
+
+
+def check(db: Connection, holder: UUID, ticket: Ticket) -> SandboxGrant | None:
+    try:
+        scope = _scope(db, ticket.offer.message.scope_id)
+        with scoped(db, scope):
+            current = _owned(db, scope, holder, ticket)
+            if not _recorded(db, ticket.offer, "task.started"):
+                return None
+            isolation, remaining = _check_deadline(db, scope, holder, current.due)
+            if isolation != "sandbox":
+                return None
+            return SandboxGrant(
+                org_id=str(scope.org_id),
+                workspace_id=str(scope.workspace_id),
+                principal_id=str(scope.principal_id),
+                conversation_id=str(current.conversation_id),
+                instance_id=current.message.task_id,
+                remaining=remaining,
+            )
+    except PermissionError:
+        return None
+
+
+def apply(
+    db: Connection,
+    holder: UUID,
+    ticket: Ticket,
+    action: Literal["start", "renew", "finish"],
+) -> bool:
+    offer = ticket.offer
+    msg = offer.message
+    key = int(msg.scope_id), int(msg.task_id)
     try:
         scope = _scope(db, msg.scope_id)
         with scoped(db, scope):
-            lock_lease(db, token)
-            actual, epoch, due = _current(db, scope, token.task_id, owned=True)
-            if actual != msg or epoch != token.lease_epoch:
-                return False
+            current = _owned(db, scope, holder, ticket)
             if action == "start":
                 if not _event(db, offer, "task.started"):
                     return False
@@ -264,7 +312,7 @@ def apply(
                     raise PermissionError
             else:
                 return False
-            _check_deadline(db, scope, holder, due)
+            _check_deadline(db, scope, holder, current.due)
             return True
     except PermissionError:
         return False

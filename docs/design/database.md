@@ -106,3 +106,9 @@ erDiagram
 - [任务角色](../../db/task_grants.sql)仅通过固定搜索路径的 admission_status 读取本空间健康与容量判断。专用[调度角色](../../db/scheduler_grants.sql)通过 scheduler_scope、scheduler_candidates 和 active_leases 发现范围、待处理动作和占用。三个视图均不返回正文、凭据或登录会话。受信调度进程在 scoped 内重查实际行，执行进程只通过[私有协议](executor.md)操作。
 
 策略不能跨空间改绑。有策略的空间须先删除策略再删除空间。会话删除仍沿原级联移除事件、任务与对应发件，不影响独立进程登记。见[迁移回滚、权限和并发验收](../../tests/P1-09/README.md)。
+
+## P1-10 物理槽登记
+
+[0005](../../db/migrations/0005_sandbox.sql) 为 executor 增加 pool_id、slot_id。sandbox 行两列必须都有值，其他类型均为空，原探针登记保留。唯一键 (pool_id, slot_id) 使同一物理槽不能登记为多个健康端。握手只清理同一槽已过期的登记，再尝试插入。冲突拒绝，不替换仍有效的持有者。/retire 只按本次认证持有者删除登记。active_leases 继续由有效任务行导出。物理环境是否存在须另查运行时。
+
+admission_status 保留原函数权限，允许与策略一致的 direct/probe 或 direct/sandbox。调度发现、领取与提交都要求隔离类型匹配。/sandbox/check 先绑定真实 Scope、执行 lock_execution，再核对本代派发消息及启动事件。验票不写任务、事件或发件。见[升级和故障验证](../../tests/P1-10/README.md)。
