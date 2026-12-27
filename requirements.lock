@@ -213,6 +213,7 @@ cryptography==51.0.1 \
     --hash=sha256:f6fd4281d300fcdae8e26c8de037ad750eebba51a167199542d3b231992945eb \
     --hash=sha256:fe98363c62de07fa9ac1644432df4981eeefede15d14284b75dd365493b0a4dd
     # via
+    #   agentscope-expert-team
     #   dashscope
     #   pyjwt
 dashscope==2.1.7 \
