@@ -258,6 +258,18 @@ def claim(
         return None
 
 
+def _lock_dispatch(db: Connection, scope_id: int, task_id: int) -> None:
+    # Match claim and cancellation: task before root. Wait for an in-flight
+    # save here so the SKIP LOCKED dispatch lookup can use a fresh snapshot.
+    # Two sibling tasks must not both hold lock_execution's shared root lock
+    # before requesting its upgrade in _current_query.
+    db.execute(
+        """SELECT FROM task t JOIN root_task r USING(scope_id,root_id)
+           WHERE t.scope_id=%s AND t.task_id=%s FOR UPDATE OF t,r""",
+        (scope_id, task_id),
+    )
+
+
 def _owned(db: Connection, scope: Scope, holder: UUID, ticket: Ticket) -> _Current:
     if holder != ticket.holder:
         raise PermissionError
@@ -272,6 +284,7 @@ def _owned(db: Connection, scope: Scope, holder: UUID, ticket: Ticket) -> _Curre
         int(offer.lease_epoch),
         str(holder),
     )
+    _lock_dispatch(db, scope.scope_id, token.task_id)
     lock_lease(db, token)
     current = _current(db, scope, token.task_id, owned=True)
     if current.message != msg or current.epoch != token.lease_epoch:
@@ -307,14 +320,13 @@ def _fence(db: Connection, holder: UUID, ticket: Ticket, read=None):
                FOR SHARE OF m,x""",
             (scope_id, holder),
         )
-        # lock_execution waits for an in-flight save on the task. The next
-        # query re-reads its attempt and dispatch using a fresh snapshot.
+        _lock_dispatch(db, scope_id, task_id)
         lease = db.execute(
             "SELECT holder FROM lock_execution(%s,%s)", (scope_id, task_id)
         )
         cursor = _current_query(db, scope_id, task_id, True)
         result = db.execute(*read) if read is not None else None
-        # Policy can change while lock_execution waits. Recheck isolation in
+        # Policy can change while waiting for locks. Recheck isolation in
         # the final snapshot, including on the read-only delivery path.
         started = db.execute(
             """SELECT 1 FROM event e JOIN executor x ON x.holder=%s
