@@ -3,10 +3,15 @@ import { onMounted, ref, watch } from 'vue'
 import { CircleAlert, LoaderCircle, RefreshCw } from 'lucide-vue-next'
 import AccessForm from './setup/AccessForm.vue'
 import Conversation from './conversation/Conversation.vue'
+import Replay from './replay/Replay.vue'
 
 const page = ref({ view: 'loading' })
 const heading = ref(null)
 const policy = ref(null)
+function replayTarget() {
+  const root = new URLSearchParams(location.search).get('replay')
+  return /^[1-9]\d{0,18}$/.test(root) && BigInt(root) < 2n ** 63n ? root : null
+}
 const titles = {
   loading: '正在检查系统状态',
   setup: '首次设置',
@@ -51,12 +56,15 @@ function home(user) {
   if (!user.workspaces.some(space => space.workspace_id === user.workspace_id)) throw new Error()
   const url = new URL(location.href)
   if (url.searchParams.has('workspace')) {
-    if (url.searchParams.get('workspace') !== user.workspace_id) url.searchParams.delete('task')
+    if (url.searchParams.get('workspace') !== user.workspace_id) {
+      url.searchParams.delete('task')
+      url.searchParams.delete('replay')
+    }
     url.searchParams.delete('workspace')
     history.replaceState(null, '', url)
   }
   return {
-    view: 'home', user,
+    view: 'home', user, replay: replayTarget(),
     request: (path, body, key, method, options) => request(path, body, key, method, user, options),
   }
 }
@@ -199,6 +207,13 @@ onMounted(() => run('check'))
           :pending="!!page.pending"
           @submit="run(page.view, $event)"
           @switch="page = { view: $event }"
+        />
+        <Replay
+          v-else-if="page.view === 'home' && page.replay"
+          :key="[page.user.principal_id, page.user.workspace_id, page.replay].join('-')"
+          :root="page.replay"
+          :request="page.request"
+          @expired="run('check')"
         />
         <Conversation
           v-else-if="page.view === 'home'"
