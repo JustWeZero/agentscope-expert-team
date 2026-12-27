@@ -35,6 +35,10 @@ async function request(path, body, key, method = body ? 'POST' : 'GET', user, op
     body: body ? JSON.stringify(body) : undefined,
   })
   if (response.status === 204) return
+  if (response.ok && options.as === 'text') {
+    return { text: await response.text(), truncated: response.headers.get('X-Truncated') === 'true' }
+  }
+  if (response.ok && options.as === 'blob') return response.blob()
   const data = await response.json()
   if (!response.ok) {
     if (!data?.error?.code || typeof data.error.message !== 'string') throw new Error()

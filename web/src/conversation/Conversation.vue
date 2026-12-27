@@ -6,6 +6,7 @@ import {
 } from 'lucide-vue-next'
 import Workspace from '../login/Workspace.vue'
 import WorkspaceName from '../login/WorkspaceName.vue'
+import WorkFiles from '../files/WorkFiles.vue'
 import SpacePanel from '../spaces/SpacePanel.vue'
 import KeyManager from '../keys/KeyManager.vue'
 import VariableManager from '../variables/VariableManager.vue'
@@ -477,6 +478,7 @@ onBeforeUnmount(() => {
       </div>
     </nav>
     <div class="identity">
+      <WorkFiles :space="space" :root="task?.root_id" :request="request" :disabled="!!locked" @expired="clearAccess" />
       <AgentCenter :space="space" :request="request" :disabled="!!locked" @expired="clearAccess" @changed="modelChanged" />
       <ModelCenter :space="space" :request="request" :disabled="!!locked" @expired="clearAccess"
         @bound="modelChanged" @disabled="modelChanged" />
