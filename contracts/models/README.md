@@ -1,6 +1,6 @@
 # 固定模型调用、请求登记与工具回填
 
-P1-11 发布预置定义，P1-13 接入原生专家。网关接受携带同一会话历史的 Chat Completions 的流式或非流式响应。个人连接导入、管理和完整多供应商验收留给 P1-20。依据[系统设计](../../02-Design.md)、[执行资格](../../docs/design/executor.md)、[AgentState](../../docs/decisions/agent-state.md)、[副作用边界](../../docs/decisions/operation.md)。
+P1-11 发布预置定义，P1-13 接入原生专家。P1-20 为相同的会话历史增加 Responses 适配。网关按固定协议接收流式或非流式响应。依据[系统设计](../../02-Design.md)、[执行资格](../../docs/design/executor.md)、[AgentState](../../docs/decisions/agent-state.md)、[副作用边界](../../docs/decisions/operation.md)。
 
 ## 发布与调用范围
 
@@ -9,9 +9,9 @@ P1-11 发布预置定义，P1-13 接入原生专家。网关接受携带同一�
 - 调用输入来自受信平台。独立认证的 holder 与现有 Ticket 经 execution 做发送前、交付前核验。只认已启动的 Sandbox，锁定本 Scope、任务、尝试、租约、修订、停止代次、发布版和当前授权。在事务外执行唯一一次调用。平台按 Scope、task_id、revision_no、call_path、request_no 唯一登记请求 UUID。step_no 只定位可恢复步骤。尝试号、租约代次变化不产生第二次资格。正在发送、未知、残缺、取消和已结束记录都不得自动重发。HTTP 等待期间撤权不承诺撤销已发请求，终态交付须复核。流片段只供暂态展示，不可作为可交付结果、步骤完成事件或工具执行权。
 - 请求 UUID 与供应商 HTTP 请求号、流生成 ID、工具调用 ID、外部逻辑操作号及回执各自独立。平台调用账本记录模式、请求号、资格与结果、用量及时间，不存输入输出、端点、凭据或原始错误。对端 ID 仅保留受限字符并防凭据反射。删除任务级联移除其调用记录。步骤正文归 P1-12，任务结果归平台事务。登记后进程死亡或数据库失败可留在发送中，保守地视为结果未知。
 
-## 自定义 Chat Completions 连接
+## 固定端点与 Chat Completions 选项
 
-部署方把批准的 HTTPS Base URL 交给 [chat_endpoint](../../app/models/broker.py)。例如 `https://models.example.org/api/v1/` 对应 `/api/v1/chat/completions`。凭据使用独立的 SecretStr 和版本 UUID。Model ID 按原文发送和校验。Broker 的 `allowed_bases` 是另外注入的精确名单，未列出的地址拒绝。每次连接前检查域名解析的全部 IP 均为公网单播，固定首个地址并按原主机名检查证书。拒绝 URL 内凭据、查询、片段、路径跳转和重定向。固定的 DeepSeek 官方地址单列。为授权的本机实验另设 `local-vllm`，只允许显式配置的单个非特权端口与 `http://127.0.0.1:<port>/v1/chat/completions`。禁止以用户请求覆盖部署地址。
+部署方把批准的 HTTPS Base URL 交给 [model_endpoint](../../app/models/broker.py)。例如 `https://models.example.org/api/v1/` 按协议对应 `/api/v1/chat/completions` 或 `/api/v1/responses`。凭据使用独立的 SecretStr 和版本 UUID。Model ID 按原文发送和校验。Broker 的 `allowed_bases` 是另外注入的精确名单，未列出的地址拒绝。缺省解析器要求解析到的全部 IP 均为公网单播，固定首个地址并按原主机名检查证书。部署可为两种协议和验证流程注入相同的地址策略。拒绝 URL 内凭据、查询、片段、路径跳转和重定向。固定的 DeepSeek 官方地址单列。为授权的本机实验另设 `local-vllm`，只允许显式配置的单个非特权端口与 `http://127.0.0.1:<port>/v1` 下相应的协议端点。禁止以用户请求覆盖部署地址。
 
 | 绑定配置 | 请求 | 完成要求 |
 |---|---|---|
@@ -19,13 +19,19 @@ P1-11 发布预置定义，P1-13 接入原生专家。网关接受携带同一�
 | 仅开启 stream | 省略 stream_options | 同上 |
 | 两者均关闭 | stream=false，省略 stream_options | 单个 JSON 文档，唯一 assistant 消息和有效 finish_reason |
 
-选项更改会改变签名。可选参数被拒绝后保留原失败，不自动删参重试。仅 DeepSeek 发送 thinking。JSON 与 SSE 共用生成号、模型、工具参数和用量校验。JSON 的首帧计到读完整个响应体。旧版 Completions 的 prompt/text 结构及 Responses 的 input/output 事件不支持，也不回退到这些端点。[协议与现场证据](../../tests/P1-13/compat/README.md)
+选项更改会改变签名。可选参数被拒绝后保留原失败，不自动删参重试。仅 DeepSeek 发送 thinking。JSON 与 SSE 共用生成号、模型、工具参数和用量校验。JSON 的首帧计到读完整个响应体。旧版 Completions 的 prompt/text 结构不支持。[Chat 兼容证据](../../tests/P1-13/compat/README.md)
+
+## Responses 与连接验证
+
+连接固定 `protocol`、`stream`、温度、输出上限与推理强度。缺省参数的 Chat 保持旧指纹。Responses 关闭 `include_usage`，请求传 `store=false` 和完整 `input`，工具声明将 `name`、`description` 和 `parameters` 放在 function 项顶层。正文与调用可同时出现。以 `function_call.call_id` 配对 `function_call_output.call_id`，流分片的 `item_id` 单独归属于输出项。[适配器](../../app/models/responses.py)核对生成号、模型、输出序号、文本和参数分片、完成项与 `response.completed` 中的全量输出。非流式要求 JSON 中 `status=completed`。失败、截断、缺终帧和调用错配均停止。两协议不自动互换。
+
+[连接验证](../../app/models/protocol.py)发送固定的只读声明。首次回答必须恰好调用指定字段一次。验证器生成八位随机测试编号，原样携带调用和配对结果继续，核对第二次回复只有该编号。每次发送前后都重查权限。验证使用独立请求号，不计入用户任务账本。[回环及任务证据](../../tests/P1-20/protocol/README.md)
 
 ## 流与失败
 
 AgentScope 2.0.13 公开接口 ChatModelBase、OpenAIChatModel、ChatResponse、FinishedReason、ChatUsage、TextBlock、ToolCallBlock。ChatResponse.is_last 为真时表示累计内容。默认 finished_reason 为 COMPLETED，长度截断、过滤与中断须分别识别。usage=None 表示未知，不能补零。工具调用 id 与名称保持一致，input 为 JSON 字符串，按 index 拼接并检查对象完整性。网关保留通过校验的调用块，执行权由受信驱动逐次核验。
 
-[本地实测](../../tests/P1-11/probe.jsonl)中缺 finish_reason 出现 EOFError，有 stop 但缺 [DONE] 则仍然给出完成帧。OpenAIChatModel 默认 max_retries=3，SDK 有独立重试，ChatModelBase 对正常迭代结束可自行合成最后一帧，取消也可能返回 INTERRUPTED。故网关在 HTTP 层关闭代理继承、重试和重定向，直接校验供应商 SSE 后再产生公开 ChatResponse。只接受同一生成号、同一模型、单个 choice、明确 stop 或 tool_calls、匹配的完整内容、可选尾部用量和 [DONE]。HTTP 200 或 EOF 单独不能确认完成。异常帧、拒答、长度截断、过滤、取消、超时、断流及不确定发送均不得给出成功终帧。请求有总时限。用量缺失时可成功但记为未知。
+[本地实测](../../tests/P1-11/probe.jsonl)中缺 finish_reason 出现 EOFError，有 stop 但缺 [DONE] 则仍然给出完成帧。OpenAIChatModel 默认 max_retries=3，SDK 有独立重试，ChatModelBase 对正常迭代结束可自行合成最后一帧，取消也可能返回 INTERRUPTED。故网关在 HTTP 层关闭代理继承、重试和重定向，直接校验供应商 SSE 后再产生公开 ChatResponse。Chat 流只接受同一生成号、同一模型、单个 choice、明确 stop 或 tool_calls、匹配的完整内容、可选尾部用量和 [DONE]。HTTP 200 或 EOF 单独不能确认完成。异常帧、拒答、长度截断、过滤、取消、超时、断流及不确定发送均不得给出成功终帧。请求有总时限。用量缺失时可成功但记为未知。
 
 参考 CubePlex ccf8a6da2 的 backend/tests/unit/llm/test_model_preset_resolver.py 保留联合标识与坏引用拒绝，禁止其默认与候补链。参考 CubeLoop b7f9e6ef0 的 cubeloop/providers/openai.py 按工具索引拼接，不采用缺计数补零。未运行参考平台。
 
@@ -48,7 +54,7 @@ P1-14 的本机 Qwen 绑定 2,048 Token 窗口。用同一授权回环端点的 
 
 ## 工具声明与回填
 
-[消息结构](chat.py)与[网关校验](../../app/models/gateway.py)沿用固定连接、终帧校验和不自动重发规则。请求号、用途和最终答复按[增量迁移](../../docs/design/database.md#多步请求与事件的增量迁移)登记。P1-15b 使用 Chat Completions。P1-20 单独验证 Responses，不能在失败后换协议重试。
+[消息结构](chat.py)与[网关校验](../../app/models/gateway.py)沿用固定连接、终帧校验和不自动重发规则。请求号、用途和最终答复按[增量迁移](../../docs/design/database.md#多步请求与事件的增量迁移)登记。以下是内部消息约定，Responses 按上文映射。
 
 | 时点 | 受信网关构造或核对的内容 |
 |---|---|
@@ -59,7 +65,7 @@ P1-14 的本机 Qwen 绑定 2,048 Token 窗口。用同一授权回环端点的 
 
 ### 运行中的上下文
 
-每次推理前都要计入指令、历史、工具定义、调用与结果、当前问题及输出预留。本机 vLLM 使用同一模型和模板的 `/tokenize`，传入实际 messages、tools 和模板参数。受控及未提供分词接口的连接沿用普通消息字节估算，工具声明和往返消息按紧凑 JSON 的 UTF-8 字节数另计，估算仅用于窗口判断。摘要预留 256，普通输出预留 64，low、medium、high 分别预留 128、256、448。即使未达 70% 软阈值也要核对剩余容量。
+每次推理前都要计入指令、历史、工具定义、调用与结果、当前问题及输出预留。本机 vLLM 使用同一模型和模板的 `/tokenize`，两种协议均传入等价的 messages、tools 和模板参数。其他 Responses 连接按实际 input 与 tools 的紧凑 JSON 字节估算。其余 Chat 连接沿用普通消息字节估算，工具声明和往返消息按紧凑 JSON 的 UTF-8 字节数另计，估算仅用于窗口判断。摘要预留 256，普通输出预留 64，low、medium、high 分别预留 128、256、448。即使未达 70% 软阈值也要核对剩余容量。
 
 P1-15b 只压缩较早的完整可见问答。摘要请求不声明工具，不读取本轮 exchanges。压缩后把本轮原始调用与结果整组保留再计量。无法容纳时以 `context_full` 阻断，禁止截断或丢掉其中一项。[受控单测](../../tests/P1-15/b/test_model.py)覆盖配对、失败和压缩边界。
 
