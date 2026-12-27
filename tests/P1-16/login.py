@@ -13,7 +13,7 @@ from app import identity
 from browser import samples
 
 
-async def run(name):
+async def run(name, paired=False):
     with (
         environment(name) as (url, db, key, emit),
         client(url) as session,
@@ -46,11 +46,16 @@ async def run(name):
 
         async with async_playwright() as playwright:
             browser = await playwright.chromium.launch()
-            emit("workload", chromium=browser.version, accounts=1, concurrency=1,
+            def record(case, **fields):
+                emit(case, **fields)
+                if paired and case in ("workload", "browser_logout"):
+                    assert sys.stdin.readline().strip() == "next"
+
+            record("workload", chromium=browser.version, accounts=1, concurrency=1,
                  sessions_before=db.execute("SELECT count(*) FROM login_session").fetchone()[0])
-            await samples(browser, url, db, user, emit)
+            await samples(browser, url, db, user, record)
             await browser.close()
 
 
 if __name__ == "__main__":
-    asyncio.run(run(sys.argv[1]))
+    asyncio.run(run(sys.argv[1], paired="--paired" in sys.argv[2:]))

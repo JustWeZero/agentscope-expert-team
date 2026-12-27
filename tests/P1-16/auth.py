@@ -143,16 +143,12 @@ def verify(name):
         assert not any(counts(db).values())
         original = request(emit, owner, "setup", 201, first | {"setup_key": key})
         assert original["role"] == "owner" and original["is_owner"]
-        assert request(emit, guest, "registration", 200) == {"mode": "closed"}
+        assert request(emit, guest, "registration", 200) == {"mode": "open"}
         request(emit, guest, "invitations", 401, target, "unauthenticated")
         request(emit, guest, "registration", 401, {"mode": "open"}, "unauthenticated")
         request(emit, owner, "registration", 422, {"mode": "unknown"}, "invalid_input")
         request(emit, owner, "registration", 403, {"mode": "open"}, "unsafe_request",
                 headers={"Origin":"https://other.example.test"})
-        request(emit, guest, "register", 403, user, "registration_closed")
-        request(emit, owner, "invitations", 403, target, "registration_closed")
-        request(emit, owner, "registration", 200, {"mode": "open"})
-        assert request(emit, guest, "registration", 200) == {"mode": "open"}
         request(emit, owner, "invitations", 422, target | {"role": "owner"}, "invalid_input")
         request(emit, owner, "invitations", 422, target | {"email": "bad"}, "invalid_email")
         request(emit, guest, "register", 422, user | {"role": "admin"}, "invalid_input")
@@ -166,12 +162,21 @@ def verify(name):
         assert normal["workspace_id"] == original["workspace_id"]
         assert normal["workspaces"][1] != original["workspaces"][1]
         assert request(emit, member, "me", 200) == normal
+        owner_space = original["workspaces"][1]["workspace_id"]
+        member_space = normal["workspaces"][1]["workspace_id"]
+        request(emit, member, "workspace", 403, {"workspace_id": owner_space}, "forbidden")
+        request(emit, owner, "workspace", 403, {"workspace_id": member_space}, "forbidden")
+        emit("default_access", owner=original, member=normal, invite_supplied=False)
         before = counts(db)
         request(emit, guest, "register", 409, user | {"email": user["email"].upper()}, "account_exists")
         request(emit, owner, "invitations", 409, target, "account_exists")
         request(emit, member, "registration", 403, {"mode":"closed"}, "registration_forbidden")
         request(emit, member, "invitations", 403, target, "registration_forbidden")
         assert counts(db) == before
+        request(emit, owner, "registration", 200, {"mode": "closed"})
+        assert request(emit, guest, "registration", 200) == {"mode": "closed"}
+        request(emit, guest, "register", 403, credentials("blocked"), "registration_closed")
+        request(emit, owner, "invitations", 403, target, "registration_closed")
         request(emit, owner, "registration", 200, {"mode": "invite_only"})
         chosen = credentials("administrator")
         number, body = invitation(emit, owner, chosen, "admin")
