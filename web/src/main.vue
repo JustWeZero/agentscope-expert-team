@@ -6,10 +6,12 @@ import Conversation from './conversation/Conversation.vue'
 
 const page = ref({ view: 'loading' })
 const heading = ref(null)
+const policy = ref(null)
 const titles = {
   loading: '正在检查系统状态',
   setup: '首次设置',
   login: '登录专家团队',
+  register: '注册账号',
   home: '工作空间',
   recovery: '系统需要恢复',
   retry: '暂时无法连接服务',
@@ -85,6 +87,13 @@ async function run(action, body) {
       case 'already_setup':
         page.value = { view: 'login', error: '首次设置已完成。请使用已有账号登录。' }
         break
+      case 'registration_closed':
+        page.value = { view: 'login', error }
+        break
+      case 'invite_required':
+        policy.value = 'invite_only'
+        previous.error = error
+        break
       case 'recovery':
         page.value = { view: 'recovery', error: recovery }
         break
@@ -106,9 +115,19 @@ async function run(action, body) {
   }
 }
 
-watch(() => page.value.view, view => {
+watch(() => page.value.view, async view => {
   document.title = titles[view] + ' · AgentScope 专家团队'
   heading.value.focus()
+  if (view === 'login') {
+    policy.value = null
+    const login = page.value
+    try {
+      const { mode } = await request('auth/registration')
+      if (login === page.value) policy.value = mode
+    } catch {
+      if (login === page.value) policy.value = 'unavailable'
+    }
+  }
 }, { flush: 'post' })
 
 watch(() => page.value.error, error => {
@@ -140,12 +159,15 @@ onMounted(() => run('check'))
           <CircleAlert :size="18" aria-hidden="true" />{{ page.error }}
         </p>
         <AccessForm
-          v-if="page.view === 'setup' || page.view === 'login'"
+          v-if="['setup', 'login', 'register'].includes(page.view)"
           :key="page.view"
           :setup="page.view === 'setup'"
+          :register="page.view === 'register'"
+          :policy="policy"
           :needs-key="page.needsKey"
           :pending="!!page.pending"
           @submit="run(page.view, $event)"
+          @switch="page = { view: $event }"
         />
         <Conversation
           v-else-if="page.view === 'home'"
