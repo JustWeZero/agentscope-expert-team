@@ -87,9 +87,13 @@ def expiry_boundary(db, owner, bearer, emit):
                 WHERE key_id=%s
             """, (result["key_id"],)).fetchone()[0]
             assert remaining > 0
-            time.sleep(float(remaining))
+            expires_at = datetime.fromisoformat(result["expires_at"])
+            deadline = time.monotonic() + float(remaining) + 3
             expired = db.execute("SELECT clock_timestamp()").fetchone()[0]
-            assert expired >= datetime.fromisoformat(result["expires_at"])
+            while expired < expires_at and time.monotonic() < deadline:
+                time.sleep(0.02)
+                expired = db.execute("SELECT clock_timestamp()").fetchone()[0]
+            assert expired >= expires_at, "Database clock did not reach expiry before unlock"
         response = check(pending.result(), 401, "unauthenticated")
     emit("boundary", key_id=result["key_id"], expires=result["expires_at"], unlocked=expired,
          remaining_at_block_s=remaining, request_id=response.headers["x-request-id"])
