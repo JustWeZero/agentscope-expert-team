@@ -17,6 +17,7 @@ from app.context import prepare
 from app.gateway import ModelRequest, Turn, failure, verified_state
 from app.gateway.candidate import verified_turn
 from app.models.gateway import assistant_message, prompt_size
+from app.team.budget import active_limit
 from app.tools import Denied, authorize, check_prompt, native, uses_gateway
 from contracts.models import Blocked, Prompt
 
@@ -232,8 +233,12 @@ async def execute(
         with turn.authorized() as scope:
             gateway = for_execution(db, scope, turn.msg, gateway)
             turn.broker = gateway.broker
+            team_limit = active_limit(db, scope.scope_id, int(turn.msg.root_id))
         expert, prompt = turn.read()
-        budget = Budget(turn, **(limits or {}))
+        step_limits = dict(limits or {})
+        if team_limit is not None:
+            step_limits.setdefault("active_ms", team_limit)
+        budget = Budget(turn, **step_limits)
         if expert.timeout_seconds is not None:
             budget.active_ms = min(budget.active_ms, expert.timeout_seconds * 1000)
         message = prompt.message

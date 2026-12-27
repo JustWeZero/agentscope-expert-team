@@ -278,7 +278,7 @@ def _answer(db: Connection, s: int, body: Reply) -> int:
         (s, task_id, body.attempt_no),
     ).fetchone():
         db.execute(
-            "UPDATE root_task SET state='active' WHERE scope_id=%s AND root_id=%s",
+            "UPDATE root_task SET state='active' WHERE scope_id=%s AND root_id=%s AND state='waiting'",
             (s, root_id),
         )
         db.execute(

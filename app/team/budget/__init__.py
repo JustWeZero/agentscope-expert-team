@@ -124,6 +124,19 @@ def clock_status(db, sid, task):
     return db.execute("SELECT * FROM team_clock_status(%s,%s)", (sid, task)).fetchone()
 
 
+def active_limit(db, sid, root):
+    row = db.execute(
+        "SELECT active_seconds*1000 FROM team_budget WHERE (scope_id,root_id)=(%s,%s)",
+        (sid, root),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def pause_dependency(db, sid, task):
+    """Classify an already parked dependency before committing its state change."""
+    db.execute("SELECT team_pause_dependency(%s,%s)", (sid, task))
+
+
 def expire(db, sid, task):
     return db.execute("SELECT team_expire(%s,%s)", (sid, task)).fetchone()[0]
 

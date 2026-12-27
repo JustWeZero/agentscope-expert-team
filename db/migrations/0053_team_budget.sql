@@ -24,7 +24,7 @@ CREATE TABLE team_interval (
     task_id bigint NOT NULL,
     attempt_no integer NOT NULL,
     interval_id bigint GENERATED ALWAYS AS IDENTITY,
-    phase text NOT NULL CHECK (phase IN ('queue','active','user','external')),
+    phase text NOT NULL CHECK (phase IN ('queue','active','user','external','dependency')),
     began_at timestamptz NOT NULL,
     ended_at timestamptz CHECK (ended_at>=began_at),
     PRIMARY KEY (scope_id,interval_id),
@@ -101,6 +101,10 @@ BEGIN
         IF OLD.state='running' AND OLD.due<instant THEN
             INSERT INTO public.team_interval(scope_id,root_id,task_id,attempt_no,phase,began_at,ended_at)
             VALUES(NEW.scope_id,NEW.root_id,NEW.task_id,OLD.attempt_no,'queue',OLD.due,instant);
+            IF NEW.state='running' THEN
+                UPDATE public.execution_budget SET started_at=started_at+(instant-OLD.due)
+                WHERE (scope_id,task_id)=(NEW.scope_id,NEW.task_id) AND stopped_at IS NULL;
+            END IF;
         END IF;
     END IF;
     next_phase := CASE NEW.state WHEN 'ready' THEN 'queue' WHEN 'running' THEN 'active'
@@ -126,6 +130,26 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION team_user_wait() FROM PUBLIC;
 CREATE TRIGGER team_user_wait AFTER INSERT ON question FOR EACH ROW EXECUTE FUNCTION team_user_wait();
+
+CREATE FUNCTION team_pause_dependency(sid bigint,tid bigint) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+    UPDATE public.team_interval p SET phase='dependency' FROM public.task t
+    WHERE (p.scope_id,p.task_id,p.attempt_no)=(t.scope_id,t.task_id,t.attempt_no)
+      AND (p.scope_id,p.task_id,p.phase)=(sid,tid,'external') AND p.ended_at IS NULL AND t.state='waiting'
+      AND sid=nullif(current_setting('app.scope_id',true),'')::bigint
+      AND EXISTS (SELECT FROM public.membership m WHERE m.scope_id=sid AND m.enabled)
+$$;
+REVOKE ALL ON FUNCTION team_pause_dependency(bigint,bigint) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION continue_active_clock() RETURNS trigger LANGUAGE plpgsql
+SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+BEGIN
+    IF NEW.state='ready' AND EXISTS (SELECT FROM public.team_budget b
+        WHERE (b.scope_id,b.root_id)=(NEW.scope_id,NEW.root_id)) THEN RETURN NULL; END IF;
+    UPDATE public.execution_budget SET started_at=started_at+(clock_timestamp()-stopped_at),stopped_at=NULL
+    WHERE (scope_id,task_id)=(NEW.scope_id,NEW.task_id) AND stopped_at IS NOT NULL;
+    RETURN NULL;
+END $$;
 
 CREATE FUNCTION team_elapsed(intervals tstzmultirange) RETURNS bigint
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
