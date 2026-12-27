@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -12,12 +13,12 @@ from fastapi import FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 from starlette.exceptions import HTTPException
 
 from app import events as subscription
 from app import identity, members
-from app.identity import Rejected, registration
+from app.identity import Rejected, registration, tokens
 from app.members import avatar
 from app.spaces import management
 from app.storage import scoped
@@ -64,6 +65,19 @@ class Invitation(BaseModel):
 class Selection(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     workspace_id: str = Field(pattern="^[1-9][0-9]{0,18}$", max_length=19)
+
+
+class PersonalKey(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=80, pattern=r"^[^\x00-\x1f\x7f]+$")
+    expires_at: AwareDatetime
+
+    @field_validator("expires_at", mode="before")
+    @classmethod
+    def require_timestamp(cls, value):
+        if not isinstance(value, str) or "T" not in value:
+            raise ValueError("Expected an ISO 8601 timestamp")
+        return value
 
 
 def error(request: Request, status: int, code: str, message: str):
@@ -156,7 +170,28 @@ def connect(setting="DATABASE_URL"):
 
 
 def active_token(request: Request):
+    if "authorization" in request.headers:
+        raise Rejected(403, "session_required", "请使用登录会话完成此操作。")
     return request.cookies.get(COOKIE, "")
+
+
+def current_identity(db: psycopg.Connection, request: Request) -> identity.Identity:
+    headers = request.headers.getlist("authorization")
+    if headers:
+        match = re.fullmatch(r"(?i:Bearer) +(aet_[a-zA-Z0-9_-]{43})", headers[0])
+        if len(headers) != 1 or not match:
+            raise Rejected(401, "unauthenticated", "请检查个人 API 密钥。")
+        user = tokens.authenticate(db, match[1])
+    else:
+        user = identity.authenticate(db, active_token(request))
+    path = request.path_params
+    if (
+        "org_id" in path and path["org_id"] != str(user.scope.org_id)
+        or "workspace_id" in path and path["workspace_id"] != str(user.scope.workspace_id)
+    ):
+        raise Rejected(403, "forbidden", "凭证与请求的组织或工作空间不符。")
+    check_workspace(request, user.scope)
+    return user
 
 
 def signed_in(
@@ -243,7 +278,35 @@ def login(body: Login, request: Request, response: Response):
 @app.get("/api/v1/auth/me")
 def me(request: Request):
     with connect() as db:
-        return identity.authenticate(db, active_token(request)).public()
+        return current_identity(db, request).public()
+
+
+@contextmanager
+def key_session(request: Request):
+    token = active_token(request)
+    with connect() as db, db.transaction():
+        scope = identity.authenticate(db, token).scope
+        check_workspace(request, scope)
+        yield db, scope
+
+
+@app.post("/api/v1/auth/keys", status_code=201)
+def issue_key(body: PersonalKey, request: Request):
+    with key_session(request) as (db, scope):
+        return tokens.issue(db, scope, body.name, body.expires_at)
+
+
+@app.get("/api/v1/auth/keys")
+def list_keys(request: Request):
+    with key_session(request) as (db, scope):
+        return {"keys": tokens.list_keys(db, scope)}
+
+
+@app.delete("/api/v1/auth/keys/{key_id}", status_code=204)
+def revoke_key(key_id: tasks.Id, request: Request):
+    with key_session(request) as (db, scope):
+        tokens.revoke(db, scope, int(key_id))
+    return Response(status_code=204)
 
 
 @app.post("/api/v1/auth/workspace")
@@ -376,8 +439,7 @@ def task_session(request: Request, *allowed_query: str):
     if len(request.headers.getlist("idempotency-key")) > 1:
         raise Rejected(422, "invalid_input", "请只传一个消息键。")
     with connect() as auth:
-        scope = identity.authenticate(auth, active_token(request)).scope
-    check_workspace(request, scope)
+        scope = current_identity(auth, request).scope
     with connect("TASK_DATABASE_URL") as db:
         try:
             with scoped(db, scope):
@@ -406,6 +468,10 @@ def delete_conversation(conversation_id: tasks.Id, request: Request):
     return Response(status_code=204)
 
 
+SCOPED_TASK = "/api/v1/organizations/{org_id}/workspaces/{workspace_id}/tasks/{root_id}"
+
+
+@app.get(SCOPED_TASK + "/stream")
 @app.get("/api/v1/tasks/{root_id}/stream")
 def stream(
     root_id: tasks.Id,
@@ -424,10 +490,21 @@ def submit(body: tasks.Submit, key: CommandKey, request: Request) -> tasks.Recei
         )
 
 
+@app.get(SCOPED_TASK)
 @app.get("/api/v1/tasks/{root_id}")
 def snapshot(root_id: tasks.Id, request: Request) -> tasks.Snapshot:
     with task_session(request) as (db, s):
         return queries.snapshot(db, s, int(root_id))
+
+
+@app.get(SCOPED_TASK + "/snapshot.json")
+def download_snapshot(root_id: tasks.Id, request: Request):
+    result = snapshot(root_id, request)
+    return Response(
+        result.model_dump_json(),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="task-{root_id}.json"'},
+    )
 
 
 @app.get("/api/v1/tasks/{root_id}/events")
