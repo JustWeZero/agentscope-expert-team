@@ -1,0 +1,387 @@
+<script setup>
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  ArrowUp, ChevronDown, CircleAlert, CircleStop, LoaderCircle, Menu, MessageSquare,
+  Orbit, RefreshCw, SquarePen, X,
+} from 'lucide-vue-next'
+import Workspace from '../login/Workspace.vue'
+import RecentActions from './RecentActions.vue'
+import ContextMeter from './ContextMeter.vue'
+import TurnStats from './TurnStats.vue'
+import Reasoning from './Reasoning.vue'
+import { subscribe } from '../task/stream.js'
+import './conversation.css'
+
+const props = defineProps({ user: Object, pending: String, request: Function })
+const emit = defineEmits(['select', 'logout', 'expired'])
+const experts = ref([])
+const recent = ref([])
+const selected = ref('')
+const task = ref(null)
+const expert = computed(() => experts.value.find(e => e.resource_id === selected.value
+  && (!task.value || e.version === task.value.task.version)))
+const draft = ref('')
+const effort = ref('default')
+const error = ref('')
+const loading = ref(true)
+const busy = ref(false)
+const offline = ref(false)
+const menu = ref(false)
+const input = ref(null)
+const thread = ref(null)
+const running = computed(() => task.value?.state === 'active')
+const canCancel = computed(() => running.value && task.value.allowed_actions.find(a => a.command === 'cancel'))
+const title = computed(() => recent.value.find(r => r.conversation_id === task.value?.conversation_id)?.expert || expert.value?.name || '预置专家')
+const suggestions = ['解释一个概念', '整理一段文字', '帮我拟个计划']
+const prompts = ['请用通俗的语言解释', '请整理下面的文字，提炼要点。\n', '请帮我制定一份计划，目标是']
+const locked = computed(() => props.pending || busy.value)
+let generation = 0
+let close = () => {}
+let timer
+let accessTimer
+let backoff = 800
+const receiptKey = ['aet.receipt', props.user.org_id, props.user.principal_id, props.user.workspace_id].join('.')
+const changes = typeof BroadcastChannel === 'function' ? new BroadcastChannel(receiptKey + '.changes') : null
+const pendingReceipt = ref(readReceipt())
+const receiptMissing = ref(false)
+
+function readReceipt() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(receiptKey))
+    if (['submit', 'cancel'].includes(saved?.command) && /^[0-9a-f-]{36}$/.test(saved.key)) return saved
+  } catch { /* Private browsing can disable storage. */ }
+  return null
+}
+
+function remember(receipt) {
+  receiptMissing.value = false
+  pendingReceipt.value = receipt
+  try {
+    if (receipt) sessionStorage.setItem(receiptKey, JSON.stringify(receipt))
+    else sessionStorage.removeItem(receiptKey)
+  } catch { /* Keep the receipt in memory for the lifetime of this page. */ }
+}
+
+async function checkAccess() {
+  const id = generation
+  try {
+    const user = await props.request('auth/me')
+    if (id === generation && (user.org_id !== props.user.org_id || user.principal_id !== props.user.principal_id
+      || user.workspace_id !== props.user.workspace_id)) clearAccess()
+  } catch (e) {
+    if (id === generation && ['unauthenticated', 'forbidden', 'recovery'].includes(e.code)) clearAccess()
+  }
+}
+
+function stop() {
+  generation++
+  close()
+  clearTimeout(timer)
+  offline.value = false
+}
+
+function clearAccess() {
+  stop()
+  task.value = null
+  recent.value = []
+  experts.value = []
+  draft.value = ''
+  pendingReceipt.value = null
+  history.replaceState(null, '', '/')
+  error.value = '当前空间的访问权限已变化，请重新登录或切换空间。'
+  emit('expired')
+}
+
+function uncertain(e) {
+  return !e.code || ['internal_error', 'unavailable'].includes(e.code)
+}
+
+function failure(e) {
+  if (['unauthenticated', 'forbidden'].includes(e.code)) return clearAccess()
+  error.value = e.code ? e.message : '连接已中断，请重新查看任务状态。'
+}
+
+async function list(id) {
+  const data = await props.request('conversations')
+  if (id !== generation) return
+  recent.value = data.recent
+  experts.value = data.experts
+  if (!task.value && !expert.value) selected.value = data.experts[0]?.resource_id || ''
+  const latest = task.value && data.recent.find(r => r.conversation_id === task.value.conversation_id)
+  if (latest && latest.root_id !== task.value.root_id) {
+    history.replaceState(null, '', '/?task=' + latest.root_id)
+    await open(latest.root_id)
+  }
+}
+
+function changed(event, publish = true) {
+  if (publish) changes?.postMessage(event)
+  if (event.removed && task.value?.conversation_id === event.id) {
+    draft.value = ''
+    history.replaceState(null, '', '/')
+    open(null)
+  } else list(generation).catch(failure)
+}
+
+async function open(root, keep = false) {
+  stop()
+  const id = generation
+  menu.value = false
+  error.value = ''
+  if (!keep) {
+    backoff = 800
+    task.value = null
+    loading.value = true
+  }
+  function reconnect() {
+    offline.value = true
+    clearTimeout(timer)
+    timer = setTimeout(() => open(root, true), backoff)
+    backoff = Math.min(8000, backoff * 2)
+  }
+  let loaded = false
+  try {
+    const snapshot = root && await props.request('tasks/' + root)
+    if (id !== generation) return
+    task.value = snapshot || null
+    if (!keep) effort.value = snapshot?.effort || 'default'
+    loaded = true
+    if (snapshot) selected.value = snapshot.task.resource_id
+    loading.value = false
+    if (running.value) {
+      const current = fn => () => { if (id === generation) fn() }
+      close = subscribe(task.value, {
+        reload: current(() => open(root, true)),
+        lost: current(clearAccess),
+        connected: current(() => { offline.value = false; backoff = 800 }),
+        disconnected: current(reconnect),
+      })
+    }
+    await list(id)
+  } catch (e) {
+    if (id !== generation) return
+    if (!loaded && keep && uncertain(e)) return reconnect()
+    if (e.code === 'not_found') {
+      task.value = null
+      if (keep) return clearAccess()
+      await list(id).catch(() => {})
+      if (id !== generation) return
+    }
+    failure(e)
+  } finally {
+    if (id === generation) loading.value = false
+  }
+}
+
+function locationChanged() {
+  const root = new URLSearchParams(location.search).get('task')
+  if (root !== (task.value?.root_id || null)) draft.value = ''
+  open(/^[1-9]\d{0,18}$/.test(root) ? root : null)
+}
+
+function navigate(root) {
+  if (root !== task.value?.root_id) draft.value = ''
+  history.pushState(null, '', root ? '/?task=' + root : '/')
+  open(root)
+}
+
+async function action(body, path) {
+  if (locked.value || pendingReceipt.value) return
+  const id = generation
+  const key = crypto.randomUUID()
+  busy.value = true
+  error.value = ''
+  remember({ command: body.command, key })
+  try {
+    let receipt
+    try {
+      receipt = await props.request(path, body, key)
+    } catch (e) {
+      if (!uncertain(e)) {
+        remember(null)
+        throw e
+      }
+      receipt = await props.request('task-receipts?command=' + body.command, null, key)
+    }
+    remember(null)
+    if (id !== generation) return
+    if (body.command === 'submit') {
+      draft.value = ''
+      navigate(receipt.root_id)
+    } else await open(receipt.root_id)
+  } catch (e) {
+    if (id !== generation) return
+    if (['unauthenticated', 'forbidden'].includes(e.code)) clearAccess()
+    else if (pendingReceipt.value) error.value = '发送状态未确认。请查询收据，避免重复发送。'
+    else if (body.command === 'cancel' && !['forbidden', 'unauthenticated'].includes(e.code)) await open(task.value.root_id)
+    else failure(e)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function refresh() {
+  if (!pendingReceipt.value) return locationChanged()
+  const id = generation
+  const { command, key } = pendingReceipt.value
+  busy.value = true
+  try {
+    const receipt = await props.request('task-receipts?command=' + command, null, key)
+    if (id !== generation) return
+    remember(null)
+    if (command === 'submit') draft.value = ''
+    navigate(receipt.root_id)
+  } catch (e) {
+    if (id !== generation) return
+    if (e.code === 'not_found') {
+      receiptMissing.value = true
+      error.value = '暂未查到收据。请稍后再查，或联系部署方确认。'
+    } else failure(e)
+  } finally {
+    if (id === generation) loading.value = false
+    busy.value = false
+  }
+}
+
+function dismissReceipt() {
+  if (confirm('上一次操作仍可能已生效。停止查询后，请先检查最近对话，以免重复发送。')) {
+    remember(null)
+    locationChanged()
+  }
+}
+
+function send() {
+  if (!expert.value || !draft.value.trim() || running.value || pendingReceipt.value || loading.value) return
+  const { resource_id, version } = task.value?.task || expert.value
+  action({ command: 'submit', message: draft.value, resource_id, version,
+    conversation_id: task.value?.conversation_id, effort: effort.value }, 'tasks')
+}
+
+function keydown(event) {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault()
+    send()
+  }
+}
+
+watch(() => [task.value?.progress, task.value?.reasoning, task.value?.answer, task.value?.state], async () => {
+  await nextTick()
+  if (thread.value) thread.value.scrollTop = thread.value.scrollHeight
+})
+onMounted(() => {
+  if (changes) changes.onmessage = e => changed(e.data, false)
+  refresh()
+  accessTimer = setInterval(checkAccess, 15000)
+  window.addEventListener('focus', checkAccess)
+  window.addEventListener('popstate', locationChanged)
+})
+onBeforeUnmount(() => {
+  changes?.close()
+  stop()
+  clearInterval(accessTimer)
+  window.removeEventListener('focus', checkAccess)
+  window.removeEventListener('popstate', locationChanged)
+})
+</script>
+
+<template>
+  <button v-if="menu" class="shade" aria-label="收起菜单" @click="menu = false" />
+  <aside :class="{ expanded: menu }">
+    <div class="side-top">
+      <button class="start" :disabled="locked" @click="navigate(null)"><SquarePen />新对话</button>
+      <button class="compact" aria-label="关闭菜单" @click="menu = false"><X /></button>
+    </div>
+    <h2>最近对话</h2>
+    <nav aria-label="最近对话">
+      <p v-if="!recent.length" class="hint">还没有对话</p>
+      <div v-for="item of recent" :key="item.conversation_id" class="recent-row"
+        :class="{ current: item.conversation_id === task?.conversation_id }">
+        <button :disabled="locked" :title="item.title" :aria-label="item.title"
+          :aria-current="item.conversation_id === task?.conversation_id ? 'page' : undefined" @click="navigate(item.root_id)">
+          <MessageSquare /><span>{{ item.title }}</span><i v-if="item.state === 'active'" aria-label="进行中" />
+        </button>
+        <RecentActions :item="item" :disabled="!!locked" :request="request" @changed="changed" @expired="clearAccess" />
+      </div>
+    </nav>
+    <div class="identity">
+      <Workspace :user="user" :pending="pending" @select="emit('select', $event)" @logout="emit('logout')" />
+    </div>
+  </aside>
+  <div class="conversation">
+    <div class="toolbar">
+      <button class="compact" aria-label="打开菜单" @click="menu = true"><Menu /></button>
+      <div v-if="experts.length && !task" class="choose">
+        <select aria-label="选择预置专家" v-model="selected" :disabled="locked">
+          <option v-for="item in experts" :key="item.resource_id" :value="item.resource_id">{{ item.name }}</option>
+        </select>
+        <ChevronDown />
+      </div>
+      <strong v-else :title="title">{{ title }}</strong>
+      <span class="tag" v-if="task">第 {{ task.task.version }} 版</span>
+      <button class="compact right" aria-label="开始新对话" title="开始新对话" :disabled="locked" @click="navigate(null)"><SquarePen />新对话</button>
+    </div>
+    <div class="scroll" ref="thread">
+      <div v-if="loading" class="welcome" role="status"><LoaderCircle class="spinner" />正在读取对话…</div>
+      <div v-else-if="!task" class="welcome">
+        <div class="orbit"><Orbit /></div>
+        <h2>{{ expert ? '今天想聊点什么？' : '暂无可用专家' }}</h2>
+        <p>{{ expert ? '向' + expert.name + '提问，可在同一对话中继续追问。' : '请切换空间或联系管理员发布预置专家。' }}</p>
+        <div v-if="expert" class="ideas">
+          <button v-for="(label, i) in suggestions" :key="label" @click="draft = prompts[i]; input.focus()">{{ label }}</button>
+        </div>
+      </div>
+      <article v-else :data-state="task.state" data-testid="dialogue">
+        <div v-for="turn in task.history" :key="turn.root_id" class="past-turn" data-testid="history">
+          <p class="question">{{ turn.message }}</p>
+          <div class="byline"><Orbit />{{ title }}</div>
+          <template v-if="turn.state === 'done'">
+            <Reasoning v-if="turn.reasoning" :text="turn.reasoning" />
+            <p class="answer">{{ turn.answer }}</p>
+            <TurnStats :stats="turn.stats" />
+          </template>
+          <p v-else class="activity">{{ turn.state === 'cancelled' ? '已取消生成' : '未完成' }} · 未加入上下文</p>
+        </div>
+        <p class="question" data-testid="question">{{ task.message }}</p>
+        <div class="byline"><Orbit />{{ title }}</div>
+        <Reasoning v-if="task.reasoning && (running || task.state === 'done')" :key="task.root_id"
+          :text="task.reasoning" :active="running && !task.progress" />
+        <p v-if="task.state === 'done'" class="answer" data-testid="answer">{{ task.answer }}</p>
+        <div v-else-if="running">
+          <p v-if="task.progress" class="answer progress" data-testid="progress">{{ task.progress }}</p>
+          <p v-if="offline || !task.reasoning || task.progress" role="status" class="activity"><LoaderCircle class="spinner" />{{ offline ? '连接中断，正在恢复…' : task.task.state === 'ready' ? '正在排队…' : '正在生成…' }}</p>
+        </div>
+        <p v-else-if="task.state === 'cancelled'" class="activity" role="status"><CircleStop />已取消生成</p>
+        <p v-else-if="task.blocked" class="error" role="alert"><CircleAlert />{{ task.blocked.reason }}{{ task.blocked.next_step }} 联系人：{{ task.blocked.responsible }}</p>
+        <TurnStats v-if="task.state === 'done'" :stats="task.stats" />
+      </article>
+    </div>
+    <div class="compose">
+      <ContextMeter v-if="task || expert" :context="task?.context" :limit="expert?.context_limit" />
+      <div v-if="error || (pendingReceipt && !busy)" role="alert" class="error">
+        <CircleAlert />{{ error || '上一次操作的状态未确认。' }}
+        <button :disabled="busy" @click="refresh"><RefreshCw />{{ pendingReceipt ? '查询收据' : '刷新' }}</button>
+        <button v-if="receiptMissing && pendingReceipt" :disabled="busy" @click="dismissReceipt">停止查询</button>
+      </div>
+      <form @submit.prevent="send">
+        <textarea ref="input" aria-label="消息" data-testid="message" rows="2" v-model="draft" :readonly="!!locked"
+          maxlength="32000" :placeholder="task && !expert ? '专家不可用，请新建对话' : task ? '继续追问…' : '输入你的问题…'" @keydown="keydown" />
+        <div class="controls">
+          <label class="effort">思考强度
+            <select v-model="effort" aria-label="思考强度" :disabled="!!(locked || loading || running)">
+              <option value="default">默认</option>
+              <option value="off">关闭</option>
+              <option value="low">低</option>
+              <option value="medium">中</option>
+              <option value="high">高</option>
+            </select>
+          </label>
+          <span>Enter 发送 · Shift + Enter 换行</span>
+          <button v-if="canCancel" type="button" class="cancel" data-testid="cancel" :disabled="locked"
+            @click="action(canCancel, 'tasks/' + task.root_id + '/cancel')"><CircleStop />取消生成</button>
+          <button v-else type="submit" class="send" aria-label="发送消息" data-testid="send"
+            :disabled="!!(locked || loading || !expert || !draft.trim() || pendingReceipt || running)"><ArrowUp /></button>
+        </div>
+      </form>
+    </div>
+  </div>
+</template>

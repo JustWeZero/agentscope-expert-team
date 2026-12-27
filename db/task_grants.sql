@@ -7,3 +7,10 @@ GRANT UPDATE (state, stop_epoch) ON root_task TO aet_tasks;
 GRANT UPDATE (state, holder, claimed_at, due) ON task TO aet_tasks;
 GRANT UPDATE (consumed_at) ON outbox TO aet_tasks;
 GRANT EXECUTE ON FUNCTION admission_status() TO aet_tasks;
+GRANT SELECT ON expert_output, preset_release TO aet_tasks;
+GRANT EXECUTE ON FUNCTION matching_executor(bigint,integer) TO aet_tasks;
+GRANT SELECT ON turn_stats TO aet_tasks;
+GRANT UPDATE (title) ON conversation TO aet_tasks;
+GRANT EXECUTE ON FUNCTION erase_conversation(bigint,bigint) TO aet_tasks;
+
+GRANT SELECT ON context_capacity, context_calls TO aet_tasks;

@@ -32,6 +32,7 @@ class Worker(AbstractContextManager):
         isolation: Isolation = "probe",
         pool_id: UUID | None = None,
         slot_id: UUID | None = None,
+        agent_ready: bool = False,
     ):
         self._hello = Hello(
             v=1,
@@ -39,6 +40,7 @@ class Worker(AbstractContextManager):
             isolation=isolation,
             pool_id=pool_id,
             slot_id=slot_id,
+            agent_ready=agent_ready,
         )
         self._client = httpx.Client(
             base_url=url, headers={"Authorization": f"Bearer {key}"}, trust_env=False

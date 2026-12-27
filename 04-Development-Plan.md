@@ -1,6 +1,17 @@
 # 专家团队平台 V3 分阶段开发计划
 
-目标是先让一名用户在隔离环境中用预置专家完成一次真实任务，再交付个人 Agent 配置、主管协作、外部接入、持久作业和离线部署。**[P1-01 跨进程恢复 AgentScope](docs/decisions/agent-state.md)、[P1-02 Sandbox 隔离和重建](docs/decisions/sandbox.md)、[P1-03 对象存储与数据库提交](docs/decisions/objects.md)、[P1-04 调度竞争和过期租约](docs/decisions/lease.md)和 [P1-05 已发送但回执丢失](docs/decisions/operation.md)已通过原型验收。[P1-06 首版数据模型与空库迁移](tests/P1-06/README.md)已通过单项验收。[P1-07 首次设置与最小登录](tests/P1-07/README.md)已通过技术和交互验收。[P1-08 任务命令、快照与收据](tests/P1-08/README.md)已通过单项验收，与 P1-04 一起满足 P1-09 前置条件。[P1-09 队列领取与执行资格](tests/P1-09/README.md)已通过单项验收。[P1-10 Sandbox 生命周期](tests/P1-10/README.md)在 Windows 开发环境通过单项验收，含 AMD64 同架构容器和 ARM64 用户态仿真。[P1-11 模型网关与预置专家](tests/P1-11/README.md)和 [P1-12 步骤存储与外部操作流水](tests/P1-12/README.md)分别在工作区通过单项验收，尚未合入。X05、X06、X07、G06、X09、X10 整组及麒麟双架构实装仍待后续验收。** 每个任务对应一个拟议的独立变更（PR），编号仅用于排程。
+**下一项是 [P1-15 销毁后从上一步继续](#p1-15-销毁后从上一步继续)。**
+
+## 当前进度
+
+| 范围 | 已有证据与待办 |
+|---|---|
+| P1-01 至 P1-05 | [AgentScope 恢复](docs/decisions/agent-state.md)、[Sandbox 隔离](docs/decisions/sandbox.md)、[对象提交](docs/decisions/objects.md)、[过期租约](docs/decisions/lease.md)和[回执丢失](docs/decisions/operation.md)已通过原型验收 |
+| P1-06 至 P1-09 | [空库迁移](tests/P1-06/README.md)、[任务契约](tests/P1-08/README.md)、[队列领取](tests/P1-09/README.md)已通过单项验收。[首次设置与登录](tests/P1-07/README.md)已通过技术和交互验收 |
+| P1-10 至 P1-12 | [Sandbox 生命周期](tests/P1-10/README.md)在 Windows 开发环境通过单项验收，含 AMD64 同架构容器和 ARM64 用户态仿真。[模型网关](tests/P1-11/README.md)和[检查点与操作流水](tests/P1-12/README.md)已通过单项验收并在本地提交 `40d5b7d` |
+| P1-13、P1-14 | [单专家执行](tests/P1-13/README.md)和[对话页](tests/P1-14/README.md)已在独立环境通过本机 Qwen3.5-9B 技术验收，已在本地提交。P1-14 交互仍待负责人审阅 |
+
+X05、X06、X07、G06、X09、X10 整组及麒麟双架构实装仍待后续验收。每个任务对应一个拟议的独立变更（PR），编号仅用于排程。
 
 ## 开发顺序与依赖
 
@@ -119,7 +130,7 @@ P1-06 只建首批执行所需结构。后续任务首次持久化新关系时�
 - [x] 现场　用 Agent.reply_stream 和 ToolBase 分别产生外部事件与待补充问题，结束进程后在新进程恢复。反序回填，核对两个结果各归原调用一次，问题仍在。只允许使用公开接口。
 - [x] 性能　按恢复耗时与主线比较。从事件日志统计每次恢复重复发出的已完成工具请求，超过 0 次即失败。
 
-[原型决策](docs/decisions/agent-state.md)和[原始证据](tests/P1-01/evidence.jsonl)已复核。推荐 AgentState 和平台待办清单一起保存，回填前核对回合、调用、来源并去重。25 次强制终止、30 次计时恢复，已完成请求重发 0 次。主线无可比路径，保留首组性能样本。P1-13 仍待 P1-11、P1-12 合入。
+[原型决策](docs/decisions/agent-state.md)和[原始证据](tests/P1-01/evidence.jsonl)已复核。推荐 AgentState 和平台待办清单一起保存，回填前核对回合、调用、来源并去重。25 次强制终止、30 次计时恢复，已完成请求重发 0 次。主线无可比路径，保留首组性能样本。P1-11、P1-12 已在本地提交。
 
 ### P1-02 原型二 Sandbox 隔离和重建
 
@@ -243,27 +254,32 @@ P1-06 只建首批执行所需结构。后续任务首次持久化新关系时�
 - [x] 现场　独立 PostgreSQL 和 RustFS 中同一步仅一个有效清单。断开后只补保存，上传后失去资格无法发布。非幂等服务重复入账 0 次。[联合验证](tests/P1-12/README.md#联合实验)另测实际 Sandbox 文件重装、模型流中和撤权后禁止发布。
 - [x] 性能　[主线](tests/P1-12/baseline/main.jsonl)无同一正式路径。[整合后对照](tests/P1-12/joint/performance.jsonl)每轮 4 步，5 轮中位恢复 123.742 ms，为同场原型的 1.146 倍。上传 1,120,052 B，数据库提交中位 60.321 ms。按访问日志、事件和发件逐步核验，重复派发 0 条，超过 0 条即失败。
 
+### P1-13 前置专项　OpenAI-Compatible 接口
+
+[现状与复测](tests/P1-13/compat/README.md)覆盖固定 Base URL、凭据版本、Model ID、SSE、JSON、工具参数分片和不支持用量选项的服务。Chat Completions 支持本项限定的单轮请求。旧版 Completions 与 Responses 均未实现。[受控配对](tests/P1-13/compat/review.md)共 64 笔对账通过。个人模型导入、管理和完整多供应商验收保留给 P1-20。
+
 ### P1-13 执行单个原生专家
 
 关联 X06、X07、X10、G06
 
-- [ ] 前置　P1-01、P1-09、P1-10 已通过并提交。P1-11、P1-12 已分别通过工作区单项验收，仍待合入。
-- [ ] 范围　`app/runner/`、`app/gateway/`、`contracts/worker/`、`deploy/dev/`、`docs/runbooks/first-run.md`、`docs/design/executor.md`
-- [ ] 交付　接通 API、调度、Sandbox 内的 AgentScope、模型网关和检查点。原生执行器只提交事件、工具请求和候选结果。任务状态由平台提交。
-- [ ] 单项　将流片段、候选结果、失败、未知和终态分别映射，旧租约与残缺输出不得交付。
-- [ ] 现场　从真实 API 发一条消息，用确定性模型验证单次执行和重开。另启绑定真实模型的预置版本处理新任务，核对请求号、结果、事件和对象版本。移除 Sandbox 或存储后明确阻断。
-- [ ] 性能　按请求耗时与主线比较。核对无工具、无重试的单轮成功任务。网关模型请求和最终答复均须恰好 1 次。
+- [x] 前置　P1-01、P1-09 至 P1-12 已通过并提交。
+- [x] 范围　[平台驱动](app/runner/)、[候选校验](app/gateway/)、[执行契约](contracts/worker/)、[启动脚本](deploy/dev/)、[首次运行](docs/runbooks/first-run.md)、[执行设计](docs/design/executor.md)。
+- [x] 交付　接通 API、调度、Sandbox 内的 AgentScope、模型网关和检查点。原生执行器只提交推理请求和候选结果。任务状态由平台提交。
+- [x] 单项　[受控验证](tests/P1-13/controlled.jsonl)和[故障注入](tests/P1-13/faults.jsonl)覆盖增量、候选、失败、未知、旧租约、取消竞争与终态回滚。接管后没有重发。
+- [x] 现场　[确定性 API](tests/P1-13/deterministic.jsonl)五轮单次执行和重开。[真实 Qwen3.5-9B](tests/P1-13/live.jsonl)一次，核对请求号、答复、事件、水位和对象版本。无专家槽或缺存储桶时明确阻断。
+- [x] 性能　[同场景对照](tests/P1-13/README.md)原提交 API 服务端中位 72.372 ms，本轮 72.158 ms。主线无完整执行基线。本轮真实端到端 4,951.117 ms，无工具和重试，网关请求、答复与检查点各 1 次。
 
 ### P1-14 首个可用版本 单专家对话
 
 关联 X01、X03、X06、X07、X09、X10、G06
 
-- [ ] 前置　P1-13 已完成。
-- [ ] 范围　`web/src/conversation/`、`web/src/task/`、`app/events/`
-- [ ] 交付　提供登录后选择预置专家、发送消息、显示流式进度、重开结果和取消。快照与水位同事务读取。用已冻结的绑定调用模型，不在对话页选模。
-- [ ] 单项　覆盖断线、重复帧、迟到完成、失去访问权和取消状态。
-- [ ] 现场　从空库登录，用浏览器发送消息，刷新、关闭并重开后仍看到同一条答复。第二次在生成中取消。邀请流程未就绪时用隔离测试账号验证。另一用户打开原链接无权查看。重复跑确定性场景，另存一次真实调用证据。
-- [ ] 性能　按交互耗时与主线比较。浏览器网络记录对照网关，刷新和重开导致的额外模型调用超过 0 次即失败，记录首条进度出现时间。
+- [x] 前置　P1-13 已完成。
+- [x] 范围　[对话页](web/src/conversation/)、[流状态](web/src/task/)、[事件服务](app/events/)、[运行记录](tests/P1-14/README.md)。
+- [x] 交付　提供登录后选择预置专家、发送消息、显示流式进度、重开结果和取消。快照与水位同事务读取。用已冻结的绑定调用模型，不在对话页选模。
+- [x] 单项　[流状态测试](tests/P1-14/stream.jsonl)与[正式页面回归](tests/P1-14/controlled.jsonl)覆盖断线、快照暂不可用、回执丢失、重复帧、迟到完成、失权和取消。
+- [x] 现场　从空库登录，[确定性](tests/P1-14/deterministic.jsonl)和受控各五轮。[真实浏览器](tests/P1-14/live.jsonl)发送、[显示增量](tests/P1-14/live-progress.png)、刷新、关闭重开得到[同一答复](tests/P1-14/live-answer.png)。第二次[生成中取消](tests/P1-14/live-cancelled.png)，另一测试账号打开原链接返回 404。
+- [x] 性能　[交互计时与基线](tests/P1-14/README.md)核对登录和重开。主线无对话基线。真实首条进度 3,956.2 ms，完成 6,140.3 ms，取消 165.2 ms。[服务对账](tests/P1-13/compat/reconciled.jsonl)确认刷新和重开新增模型请求 0 次。
+- [x] 验收补充　[多轮对话与上下文](tests/P1-14/README.md#多轮对话与上下文)支持同一专家追问、思考强度、模型返回的思考过程、逐轮与累计用量、改名、删除和续问时压缩。模型导入与管理由 P1-20 交付。完整删除回收和分级后台压缩分别留给 P1-23、P3-11。
 - [ ] 交互　合入前由项目负责人审阅实际操作与结果。
 
 ### P1-15 销毁后从上一步继续

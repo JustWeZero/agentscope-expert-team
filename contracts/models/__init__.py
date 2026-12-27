@@ -1,8 +1,10 @@
-"""Platform-facing single-turn input. No runtime model, URL, key or mode."""
+"""Platform-facing turn input. No runtime model, URL, key or mode."""
 
 from typing import Literal
 
-from contracts.tasks import Message, Version, Wire
+from pydantic import Field
+
+from contracts.tasks import Effort, Message, Version, Wire
 
 Mode = Literal["live", "controlled", "deterministic"]
 
@@ -10,6 +12,10 @@ Mode = Literal["live", "controlled", "deterministic"]
 class Prompt(Wire, frozen=True):
     step_no: Version
     message: Message
+    history: list[tuple[Message, Message]] = Field(default_factory=list, repr=False)
+    effort: Effort = "default"
+    summary: Message | None = Field(default=None, repr=False)
+    compact: bool = False
 
 
 REASONS = frozenset(
@@ -21,6 +27,8 @@ REASONS = frozenset(
         "binding_revoked",
         "configuration_changed",
         "configuration_missing",
+        "context_full",
+        "summary_failed",
         "credential_unavailable",
         "definition_changed",
         "filtered",

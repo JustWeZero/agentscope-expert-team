@@ -1,6 +1,6 @@
 # 独立 Sandbox 执行池
 
-仅在受信执行机启动。控制面和任务容器均不配置 Docker 管理权限。[池进程](../../app/sandbox/__main__.py)需要仓库锁定的 Python 3.12 环境、Docker CLI、Linux 容器引擎和本目录下完整的 [guest.py](guest.py)。容器只用 Python 标准库和镜像自带的 Shell 程序。此版本不载入 AgentScope，不执行用户提供的代码。
+仅在受信执行机启动。控制面和任务容器均不配置 Docker 管理权限。[池进程](../../app/sandbox/__main__.py)需要仓库锁定的 Python 3.12 环境、Docker CLI、Linux 容器引擎和本目录下完整的 [guest.py](guest.py)。基础模式仅供 P1-10 隔离实验。单专家任务须指定离线 AgentScope 镜像。两种模式均不执行用户提供的代码。
 
 ## 备料与检查
 
@@ -29,6 +29,30 @@ python -m app.sandbox check --context default --pool "$POOL" --slot "$SLOT" --ar
 python -m app.sandbox watch --context default --pool "$POOL" --arch "$ARCH"
 ```
 
+## 构建单专家镜像
+
+在联网备料机使用与目标同架构的 Linux、glibc 和 CPython 3.12。按目标架构将 `ARCH` 设为 `amd64` 或 `arm64`。从仓库根目录执行。
+
+```sh
+ARCH=amd64
+python3.12 -m pip download --require-hashes --only-binary=:all: \
+    --dest "deploy/runner/offline/$ARCH" -r requirements-runner.lock
+```
+
+将该目录、[锁文件](../../requirements-runner.lock)、[Dockerfile](Dockerfile) 及其 [构建上下文白名单](Dockerfile.dockerignore) 一起带到离线构建机。先按上节准备固定 Python 镜像。构建只安装本地 wheel，逐一校验哈希并执行 `pip check`。镜像不包含项目源码、配置或 wheel 目录。池通过固定启动命令传递 `guest.py`。
+
+以下命令适用于 Windows 上的 Docker Desktop Linux 引擎。开启 BuildKit，使用支持平台清单摘要的镜像存储。禁用构建证明以获得单一平台清单。构建后记录本次镜像摘要，部署时固定这一值。
+
+```powershell
+docker --context desktop-linux build --network=none --pull=false --platform=linux/amd64 --provenance=false --iidfile deploy/runner/offline/runner-amd64.id -f deploy/runner/Dockerfile .
+if ($LASTEXITCODE -ne 0) { throw 'runner build failed' }
+$image = (Get-Content -Raw deploy/runner/offline/runner-amd64.id).Trim()
+uv run --frozen python -m app.sandbox check --context desktop-linux --pool $pool --slot $slot --arch amd64 --agent-image $image
+uv run --frozen python -m tests.P1-13.guest.check --context desktop-linux --arch amd64 --agent-image $image
+```
+
+`check` 的 `ready.agentscope` 必须是 `2.0.13`。第二条检查直接启动隔离容器，用固定的协议输入验证 AgentState、重复请求拒绝、看门狗过期、基础模式与容器清理。它不访问模型和调度服务。当前只在 AMD64 原生架构验证了单专家镜像。
+
 ## 启动与停止
 
 先在独立数据库应用 [0005](../../db/migrations/0005_sandbox.sql) 及已有角色授权。按[调度协议](../../docs/design/executor.md)配置私有调度进程。为隔离实验空间显式设置 `queue_policy.isolation='sandbox'`。部署方注入独立随机 `SANDBOX_KEY`，只交给调度和池端。禁止与验证探针的 `WORKER_KEY` 共用。池端不需要数据库、用户凭据或项目 `.env`。
@@ -44,8 +68,22 @@ uv run --frozen python -m app.sandbox serve --context desktop-linux --pool $pool
 
 - `claim` 领取并启动一项，空队列返回 null。驱动按租期主动发送 `renew`，只读核验和心跳不续租。没有有效进展时停止续租。不得将票据交给容器。
 - `open` 用本代 ticket 创建环境，返回 handle 与检查结果。可附可信 pin 和 Base64 文件字节。只允许独立授权的文件副本。没有宿主挂载接口。
-- `write`、`read`、`shell` 都要传 handle。命令仅有 pwd、instance 和 sha256。单个文件至多 256 KiB。
-- `release` 删除本分配，允许在当前有效租约上重建。它不提交业务终态。`finish` 在仍持有有效环境时先复核并销毁，再请求任务完成。P1-10 只用它结束已核验的实验负载。真实步骤的完成规则由 P1-12、13 接入。
+- 基础模式的 `write`、`read`、`shell` 都要传 handle。命令仅有 pwd、instance 和 sha256。单个文件至多 256 KiB。
+- `release` 删除本分配，不提交业务终态。基础模式可在当前有效租约上重建，或以 `finish` 复核并销毁仍持有的环境，再请求实验负载完成。
 - 关闭管道会停止该槽，销毁环境并注销健康登记。故障时未完成的租约自然到期。清单不可读时保留故障状态。恢复引擎后让 `watch` 扫描，或在相同上下文执行 `reap` 单次扫描。复查 `docker --context desktop-linux ps -a --no-trunc --filter "label=aet.pool=$pool"`。不要按容器名称、前缀或全局清理。
+
+## 运行单专家任务
+
+由平台驱动按下面的参数启动私有池进程。不要同时以同一槽号启动基础模式。仅传入已核验的本地镜像摘要，不接受标签。池核对平台清单、架构、AgentScope 版本与容器运行限制。缺少镜像时拒绝启动。
+
+```powershell
+uv run --frozen python -m app.sandbox serve --context desktop-linux --pool $pool --slot $slot --arch amd64 --agent-image $image --url http://127.0.0.1:9010
+```
+
+单专家模式禁用 Shell 和 `finish`。受信驱动可在推理开始前按原有授权写入、读回和恢复文件。模型凭据、请求地址和调度票据留在容器外。[开发入口](../../docs/runbooks/first-run.md)通过 [serve](../../app/runner/__init__.py) 调用私有协议。
+
+1. 领取并打开环境后，发送 `infer`，附 `handle`、`name`、`instructions` 和 `message`。AgentScope 的模型适配器只发出一次 `{"kind":"model","message":"…"}`。等待期间仍处理看门狗心跳。平台负责核对消息并调用绑定的网关。
+2. 网关成功后才发送 `complete`，附 `handle` 和完整的 `text`。输入和答复各限 32,000 字符、128,000 字节。同一个 Agent 返回候选 `kind=candidate`、`text`、`agent_state` 和 `reply_id`。只有平台能提交步骤与任务终态。
+3. 用 `release` 销毁本分配。在平台提交终态后调用 `detach`，附原 `ticket`。若槽仍占用或原票据仍有效，池拒绝清空槽位。监控已确认失权并清理时重复调用安全。随后可以继续 `claim`。
 
 双架构的 Windows 验证与麒麟实机状态见[验收记录](../../tests/P1-10/README.md)。

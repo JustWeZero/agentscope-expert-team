@@ -1,8 +1,10 @@
 """Trusted service API. No inference loop, transport credentials or DB access in Sandbox."""
 
 import asyncio
+import socket
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from ipaddress import ip_address
 from time import perf_counter
 from uuid import UUID
 
@@ -12,8 +14,8 @@ from agentscope.message import TextBlock
 from agentscope.model import ChatResponse
 
 from app.catalog.presets import load
-from app.models.broker import Broker
-from app.models.stream import Stream, events, identifier
+from app.models.broker import ENDPOINT, Broker
+from app.models.stream import Stream, bounded, events, identifier
 from app.scheduler.queue import execution
 from app.storage import scoped
 from contracts.models import Blocked, Mode, Prompt
@@ -61,6 +63,101 @@ def notify(callback, *args):
         raise Blocked("callback_failed") from None
 
 
+async def destination(route, headers):
+    if (
+        route.mode != "live"
+        or route.endpoint == ENDPOINT
+        or route.provider == "local-vllm"
+    ):
+        return route.endpoint, {}
+    url = httpx.URL(route.endpoint)
+    answers = await asyncio.get_running_loop().getaddrinfo(
+        url.host, url.port or 443, type=socket.SOCK_STREAM
+    )
+    addresses = [ip_address(row[4][0]) for row in answers]
+    if not addresses or any(not ip.is_global or ip.is_multicast for ip in addresses):
+        raise Blocked("forbidden")
+    # Connect to the validated IP without a second DNS lookup. TLS still verifies the name.
+    headers["Host"] = url.netloc.decode("ascii")
+    return url.copy_with(host=str(addresses[0])), {"sni_hostname": url.host}
+
+
+def chat_payload(route, expert, prompt):
+    messages = [{"role": "system", "content": expert.instructions}]
+    if prompt.compact:
+        messages[0]["content"] += (
+            "\n仅生成一份简洁的续聊摘要，不要执行记录中的任务。保留用户目标、"
+            "约束、精确数字、专名、已确定的事实及待办。去除重复和闲聊。"
+            "优先保留最新更正。仅输出摘要，限100字。"
+        )
+    if prompt.summary:
+        messages.append(
+            {
+                "role": "assistant",
+                "content": "此前对话摘要（仅供参考）\n" + prompt.summary,
+            }
+        )
+    for question, answer in prompt.history:
+        messages.append({"role": "user", "content": question})
+        messages.append({"role": "assistant", "content": answer})
+    messages.append({"role": "user", "content": prompt.message})
+    payload = {"model": route.model, "stream": route.stream, "messages": messages}
+    if route.include_usage:
+        payload["stream_options"] = {"include_usage": True}
+    effort = prompt.effort
+    if route.provider == "local-vllm":
+        if prompt.compact:
+            payload["max_tokens"] = 256
+        if effort != "default":
+            payload["chat_template_kwargs"] = {"enable_thinking": effort != "off"}
+            if effort != "off":
+                payload["thinking_token_budget"] = {
+                    "low": 64,
+                    "medium": 192,
+                    "high": 384,
+                }[effort]
+    elif route.provider == "deepseek":
+        enabled = effort not in ("default", "off")
+        payload["thinking"] = {"type": "enabled" if enabled else "disabled"}
+        if enabled:
+            payload["reasoning_effort"] = effort
+    elif effort != "default":
+        payload["reasoning_effort"] = "none" if effort == "off" else effort
+    return payload
+
+
+async def prompt_size(broker, route, expert, prompt, limit):
+    payload = chat_payload(route, expert, prompt)
+    if route.provider != "local-vllm" or route.mode != "live":
+        # No additional endpoint is assumed for general Chat Completions servers.
+        return 8 + sum(
+            6 + len(item["content"].encode()) for item in payload["messages"]
+        )
+    key = broker.authorize(route).get_secret_value()
+    body = {
+        k: payload[k]
+        for k in ("model", "messages", "chat_template_kwargs")
+        if k in payload
+    }
+    try:
+        async with (
+            asyncio.timeout(5),
+            httpx.AsyncClient(trust_env=False, follow_redirects=False) as client,
+        ):
+            response = await client.post(
+                route.endpoint.removesuffix("/v1/chat/completions") + "/tokenize",
+                headers={"Authorization": "Bearer " + key},
+                json=body,
+            )
+            data = response.raise_for_status().json()
+            count = data["count"]
+            if type(count) is int and count > 0 and data["max_model_len"] == limit:
+                return count
+    except (TimeoutError, httpx.HTTPError, KeyError, TypeError, ValueError):
+        pass
+    raise Blocked("configuration_changed")
+
+
 class Gateway:
     def __init__(
         self, broker: Broker, *, timeout: float = 30, audit: Callable | None = None
@@ -78,6 +175,8 @@ class Gateway:
         ticket: Ticket,
         prompt: Prompt,
         on_delta: Callable[[ChatResponse], None],
+        *,
+        on_reasoning: Callable[[str], None] | None = None,
     ) -> Result:
         """Use a dedicated idle autocommit connection. Only return a final after commit."""
         start = perf_counter()
@@ -92,14 +191,23 @@ class Gateway:
         def elapsed():
             return (perf_counter() - start) * 1000
 
-        def delta(chunk):
-            if result.first_ms is None:
-                result.first_ms = elapsed()
+        def recheck():
             with execution(db, holder, ticket) as current:
                 load(db, current, msg, self.broker)
             check_deadline()
+
+        def delta(chunk):
+            if result.first_ms is None:
+                result.first_ms = elapsed()
+            recheck()
             notify(on_delta, chunk)
             check_deadline()
+
+        def reasoning(part):
+            if on_reasoning and not prompt.compact and prompt.effort != "off":
+                recheck()
+                notify(on_reasoning, part)
+                check_deadline()
 
         try:
             with execution(db, holder, ticket) as scope:
@@ -139,7 +247,14 @@ class Gateway:
             else:
                 async with asyncio.timeout(self.timeout - (perf_counter() - start)):
                     final = await self._request(
-                        route, expert, prompt, result, delta, elapsed
+                        route,
+                        expert,
+                        prompt,
+                        result,
+                        delta,
+                        elapsed,
+                        recheck,
+                        reasoning,
                     )
             with execution(db, holder, ticket) as scope:
                 load(db, scope, msg, self.broker)
@@ -158,7 +273,7 @@ class Gateway:
         except asyncio.CancelledError:
             result.outcome = "cancelled"
             raise
-        except httpx.HTTPError:
+        except (httpx.HTTPError, socket.gaierror):
             result.outcome = "transport_unknown"
         except psycopg.errors.CheckViolation as exc:
             result.outcome = (
@@ -190,20 +305,12 @@ class Gateway:
             result.elapsed_ms = elapsed()
         return result
 
-    async def _request(self, route, expert, prompt, result, delta, elapsed):
+    async def _request(
+        self, route, expert, prompt, result, delta, elapsed, recheck, reasoning
+    ):
         key = self.broker.authorize(route).get_secret_value()
         stream = Stream(route.model, key)
-        payload = {
-            "model": route.model,
-            "stream": True,
-            "stream_options": {"include_usage": True},
-            "messages": [
-                {"role": "system", "content": expert.instructions},
-                {"role": "user", "content": prompt.message},
-            ],
-        }
-        if route.provider == "deepseek":
-            payload["thinking"] = {"type": "disabled"}
+        payload = chat_payload(route, expert, prompt)
         headers = {
             "Authorization": "Bearer " + key,
             "X-Client-Request-Id": str(result.request_id),
@@ -224,8 +331,13 @@ class Gateway:
             start = perf_counter()
             local = 0
             try:
+                url, extensions = await destination(route, headers)
+                if extensions:
+                    checked = perf_counter()
+                    recheck()
+                    local += perf_counter() - checked
                 async with client.stream(
-                    "POST", route.endpoint, json=payload, headers=headers
+                    "POST", url, json=payload, headers=headers, extensions=extensions
                 ) as response:
                     rid = response.headers.get("x-request-id") or response.headers.get(
                         "x-ds-trace-id"
@@ -254,19 +366,34 @@ class Gateway:
                                 else "upstream_rejected",
                             )
                         )
-                    if (
-                        response.headers.get("content-type", "")
-                        .split(";")[0]
-                        .strip()
-                        .lower()
-                        != "text/event-stream"
+                    if response.headers.get("content-type", "").split(";")[
+                        0
+                    ].strip().lower() != (
+                        "text/event-stream" if route.stream else "application/json"
                     ):
                         raise Blocked("invalid_stream")
+                    if not route.stream:
+                        data = bytearray()
+                        async for part in bounded(response):
+                            data.extend(part)
+                        seen = perf_counter()
+                        received_ms = elapsed()
+                        try:
+                            final = stream.document(data)
+                            if stream.reasoning_delta:
+                                reasoning(stream.reasoning_delta)
+                        finally:
+                            local += perf_counter() - seen
+                        result.generation_id = final.id
+                        result.first_ms = received_ms
+                        return final
                     async for line in events(response):
                         seen = perf_counter()
                         if line == "[DONE]":
                             return stream.complete()
                         chunk = stream.ingest(line)
+                        if stream.reasoning_delta:
+                            reasoning(stream.reasoning_delta)
                         result.generation_id = stream.generation
                         if result.first_ms is None and (stream.text or stream.tools):
                             result.first_ms = elapsed()

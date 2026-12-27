@@ -1,0 +1,25 @@
+{"case": "environment", "utc": "2026-12-27T09:33:36.266099+00:00", "head": "40d5b7dd58ab52c2133c3e757f7a602137220f12", "host": "Windows-11-10.0.26300-SP0", "cores": 32, "python": "3.12.10", "psycopg": "3.3.11", "uvicorn": "0.58.0", "postgres": "postgres@sha256:d8b7ec839863b06e7767043b78fe457abac4a467d515669f33db72fa6a232f0d", "db": ["PostgreSQL 15.20 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit", "read committed", "on", "on"], "external_business_requests": 0, "httpx": "0.29.0", "locked_inputs_sha256_lf": {"tests/P1-06/cluster.py": "186d86f3fd5698fb61f9b2fde16cfc384fb201b56424cbb67ae50f0d58472b46", "tests/P1-08/checks.py": "7a1530f5617c4989c8e5969faed316afc7d6c7e1d0683e149b8684dec9717066", "tests/P1-08/run.py": "6ca047ecc5dfc99256524b215d8884b2a87920ff2c339d20fd95cf44669729dd", "uv.lock": "00be71d0690bca3f43a589dec889c8d7c09280686018642fe7c45c5e1f7ab41c"}}
+{"case": "probe", "utc": "2026-12-27T09:33:48.962327+00:00", "connections_ms": [["DATABASE_URL", 8.1497], ["TASK_DATABASE_URL", 29.4868]], "server_ms": 91.1662}
+{"case": "probe", "utc": "2026-12-27T09:33:49.036526+00:00", "connections_ms": [["DATABASE_URL", 7.991], ["TASK_DATABASE_URL", 17.3579]], "server_ms": 73.4083}
+{"case": "probe", "utc": "2026-12-27T09:33:49.128120+00:00", "connections_ms": [["DATABASE_URL", 20.2682], ["TASK_DATABASE_URL", 22.0545]], "server_ms": 89.0983}
+{"case": "probe", "utc": "2026-12-27T09:33:49.195768+00:00", "connections_ms": [["DATABASE_URL", 17.39], ["TASK_DATABASE_URL", 6.1707]], "server_ms": 67.6038}
+{"case": "probe", "utc": "2026-12-27T09:33:49.281368+00:00", "connections_ms": [["DATABASE_URL", 16.1834], ["TASK_DATABASE_URL", 21.4535]], "server_ms": 83.4914}
+{"case": "http", "utc": "2026-12-27T09:33:49.356368+00:00", "metric": "submit", "status": 200, "server_ms": 72.3722, "client_ms": 73.5353, "trial": 1}
+{"case": "http", "utc": "2026-12-27T09:33:49.412390+00:00", "metric": "replay", "status": 200, "server_ms": 54.8185, "client_ms": 56.0918, "trial": 1, "receipt_matches_submit": true}
+{"case": "ledger", "utc": "2026-12-27T09:33:49.808210+00:00", "delta": {"conversation": 1, "root_task": 1, "revision": 1, "task": 1, "attempt": 1, "receipt": 1, "event": 1, "outbox": 1}, "roots": 1, "first_dispatches": 1, "trial": 1}
+{"case": "http", "utc": "2026-12-27T09:33:50.252487+00:00", "metric": "submit", "status": 200, "server_ms": 63.7971, "client_ms": 65.1087, "trial": 2}
+{"case": "http", "utc": "2026-12-27T09:33:50.313096+00:00", "metric": "replay", "status": 200, "server_ms": 58.197, "client_ms": 59.9575, "trial": 2, "receipt_matches_submit": true}
+{"case": "ledger", "utc": "2026-12-27T09:33:50.647801+00:00", "delta": {"conversation": 1, "root_task": 1, "revision": 1, "task": 1, "attempt": 1, "receipt": 1, "event": 1, "outbox": 1}, "roots": 1, "first_dispatches": 1, "trial": 2}
+{"case": "http", "utc": "2026-12-27T09:33:51.085652+00:00", "metric": "submit", "status": 200, "server_ms": 90.2486, "client_ms": 91.4896, "trial": 3}
+{"case": "http", "utc": "2026-12-27T09:33:51.147159+00:00", "metric": "replay", "status": 200, "server_ms": 61.0051, "client_ms": 61.956, "trial": 3, "receipt_matches_submit": true}
+{"case": "ledger", "utc": "2026-12-27T09:33:51.453840+00:00", "delta": {"conversation": 1, "root_task": 1, "revision": 1, "task": 1, "attempt": 1, "receipt": 1, "event": 1, "outbox": 1}, "roots": 1, "first_dispatches": 1, "trial": 3}
+{"case": "http", "utc": "2026-12-27T09:33:51.800238+00:00", "metric": "submit", "status": 200, "server_ms": 59.5118, "client_ms": 60.5173, "trial": 4}
+{"case": "http", "utc": "2026-12-27T09:33:51.850378+00:00", "metric": "replay", "status": 200, "server_ms": 47.3798, "client_ms": 48.3635, "trial": 4, "receipt_matches_submit": true}
+{"case": "ledger", "utc": "2026-12-27T09:33:52.166419+00:00", "delta": {"conversation": 1, "root_task": 1, "revision": 1, "task": 1, "attempt": 1, "receipt": 1, "event": 1, "outbox": 1}, "roots": 1, "first_dispatches": 1, "trial": 4}
+{"case": "http", "utc": "2026-12-27T09:33:52.470920+00:00", "metric": "submit", "status": 200, "server_ms": 77.629, "client_ms": 78.6968, "trial": 5}
+{"case": "http", "utc": "2026-12-27T09:33:52.517894+00:00", "metric": "replay", "status": 200, "server_ms": 44.0949, "client_ms": 44.7681, "trial": 5, "receipt_matches_submit": true}
+{"case": "ledger", "utc": "2026-12-27T09:33:52.850840+00:00", "delta": {"conversation": 1, "root_task": 1, "revision": 1, "task": 1, "attempt": 1, "receipt": 1, "event": 1, "outbox": 1}, "roots": 1, "first_dispatches": 1, "trial": 5}
+{"case": "performance", "utc": "2026-12-27T09:33:53.078891+00:00", "external_operations": 0}
+{"case": "summary", "utc": "2026-12-27T09:33:53.078891+00:00", "metric": "submit", "n": 5, "server_min_median_max_ms": [59.5118, 72.3722, 90.2486], "client_min_median_max_ms": [60.5173, 73.5353, 91.4896]}
+{"case": "summary", "utc": "2026-12-27T09:33:53.078891+00:00", "metric": "replay", "n": 5, "server_min_median_max_ms": [44.0949, 54.8185, 61.0051], "client_min_median_max_ms": [44.7681, 56.0918, 61.956]}
+{"case": "PASS", "utc": "2026-12-27T09:33:53.789974+00:00", "shutdown": true, "sample_errors": 0}

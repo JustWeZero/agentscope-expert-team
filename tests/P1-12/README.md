@@ -116,7 +116,7 @@ G02-trace.rows 每行依次为操作号、首次尝试、观察、回执、跟�
 
 ## 联合实验
 
-在项目根目录使用 PowerShell。预装 [P1-10 运行时](../P1-10/README.md)和上述数据库及对象存储镜像。每次 bridge 输出第一行为独立目录，内有 evidence.jsonl。宿主控制台的 resources 与 cleanup 另存。首行 environment 复用 P1-10 夹具默认命令，实际入口和额外源码摘要见 bridge_entry。复现命令如下。
+在项目根目录使用 PowerShell。预装 [P1-10 运行时](../P1-10/README.md)和上述数据库及对象存储镜像。自 0008 起，当前工作区复跑 bridge 还须准备同架构的[离线单专家镜像](../../deploy/runner/README.md)，基础槽不能领取已绑定专家。每次 bridge 输出第一行为独立目录，内有 evidence.jsonl。宿主控制台的 resources 与 cleanup 另存。首行 environment 复用 P1-10 夹具默认命令，实际入口和额外源码摘要见 bridge_entry。复现命令如下。
 
 ~~~powershell
 $env:P110_ARCH = 'amd64'

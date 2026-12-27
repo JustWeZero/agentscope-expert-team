@@ -501,7 +501,7 @@ def main():
             httpx=httpx.__version__,
             postgres=fixture[0].execute("SHOW server_version").fetchone()[0],
             agentscope=agentscope.__version__,
-            migration="rollback 6; upgraded 7; replay []",
+            migration="rollback 6; upgraded 7 through 12; replay []",
             source={
                 p.relative_to(ROOT).as_posix(): hashlib.sha256(
                     p.read_text("utf8").encode()

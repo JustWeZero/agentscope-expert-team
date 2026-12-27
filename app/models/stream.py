@@ -9,6 +9,29 @@ from agentscope.model import ChatResponse, ChatUsage
 
 from contracts.models import Blocked
 
+MAX_BYTES = 4 * 1024 * 1024
+
+
+def check_argument(value, secret):
+    if isinstance(value, str) and secret in value:
+        raise Blocked("sensitive_response")
+    if isinstance(value, dict):
+        for k, v in value.items():
+            check_argument(k, secret)
+            check_argument(v, secret)
+    elif isinstance(value, list):
+        for item in value:
+            check_argument(item, secret)
+
+
+async def bounded(response):
+    total = 0
+    async for part in response.aiter_raw():
+        total += len(part)
+        if total > MAX_BYTES:
+            raise Blocked("response_too_large")
+        yield part
+
 
 def identifier(value, secret):
     if (
@@ -34,12 +57,8 @@ def reject(_):
 async def events(response):
     """Only complete UTF-8 SSE records. Ignore heartbeat comments."""
     pending = b""
-    total = 0
     lines = []
-    async for part in response.aiter_raw():
-        total += len(part)
-        if total > 4 * 1024 * 1024:
-            raise Blocked("response_too_large")
+    async for part in bounded(response):
         pending += part
         *complete, pending = pending.split(b"\n")
         for raw in complete:
@@ -61,6 +80,10 @@ class Stream:
         self.generation = None
         self.text = ""
         self.pending = ""
+        self.reasoning_delta = ""
+        self.reasoning_pending = ""
+        self.reasoning_bytes = 0
+        self.combined_pending = ""
         self.tools = {}
         self.usage = None
         self.finish = None
@@ -93,6 +116,38 @@ class Stream:
 
     def ingest(self, line):
         item = json.loads(line, object_pairs_hook=unique, parse_constant=reject)
+        return self._ingest(item)
+
+    def document(self, data):
+        item = json.loads(
+            data.decode("utf8"), object_pairs_hook=unique, parse_constant=reject
+        )
+        (choice,) = item["choices"]
+        if "delta" in choice or choice["message"]["role"] != "assistant":
+            raise Blocked("invalid_stream")
+        if not choice.get("finish_reason"):
+            raise Blocked("missing_finish")
+        message = choice.pop("message")
+        for index, tool in enumerate(message.get("tool_calls") or []):
+            if "index" in tool or tool["type"] != "function":
+                raise Blocked("invalid_tool")
+            tool["index"] = index
+        choice["delta"] = message
+        self._ingest(item)
+        return self.complete()
+
+    def _safe(self, pending, part):
+        # Hold any suffix that could still become the bearer credential.
+        data = pending + part
+        if self.secret in data:
+            raise Blocked("sensitive_response")
+        for n in range(min(len(self.secret) - 1, len(data)), 0, -1):
+            if data.endswith(self.secret[:n]):
+                return data[:-n], data[-n:]
+        return data, ""
+
+    def _ingest(self, item):
+        self.reasoning_delta = ""
         if "error" in item or item["model"] != self.model:
             raise Blocked("unexpected_source")
         generation = identifier(item["id"], self.secret)
@@ -107,6 +162,7 @@ class Stream:
             if (
                 self.usage
                 or not all(type(n) is int and 0 <= n < 2**63 for n in (a, b))
+                or type(usage.get("total_tokens", a + b)) is not int
                 or usage.get("total_tokens", a + b) != a + b
             ):
                 raise Blocked("invalid_usage")
@@ -135,19 +191,41 @@ class Stream:
         part = delta.get("content")
         if part is not None and not isinstance(part, str):
             raise Blocked("invalid_stream")
+        reasoning = delta.get("reasoning")
+        alternate = delta.get("reasoning_content")
+        if any(
+            v is not None and not isinstance(v, str) for v in (reasoning, alternate)
+        ):
+            raise Blocked("invalid_stream")
+        if reasoning and alternate and reasoning != alternate:
+            raise Blocked("invalid_stream")
+        reasoning = reasoning or alternate or ""
+        if reasoning:
+            self.reasoning_bytes += len(reasoning.encode("utf8"))
+            if self.reasoning_bytes > 128000 or "\0" in reasoning:
+                raise Blocked("invalid_stream")
+            self.reasoning_delta, self.reasoning_pending = self._safe(
+                self.reasoning_pending, reasoning
+            )
+        if self.reasoning_bytes and (reasoning or part):
+            _, self.combined_pending = self._safe(
+                self.combined_pending, reasoning + (part or "")
+            )
         if part:
             self.text += part
-            # A provider might reflect Authorization across SSE fragments. Hold back
-            # every suffix that could still grow into the credential.
-            part = self.pending + part
-            if self.secret in part:
-                raise Blocked("sensitive_response")
-            self.pending = ""
-            for n in range(min(len(self.secret) - 1, len(part)), 0, -1):
-                if part.endswith(self.secret[:n]):
-                    self.pending, part = part[-n:], part[:-n]
-                    break
-        for tool in delta.get("tool_calls") or []:
+            part, self.pending = self._safe(self.pending, part)
+            if not self.reasoning_bytes:
+                self.combined_pending = self.pending
+        # The UI always places reasoning before the answer, even when the
+        # upstream alternates fields or sends the answer first.
+        if self.reasoning_pending and self.secret in (
+            self.reasoning_pending + self.text[: len(self.secret) - 1]
+        ):
+            raise Blocked("sensitive_response")
+        tools = delta.get("tool_calls")
+        if tools is not None and not isinstance(tools, list):
+            raise Blocked("invalid_tool")
+        for tool in tools or []:
             self._tool(tool)
         finish = choice.get("finish_reason")
         if finish not in (None, "stop", "tool_calls"):
@@ -159,6 +237,9 @@ class Stream:
         if usage is not None and not finish:
             raise Blocked("invalid_usage")
         self.finish = finish
+        if finish:
+            self.reasoning_delta += self.reasoning_pending
+            self.reasoning_pending = ""
         if part:
             return ChatResponse(
                 id=generation, is_last=False, content=[TextBlock(id="text", text=part)]
@@ -175,13 +256,12 @@ class Stream:
         content = [TextBlock(id="text", text=self.text)] if self.text else []
         for idx in range(len(self.tools)):
             block = self.tools[idx]
-            if not isinstance(
-                json.loads(
-                    block.input, object_pairs_hook=unique, parse_constant=reject
-                ),
-                dict,
-            ):
+            args = json.loads(
+                block.input, object_pairs_hook=unique, parse_constant=reject
+            )
+            if not isinstance(args, dict):
                 raise Blocked("invalid_tool")
+            check_argument(args, self.secret)
             content.append(block)
         return ChatResponse(
             id=self.generation, is_last=True, content=content, usage=self.usage

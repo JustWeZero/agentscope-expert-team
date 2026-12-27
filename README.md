@@ -1,11 +1,13 @@
 # AgentScope 专家团队
 
-当前可在 PostgreSQL 上运行[首次设置、本地登录和空间选择](tests/P1-07/README.md)。[任务 API](docs/design/api.md#任务契约-v1) 支持提交、查收据、取快照、按游标读事件和取消。[P1-08](tests/P1-08/README.md) 记录固定版本的受理流程。[P1-09 隔离验证](tests/P1-09/README.md) 可启动独立调度服务与两个执行进程，复现竞争领取、过期接管、取消及限流。[P1-10 Sandbox](docs/design/sandbox.md) 增加独立执行池、受限 Shell、权限监测和故障回收。尚未接入真实专家推理。
+当前可在 PostgreSQL 上运行[首次设置、本地登录和空间选择](tests/P1-07/README.md)。[任务 API](docs/design/api.md#任务契约-v1) 支持提交、查收据、取快照、按游标读事件和取消。[P1-08](tests/P1-08/README.md) 记录固定版本的受理流程。[P1-09 隔离验证](tests/P1-09/README.md) 可启动独立调度服务与两个执行进程，复现竞争领取、过期接管、取消及限流。[P1-10 Sandbox](docs/design/sandbox.md) 增加独立执行池、受限 Shell、权限监测和故障回收。[单专家首次运行](docs/runbooks/first-run.md)说明如何从正式页面使用本地模型，查看流式进度、取消和重开。
 
 1. [需求规格](01-Requirements.md) 说明用户怎样直接使用专家或通过主管组织协作。
 2. [系统设计](02-Design.md) 定义任务模型、调度、权限、故障恢复和通用接入方案。
 3. [验收清单](03-Parity.md) 列出交付条件和容易遗漏的反例。
 4. [开发计划](04-Development-Plan.md) 记录各项依赖与验收状态。
+
+当前单专家对话可连续追问。正式执行器收到工具调用仍会返回 `tool_denied`。[P1-15](04-Development-Plan.md#p1-15-销毁后从上一步继续)计划让专家在同一任务内查询并在重启后续答。
 
 ## 运行 P1-07
 
@@ -42,7 +44,7 @@ P1-10 恢复实验只复制经过归属和摘要校验的工作文件。下列�
 
 ## 验证 P1-11 和 P1-12
 
-[模型契约](contracts/models/README.md)说明预置专家、固定连接和流式终态。[网关验收](tests/P1-11/README.md)分别记录 DeepSeek 官方请求、同名异源的受控服务和确定性配置。[检查点设计](docs/design/checkpoints.md)与[存储及流水验收](tests/P1-12/README.md)涵盖 PostgreSQL、私有 RustFS 桶、外部回执和各个中断点。两项共用[执行资格与停止规则](docs/design/executor.md)。目前可按服务接口独立调用。真实 Agent 推理和变量授权分别留给 P1-13 和 P1-21。
+[模型契约](contracts/models/README.md)说明预置专家、固定连接和流式终态。[网关验收](tests/P1-11/README.md)分别记录 DeepSeek 官方请求、同名异源的受控服务和确定性配置。[检查点设计](docs/design/checkpoints.md)与[存储及流水验收](tests/P1-12/README.md)涵盖 PostgreSQL、私有 RustFS 桶、外部回执和各个中断点。两项共用[执行资格与停止规则](docs/design/executor.md)。两项可按服务接口独立调用。[P1-13](tests/P1-13/README.md)已接通真实 Agent 推理，变量授权留给 P1-21。
 
 先按各自验收页准备运行时、固定镜像和依赖。以下命令只使用隔离服务和合成输入，最后一条仅离线核对既有真实请求。真实模式需要另外授权。新数据库按 [0006](db/migrations/0006_checkpoints.sql)、[0007](db/migrations/0007_models.sql) 顺序升级，并按[数据库设计](docs/design/database.md)配置分权，不要把手动验证库接入实验。
 

@@ -48,6 +48,9 @@ def database(out, emit):
 @contextmanager
 def control(auth, tasks, emit):
     env = {"SystemRoot": os.environ["SystemRoot"]}
+    for name in ("AET_WEB_DIST", "AET_SESSION_COOKIE"):
+        if name in os.environ:
+            env[name] = os.environ[name]
     with subprocess.Popen(
         [sys.executable, "-I", "-u", str(HERE / "control.py")],
         cwd=HERE,

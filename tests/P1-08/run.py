@@ -81,6 +81,11 @@ def upgrade(db, emit):
         "0005_sandbox.sql",
         "0006_checkpoints.sql",
         "0007_models.sql",
+        "0008_expert.sql",
+        "0009_turns.sql",
+        "0010_conversations.sql",
+        "0011_context.sql",
+        "0012_reasoning.sql",
     ]
     assert migrate.migrate(db) == []
     emit(
@@ -124,7 +129,7 @@ def role(db, dsn, name, grants, emit):
     return url
 
 
-def seed(db, emit):
+def seed(db, emit, *, owner_password=None):
     db.execute("""
         INSERT INTO organization DEFAULT VALUES;
         INSERT INTO principal(org_id,is_owner) VALUES (1,true),(1,false);
@@ -141,7 +146,11 @@ def seed(db, emit):
     """)
     accounts = {}
     for i, name in enumerate(("owner", "member"), 1):
-        password = secrets.token_hex(20) + "A1"
+        password = (
+            owner_password
+            if name == "owner" and owner_password
+            else secrets.token_hex(20) + "A1"
+        )
         salt = secrets.token_bytes(16)
         email = f"{name}@example.test"
         db.execute(
@@ -166,6 +175,8 @@ def server(auth, tasks):
     timings = {}
 
     async def timed(scope, receive, send):
+        if not scope.get("path", "").startswith("/api/"):
+            return await app(scope, receive, send)
         start = time.perf_counter_ns()
         request_id, remaining = None, 0
 

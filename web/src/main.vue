@@ -2,7 +2,7 @@
 import { onMounted, ref, watch } from 'vue'
 import { CircleAlert, LoaderCircle, RefreshCw } from 'lucide-vue-next'
 import AccessForm from './setup/AccessForm.vue'
-import Workspace from './login/Workspace.vue'
+import Conversation from './conversation/Conversation.vue'
 
 const page = ref({ view: 'loading' })
 const heading = ref(null)
@@ -16,15 +16,16 @@ const titles = {
 }
 const recovery = '组织或账号信息不完整。请联系部署方修复数据，修复后再检查系统状态。'
 
-async function request(path, body) {
+async function request(path, body, key, method = body ? 'POST' : 'GET') {
   const response = await fetch('/api/v1/' + path, {
     signal: AbortSignal.timeout(15000),
     cache: 'no-store',
-    ...(body && {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'aet-web' },
-      body: JSON.stringify(body),
-    }),
+    headers: {
+      ...(method !== 'GET' && { 'Content-Type': 'application/json', 'X-Requested-With': 'aet-web' }),
+      ...(key && { 'Idempotency-Key': key }),
+    },
+    method,
+    body: body ? JSON.stringify(body) : undefined,
   })
   if (response.status === 204) return
   const data = await response.json()
@@ -53,6 +54,7 @@ async function check() {
 async function submit(action, body) {
   try {
     const user = await request('auth/' + action, body)
+    if (action === 'workspace' || action === 'logout') history.replaceState(null, '', '/')
     return action === 'logout' ? { view: 'login' } : home(user)
   } catch (failure) {
     if (failure.code === 'setup_required') return check()
@@ -117,7 +119,7 @@ onMounted(() => run('check'))
 </script>
 
 <template>
-  <div class="shell">
+  <div class="shell" :class="{ signed: page.view === 'home' }">
     <header class="brand">
       <div class="wordmark">
         <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
@@ -145,10 +147,13 @@ onMounted(() => run('check'))
           :pending="!!page.pending"
           @submit="run(page.view, $event)"
         />
-        <Workspace
+        <Conversation
           v-else-if="page.view === 'home'"
+          :key="[page.user.principal_id, page.user.workspace_id].join('-')"
+          :request="request"
           :user="page.user"
           :pending="page.pending"
+          @expired="run('check')"
           @select="run('workspace', { workspace_id: $event })"
           @logout="run('logout', {})"
         />

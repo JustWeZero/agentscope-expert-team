@@ -236,11 +236,13 @@ def scheduler(dsn, lease, health=12):
 
 
 class Actor:
+    extra_args = ()
+
     def __init__(self, login, slot=None, context="desktop-linux", config=None):
         url, key, _ = login
         self.slot = slot or str(uuid4())
         self.proc = subprocess.Popen(
-            [*cli("serve", self.slot, context), "--url", url],
+            [*cli("serve", self.slot, context), "--url", url, *self.extra_args],
             cwd=ROOT,
             env=ENV
             | {"SANDBOX_KEY": key}

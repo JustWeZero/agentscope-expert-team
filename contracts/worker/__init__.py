@@ -16,10 +16,13 @@ class Hello(Wire):
     isolation: Isolation
     pool_id: UUID | None = None
     slot_id: UUID | None = None
+    agent_ready: bool = False
 
     @model_validator(mode="after")
     def physical_slot(self):
         required = self.isolation == "sandbox"
+        if self.agent_ready and not required:
+            raise ValueError("expert requires Sandbox")
         if (self.pool_id is not None) != required or (
             self.slot_id is not None
         ) != required:

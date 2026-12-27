@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -33,7 +34,9 @@ def main():
             "tests/P1-09",
         ]:
             shutil.copytree(
-                ROOT / folder,
+                Path(os.environ["AET_WEB_DIST"])
+                if folder == "web/dist" and "AET_WEB_DIST" in os.environ
+                else ROOT / folder,
                 base / folder,
                 ignore=shutil.ignore_patterns(".runtime", "__pycache__", "*.log"),
             )

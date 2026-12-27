@@ -228,11 +228,110 @@ def unique_object(pairs):
     return obj
 
 
+def agent_session(report):
+    """Import the offline dependencies only in the pinned agent image."""
+    import asyncio
+
+    # NumPy's default BLAS pool can exhaust all 32 PIDs during import.
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+    from agentscope import __version__
+    from agentscope.agent import Agent, InjectionConfig, ReActConfig
+    from agentscope.credential import CredentialBase
+    from agentscope.formatter import OpenAIChatFormatter
+    from agentscope.message import TextBlock, UserMsg
+    from agentscope.model import ChatModelBase, ChatResponse
+
+    del os.environ["OPENBLAS_NUM_THREADS"]
+    require(__version__ == "2.0.13")
+    report.update(agentscope=__version__, **usage())
+
+    def checked(value, limit=32000):
+        require(isinstance(value, str) and value.strip() and "\0" not in value)
+        require(len(value) <= limit and len(value.encode()) <= 128000)
+        return value
+
+    class PlatformModel(ChatModelBase):
+        def __init__(self):
+            super().__init__(
+                CredentialBase(),
+                "platform",
+                self.Parameters(),
+                stream=False,
+                max_retries=0,
+                context_size=65536,
+            )
+            self.formatter = OpenAIChatFormatter()
+            self.prompt = asyncio.get_running_loop().create_future()
+            self.answer = asyncio.get_running_loop().create_future()
+
+        async def __call__(self, messages, **kwargs):
+            require(not self.prompt.done() and not kwargs.get("tools"))
+            system, user = messages
+            require(system.role == "system" and user.role == "user")
+            (block,) = user.content
+            require(isinstance(block, TextBlock))
+            self.prompt.set_result(block.text)
+            text = await self.answer
+            return ChatResponse(content=[TextBlock(text=text)], is_last=True)
+
+    task = None
+    agent = None
+
+    async def exchange(request):
+        nonlocal agent, task
+        if task is None and request.get("op") in ("read", "write"):
+            return command(request)
+        if request.keys() == {"op", "name", "instructions", "message"}:
+            require(request["op"] == "infer" and task is None)
+            message = UserMsg(name="user", content=checked(request["message"]))
+            model = PlatformModel()
+            agent = Agent(
+                checked(request["name"], 256),
+                checked(request["instructions"], 4096),
+                model,
+                react_config=ReActConfig(max_iters=1),
+                injection_config=InjectionConfig(inject_runtime_state=False),
+            )
+            task = asyncio.create_task(agent.reply(message))
+            await asyncio.wait(
+                [model.prompt, task], return_when=asyncio.FIRST_COMPLETED
+            )
+            require(model.prompt.done() and not task.done())
+            return {"kind": "model", "message": model.prompt.result()}
+        require(request.keys() == {"op", "text"} and request["op"] == "complete")
+        require(task is not None and not task.done() and not agent.model.answer.done())
+        agent.model.answer.set_result(checked(request["text"]))
+        reply = await task
+        require(
+            reply.finished_reason == "completed" and reply.id == agent.state.reply_id
+        )
+        (block,) = reply.content
+        require(isinstance(block, TextBlock) and block.text == request["text"])
+        return {
+            "kind": "candidate",
+            "text": block.text,
+            "agent_state": agent.state.model_dump(mode="json"),
+            "reply_id": reply.id,
+        }
+
+    # The reply stays suspended while the outer loop handles watchdog pings.
+    with asyncio.Runner() as runner:
+        serve(report, lambda req: runner.run(exchange(req)))
+
+
 def main():
     signal.signal(signal.SIGALRM, lambda *_: os._exit(124))
     signal.setitimer(signal.ITIMER_REAL, 10)
-    (arch,) = sys.argv[1:]
-    print(json.dumps(ready(arch)), flush=True)
+    report = ready(sys.argv[1])
+    if sys.argv[2:] == ["agent"]:
+        agent_session(report)
+    else:
+        require(len(sys.argv) == 2)
+        serve(report, command)
+
+
+def serve(report, dispatch):
+    print(json.dumps(report), flush=True)
     active = False
     while line := sys.stdin.buffer.readline(MAX_LINE + 1):
         if len(line) > MAX_LINE or not line.endswith(b"\n"):
@@ -250,10 +349,10 @@ def main():
                 result = {"ok": True}
             else:
                 require(active)
-                result = command(request)
+                result = dispatch(request)
         except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
             result = {"error": "denied"}
-        print(json.dumps(result, separators=(",", ":")), flush=True)
+        print(json.dumps(result, ensure_ascii=False, separators=(",", ":")), flush=True)
 
 
 if __name__ == "__main__":

@@ -91,9 +91,12 @@ def readiness(runtime: Runtime) -> dict:
     runtime.reap()
     box = runtime.launch(uuid4(), 1, uuid4(), "1")
     try:
-        if box.exchange({"op": "ping", "ttl": 3.0}) != {"ok": True} or box.exchange(
-            {"op": "shell", "command": "pwd"}
-        ) != {"stdout": "/work"}:
+        if box.exchange({"op": "ping", "ttl": 3.0}) != {"ok": True}:
+            raise RuntimeError("sandbox readiness failed")
+        if runtime.agent_image:
+            if box.ready.get("agentscope") != "2.0.13":
+                raise RuntimeError("sandbox agent unavailable")
+        elif box.exchange({"op": "shell", "command": "pwd"}) != {"stdout": "/work"}:
             raise RuntimeError("sandbox readiness failed")
         return {**info, "cid": box.cid, "ready": box.ready}
     finally:
@@ -106,7 +109,12 @@ class Slot(AbstractContextManager):
     def __init__(self, runtime: Runtime, url: str, key: str):
         self.runtime = runtime
         self._worker = Worker(
-            url, key, isolation="sandbox", pool_id=runtime.pool, slot_id=runtime.slot
+            url,
+            key,
+            isolation="sandbox",
+            pool_id=runtime.pool,
+            slot_id=runtime.slot,
+            agent_ready=bool(runtime.agent_image),
         )
         self._lock = Lock()
         self._stop = Event()
@@ -136,6 +144,10 @@ class Slot(AbstractContextManager):
     @property
     def holder(self) -> UUID:
         return self._worker.holder
+
+    @property
+    def interval(self) -> float:
+        return self._worker.interval
 
     @property
     def stopped(self) -> bool:
@@ -232,6 +244,17 @@ class Slot(AbstractContextManager):
                 self._lost()
             self._check()
 
+    def detach(self, ticket: Ticket) -> None:
+        """Forget a released ticket after platform finalization or authority loss."""
+        with self._guard():
+            if self._ticket is None:
+                return  # The monitor already observed lost authority.
+            if self._ticket != ticket or self._box is not None:
+                raise PermissionError("wrong ticket or slot occupied")
+            if self._worker.check(ticket) is not None:
+                raise PermissionError("ticket still active")
+            self._ticket = None
+
     def open(
         self, ticket: Ticket, *, restore: tuple[FileVersion, bytes] | None = None
     ) -> tuple[Handle, dict]:
@@ -282,6 +305,10 @@ class Slot(AbstractContextManager):
             raise PermissionError("wrong sandbox allocation")
 
     def _request(self, handle: Handle, body: dict) -> dict:
+        if body["op"] not in ("read", "write") and bool(self.runtime.agent_image) != (
+            body["op"] in ("infer", "complete")
+        ):
+            raise PermissionError("operation unavailable")
         for key in ("path", "command"):
             if key in body and (not isinstance(body[key], str) or len(body[key]) > 256):
                 raise PermissionError("invalid sandbox argument")
@@ -293,6 +320,20 @@ class Slot(AbstractContextManager):
             if "error" in result:
                 raise PermissionError("sandbox operation denied")
             return result
+
+    def infer(self, handle: Handle, name: str, instructions: str, message: str) -> dict:
+        return self._request(
+            handle,
+            {
+                "op": "infer",
+                "name": name,
+                "instructions": instructions,
+                "message": message,
+            },
+        )
+
+    def complete(self, handle: Handle, text: str) -> dict:
+        return self._request(handle, {"op": "complete", "text": text})
 
     def read(self, handle: Handle, path: str) -> bytes:
         reply = self._request(handle, {"op": "read", "path": path})
@@ -315,6 +356,8 @@ class Slot(AbstractContextManager):
             self._destroy()
 
     def finish(self, handle: Handle) -> bool:
+        if self.runtime.agent_image:
+            raise PermissionError("only the platform can finish an agent task")
         with self._guard():
             self._require(handle)
             self._check()

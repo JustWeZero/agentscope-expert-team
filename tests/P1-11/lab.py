@@ -41,7 +41,14 @@ def upgrade(db):
             "SELECT max(version),to_regclass('model_binding') FROM schema_migrations"
         ).fetchone() == (6, None)
     db.execute("DROP EVENT TRIGGER abort_models; DROP FUNCTION abort_models()")
-    assert migrate.migrate(db) == ["0007_models.sql"]
+    assert migrate.migrate(db) == [
+        "0007_models.sql",
+        "0008_expert.sql",
+        "0009_turns.sql",
+        "0010_conversations.sql",
+        "0011_context.sql",
+        "0012_reasoning.sql",
+    ]
     assert migrate.migrate(db) == []
 
 
@@ -83,7 +90,7 @@ def slot(admin):
     admin.execute(
         """
        INSERT INTO executor VALUES(%s,sha256(%s),1,'direct','sandbox',
-         clock_timestamp()+interval '3 minutes',gen_random_uuid(),gen_random_uuid())""",
+         clock_timestamp()+interval '3 minutes',gen_random_uuid(),gen_random_uuid(),true)""",
         (holder, secrets.token_bytes(32)),
     )
     return holder

@@ -1,0 +1,5 @@
+{"utc": "2026-12-27T10:44:14.942402+00:00", "case": "models", "unauthenticated": 401, "authorized": "Qwen3.5-9B"}
+{"utc": "2026-12-27T10:44:20.380077+00:00", "case": "outbound", "model": "Qwen3.5-9B", "path": "/v1/chat/completions", "fields": ["messages", "model", "stream", "stream_options", "tools"]}
+{"utc": "2026-12-27T10:44:21.796719+00:00", "case": "tools", "outcome": "completed", "ledger": [["live", "af50d108-a342-4e92-ba14-c5e7f002342e", "e485ccd7801f44f8b312e0eeff53fdad", "chatcmpl-9490655e263090d0", "completed", 302, 27]], "records": [["post", "af50d108-a342-4e92-ba14-c5e7f002342e", null, null], ["response", "af50d108-a342-4e92-ba14-c5e7f002342e", 200, "e485ccd7801f44f8b312e0eeff53fdad"]], "repeat": "already_registered", "delta_chars": [], "argument_chars": [0, 10, 4, 4, 2], "first_ms": 765.0278000219259, "provider_ms": 1375.9858000848908, "elapsed_ms": 1420.0819999969099}
+{"utc": "2026-12-27T10:44:21.796719+00:00", "case": "parsed", "name": "lookup", "argument": "Hangzhou", "fragments": 5, "executed": 0}
+{"utc": "2026-12-27T10:44:22.633009+00:00", "case": "PASS", "cases": ["tools"], "shutdown": true}

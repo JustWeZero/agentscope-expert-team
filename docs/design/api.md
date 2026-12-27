@@ -119,9 +119,21 @@ P1-08 开放直接提交一个预置专家、按根读取快照和事件页、�
 
 事件页先核对根可见性。非零 after 必须属于该根，越界、跨根或记录已缺失返回 409 cursor_invalid。单条查询固定 watermark 并取 after 之后的事件，最多多取一条判 has_more。cursor 为本页最后一项，空页沿用 after。读者只能推进到已应用项。事件号跨根共享且回滚跳号，禁止按整数相邻推断丢失。同一根的写者必须先锁根再生成事件号，避免按分配顺序跳过迟提交。新根受理前不可见。
 
+### P1-14 预置专家与结果
+
+`GET /conversations` 返回当前身份在所选空间可用的预置专家及最近 40 个会话，按最后一轮排序，标题取首问的前 80 个字符。提交时省略 conversation_id 新建会话，续问传回原值。同一绑定会话拒绝并发提交或更换专家版本。每轮有独立的 root_id、收据和取消命令。快照返回当前轮及按顺序排列的 history。只把同范围、同会话、同专家版本的已完成问答传给模型。只有本代正在运行、租约有效且绑定可用的任务才能读取进度。收到终态后重读快照，完成时只显示 answer，取消和失败清除暂态正文。流中 expert.delta 的 delta 字段只携带新增文本。
+
+effort 可取 default、off、low、medium、high。默认值保留原请求和收据摘要。stats 中 elapsed_ms、input_tokens 和 output_tokens 取本代答复请求的耗时及供应商报告值。未报告用量时 Token 字段为 null。平均值使用 elapsed_ms 除以非零的 output_tokens，包含首字等待和思考。
+
+`PATCH /conversations/{conversation_id}` 的 title 经去除首尾空白后保存，提交内容最长 80 字。未改名时取首问前 80 字。`DELETE /conversations/{conversation_id}` 移除当前登录范围内整个会话，封存去重键并使执行资格失效。均要求同源写入头，成功返回 204。跨空间、已删除或不存在均为 404。
+
+快照 context 返回 limit、used、cumulative、partial、compressions 和 compressing。used 取最近一次成功答复的首步模型用量，cumulative 跨轮累计包含压缩请求的已知用量，partial 表示存在缺报。未知值用 null。只有随答复一起提交的摘要才计入 compressions。context.compacting 与 context.compacted 事件指示压缩阶段，事件不含摘要正文。
+
+写命令在发送前将命令种类和幂等键保存在标签页内，按用户与空间区分。失联后重开先查收据，绝不重发原命令。禁用会话存储时只能在当前页面查询。标签页获得焦点和定时检查身份时清除失权内容。活动订阅还逐批复核。
+
 ### SSE v1 协议
 
-预留 GET /tasks/{root_id}/stream 和 GET /conversations/{conversation_id}/stream。单次运行和会话分别使用本流快照的游标，会话写者须在分配事件号前按会话串行确定顺序。历史回放另设固定上界和游标。流使用 text/event-stream、no-store。客户端从快照的 after 开始。重连优先使用已应用的 Last-Event-ID，先分页补取到水位，再接续新事件。通知只唤醒读取。心跳用注释行，不推进游标。
+已提供 GET /tasks/{root_id}/stream。GET /conversations/{conversation_id}/stream 仍预留。单次运行和会话分别使用本流快照的游标，会话写者须在分配事件号前按会话串行确定顺序。历史回放另设固定上界和游标。流使用 text/event-stream、no-store。客户端从快照的 after 开始。重连优先使用已应用的 Last-Event-ID，先分页补取到水位，再接续新事件。通知只唤醒读取。心跳用注释行，不推进游标。
 
 ```text
 id: 48
@@ -130,7 +142,7 @@ data: {"v":1,"root_id":"12","event_id":"48","previous":"41","task_id":"18","atte
 
 ```
 
-客户端按流和事件号去重，previous 须与本地已应用游标相等。遇乱序先补取，无法衔接或保留期缺口则重载快照。建立前按 REST 返回错误。每批发送前重查会话、原范围与权限。已开流发生缺口发 `event: reset` 和 `data: {"v":1,"code":"cursor_invalid"}` 后关闭。失权、换空间、过期或删除发同格式 access_lost，不带正文、ID 和新游标，立即关闭。客户端清除该范围的缓存和订阅，重新鉴权。网络中断从已应用位置重连。
+客户端按流和事件号去重，previous 须与本地已应用游标相等。遇乱序先补取，无法衔接或保留期缺口则重载快照。建立前按 REST 返回错误。每批发送前重查会话、原范围与权限。已开流发生缺口发 `event: reset` 和 `data: {"v":1,"code":"cursor_invalid"}` 后关闭。失权、换空间、过期或删除发同格式 access_lost，不带正文、ID 和新游标，立即关闭。客户端清除该范围的缓存和订阅，重新鉴权。网络中断后正式页面按 0.8 秒至 8 秒退避重读快照，从新水位重新订阅。只重试读操作。
 
 ### 执行消息 v1
 
@@ -178,3 +190,7 @@ data: {"v":1,"root_id":"12","event_id":"48","previous":"41","task_id":"18","atte
 事件页沿用原有类型和游标。step.completed 仅表示指定尝试的一份步骤清单已经提交，不能显示为 task.done。step.next 是仅供受信服务消费的内部发件，动作版本由 v1、子调用路径和下一步序号以冒号连接，事件号指向原步骤。它不进入 dispatch/cancel 的执行消息解析器。只有已启动且有权的执行者核验上一步后才能登记下一步。通知丢失仍能从清单和发件判断持久状态。
 
 模型请求记录、配置引用、凭据代理、外部操作核实和对象键均无公共路由。模型用量为空表示供应商未给出可信数据。任务命令的幂等收据、模型请求号和外部副作用回执不得互换。[模型契约](../../contracts/models/README.md)与[检查点设计](checkpoints.md)定义了后续接入边界。
+
+## P1-14 思考过程
+
+Chat Completions 的 `reasoning` 与 `reasoning_content` 可携带思考文本。同帧内容相同只处理一次，冲突时中止。关闭思考和生成压缩摘要时不发布思考文本。客户端按游标和尝试将 `expert.reasoning` 与正文 `expert.delta` 分别拼接，只按纯文本显示。任务快照和历史轮次的 `reasoning` 可为空。取消或失败后清除未发布的显示内容。

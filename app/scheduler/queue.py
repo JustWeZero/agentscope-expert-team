@@ -32,7 +32,7 @@ def _scope(db: Connection, scope_id: str) -> Scope:
     return Scope(*row)
 
 
-def _lock_slot(db: Connection, scope: Scope, holder: UUID) -> None:
+def _lock_slot(db: Connection, scope: Scope, holder: UUID, task: int) -> None:
     row = db.execute(
         """SELECT run_limit,isolation FROM queue_policy
            WHERE org_id=%s AND workspace_id=%s AND isolation IN ('probe','sandbox') FOR UPDATE""",
@@ -42,8 +42,11 @@ def _lock_slot(db: Connection, scope: Scope, holder: UUID) -> None:
         raise PermissionError
     run_limit, isolation = row
     if not db.execute(
-        "SELECT holder FROM executor WHERE holder=%s AND isolation=%s FOR UPDATE",
-        (holder, isolation),
+        """SELECT holder FROM executor WHERE holder=%s AND isolation=%s
+           AND agent_ready=EXISTS (SELECT FROM task JOIN model_binding USING(scope_id,resource_id,version)
+                                  WHERE scope_id=%s AND task_id=%s)
+           FOR UPDATE""",
+        (holder, isolation, scope.scope_id, task),
     ).fetchone():
         raise PermissionError
     busy, running = db.execute(
@@ -186,7 +189,7 @@ def scan(db: Connection, holder: UUID) -> Offer | None:
         scope = Scope(s, org, workspace, principal)
         try:
             with scoped(db, scope):
-                _lock_slot(db, scope, holder)
+                _lock_slot(db, scope, holder, task)
                 current = _current(db, scope, task)
                 offer = Offer(
                     message=current.message, lease_epoch=str(current.epoch + 1)
@@ -207,7 +210,7 @@ def claim(
     try:
         scope = _scope(db, msg.scope_id)
         with scoped(db, scope):
-            _lock_slot(db, scope, holder)
+            _lock_slot(db, scope, holder, int(msg.task_id))
             current = _current(db, scope, int(msg.task_id))
             if (
                 current.message != msg

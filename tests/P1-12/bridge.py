@@ -63,6 +63,11 @@ def upgrade(db):
     assert applied == [
         "0006_checkpoints.sql",
         "0007_models.sql",
+        "0008_expert.sql",
+        "0009_turns.sql",
+        "0010_conversations.sql",
+        "0011_context.sql",
+        "0012_reasoning.sql",
     ] and not migrate.migrate(db)
     emit(
         "upgraded",
@@ -74,6 +79,11 @@ def upgrade(db):
 
 
 class Slot(Actor):
+    extra_args = (
+        "--agent-image",
+        (ROOT / f"deploy/runner/offline/runner-{lab_env.ARCH}.id").read_text().strip(),
+    )
+
     def call(self, op, **params):
         # An empty poll is permitted (e.g. SKIP LOCKED). Never replay a ticket,
         # a failed command, or a model request.

@@ -1,6 +1,7 @@
 """Durable step intents, immutable manifests, conditional publication and verified reads."""
 
 import re
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from hashlib import sha256
@@ -11,6 +12,7 @@ from psycopg import Connection
 
 from app.sandbox import Owner
 from app.scheduler.queue import checkpoint_query, execution, read_checkpoint
+from app.storage import Scope
 from contracts.worker import Ticket
 
 from .payload import (
@@ -213,7 +215,13 @@ class Checkpoints:
         return result
 
     def save(
-        self, step: int, files: dict[str, bytes], state: State, path: str = "root"
+        self,
+        step: int,
+        files: dict[str, bytes],
+        state: State,
+        path: str = "root",
+        *,
+        on_publish: Callable[[Scope], None] | None = None,
     ) -> bool:
         """Return True for the winner, False for an identical committed replay."""
         if (
@@ -274,7 +282,7 @@ class Checkpoints:
         self.store.put(manifest_key, body)
         self.store.get(manifest_key, digest.hex(), len(body))
         commit = perf_counter_ns()
-        with execution(self.db, self.holder, self.ticket):
+        with execution(self.db, self.holder, self.ticket) as current_scope:
             current = self._head(path)
             if current != previous:
                 return self._replayed(current, step, contents)
@@ -285,6 +293,8 @@ class Checkpoints:
             ).fetchone():
                 raise Blocked("unresolved external operation")
             self._publish(ident, entries, writes, manifest_key, digest, len(body))
+            if on_publish is not None:
+                on_publish(current_scope)
         self.timings = {
             "start_ns": start,
             "upload_ns": upload,

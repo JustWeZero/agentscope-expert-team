@@ -27,11 +27,16 @@ Version = Annotated[int, Field(strict=True, ge=1, le=2**31 - 1)]
 Message = Annotated[str, Field(max_length=32000), AfterValidator(nonblank)]
 Key = Annotated[str, Field(pattern=r"^[A-Za-z0-9._:-]{1,128}$")]
 Operation = Literal["submit", "cancel"]
+Effort = Literal["default", "off", "low", "medium", "high"]
 ProtocolV1 = Annotated[int, Field(strict=True, ge=1, le=1)]
 
 
 class Wire(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class Rename(Wire):
+    title: Annotated[str, Field(max_length=80), AfterValidator(nonblank)]
 
 
 class Submit(Wire):
@@ -40,6 +45,7 @@ class Submit(Wire):
     resource_id: Id
     version: Version
     message: Message
+    effort: Effort = "default"
 
 
 class Attempt(Wire):
@@ -130,13 +136,38 @@ class Task(Attempt, Binding):
     state: Literal["ready", "running", "waiting", "done", "failed", "cancelled"]
 
 
-class Snapshot(Wire):
-    conversation_id: Id
+class TurnStats(Wire):
+    elapsed_ms: int
+    input_tokens: int | None
+    output_tokens: int | None
+
+
+class HistoryTurn(Wire):
     root_id: Id
-    revision_no: Version
-    stop_epoch: Counter
     state: Literal["active", "waiting", "done", "partial", "failed", "cancelled"]
     message: Message | None
+    answer: str | None = None
+    reasoning: str | None = Field(default=None, repr=False)
+    effort: Effort = "default"
+    stats: TurnStats | None = None
+
+
+class ContextUsage(Wire):
+    limit: int | None
+    used: int | None
+    cumulative: int | None
+    partial: bool
+    compressions: int
+    compressing: bool
+
+
+class Snapshot(HistoryTurn):
+    context: ContextUsage | None = None
+    conversation_id: Id
+    revision_no: Version
+    stop_epoch: Counter
+    history: list[HistoryTurn] = Field(default_factory=list)
+    progress: str | None = None
     cursor: Counter
     task: Task
     blocked: Blocked | None
@@ -149,6 +180,7 @@ class Event(Attempt):
     event_id: Id
     kind: str
     occurred_at: datetime
+    delta: str | None = None
 
 
 class EventPage(Wire):

@@ -36,7 +36,13 @@ class Expert:
 
 
 def publish(
-    db, actor: Scope, broker: Broker, route: Connection, *, name: str = NAME
+    db,
+    actor: Scope,
+    broker: Broker,
+    route: Connection,
+    *,
+    name: str = NAME,
+    context_limit: int | None = None,
 ) -> Expert:
     """Deployment-only entry. actor is the authenticated administrator, not task input."""
     target = route.scope
@@ -94,9 +100,18 @@ def publish(
             ),
         )
         db.execute(
-            """INSERT INTO model_binding(scope_id,resource_id,version,binding_ref,model_id,model_version,mode)
-           VALUES(%s,%s,%s,%s,%s,%s,%s)""",
-            (sid, rid, version, expert.binding_ref, model, model_version, route.mode),
+            """INSERT INTO model_binding(scope_id,resource_id,version,binding_ref,model_id,model_version,mode,context_limit)
+           VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (
+                sid,
+                rid,
+                version,
+                expert.binding_ref,
+                model,
+                model_version,
+                route.mode,
+                context_limit,
+            ),
         )
         return expert
 

@@ -24,13 +24,11 @@ const names = { public: '公共空间', personal: '个人空间', shared: '共�
         {{ names[space.kind] }}
       </span>
       <span v-if="user.workspace_id === space.workspace_id" class="current">
-        <Check aria-hidden="true" />当前空间
+        <Check aria-label="当前空间" />
       </span>
     </button>
   </div>
-  <p class="hint" role="status">
-    {{ pending === 'workspace' ? '正在切换空间…' : '下次登录时会优先进入上次选择的空间。' }}
-  </p>
+  <p v-if="pending === 'workspace'" class="hint" role="status">正在切换空间…</p>
   <button class="logout" data-testid="logout" :disabled="!!pending" @click="$emit('logout')">
     <LogOut aria-hidden="true" />{{ pending === 'logout' ? '正在退出…' : '退出登录' }}
   </button>

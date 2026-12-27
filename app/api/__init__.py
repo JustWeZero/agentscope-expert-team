@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException
 
+from app import events as subscription
 from app import identity
 from app.identity import Rejected
 from app.storage import scoped
@@ -22,8 +23,10 @@ from app.tasks import commands, queries
 from contracts import tasks
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-COOKIE = "aet_session"
-DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
+COOKIE = os.getenv("AET_SESSION_COOKIE", "aet_session")
+DIST = Path(
+    os.getenv("AET_WEB_DIST") or Path(__file__).resolve().parents[2] / "web" / "dist"
+)
 logger = logging.getLogger("uvicorn.error")
 
 
@@ -79,13 +82,16 @@ def check_request(request: Request):
         "::1",
     }:
         raise Rejected(403, "unsafe_request", "请使用安全连接访问本站。")
-    if request.method == "POST":
+    if request.method in {"POST", "PATCH", "DELETE"}:
         headers = request.headers
         origin = headers.get("origin")
         if (
             headers.get("x-requested-with") != "aet-web"
-            or headers.get("content-type", "").split(";")[0].strip().lower()
-            != "application/json"
+            or (
+                request.method in {"POST", "PATCH"}
+                and headers.get("content-type", "").split(";")[0].strip().lower()
+                != "application/json"
+            )
             or (
                 origin is not None
                 and origin != f"{request.url.scheme}://{headers.get('host')}"
@@ -223,6 +229,36 @@ def task_session(request: Request, *allowed_query: str):
                 yield db, scope.scope_id
         except PermissionError as exc:
             raise Rejected(403, "forbidden", "无权访问此空间，请联系管理员。") from exc
+
+
+@app.get("/api/v1/conversations")
+def conversations(request: Request):
+    with task_session(request) as (db, s):
+        return queries.conversations(db, s)
+
+
+@app.patch("/api/v1/conversations/{conversation_id}", status_code=204)
+def rename(conversation_id: tasks.Id, body: tasks.Rename, request: Request):
+    with task_session(request) as (db, s):
+        commands.rename_conversation(db, s, int(conversation_id), body.title.strip())
+    return Response(status_code=204)
+
+
+@app.delete("/api/v1/conversations/{conversation_id}", status_code=204)
+def delete_conversation(conversation_id: tasks.Id, request: Request):
+    with task_session(request) as (db, s):
+        commands.delete_conversation(db, s, int(conversation_id))
+    return Response(status_code=204)
+
+
+@app.get("/api/v1/tasks/{root_id}/stream")
+def stream(
+    root_id: tasks.Id,
+    request: Request,
+    after: tasks.Counter = "0",
+    last_event_id: Annotated[tasks.Counter | None, Header()] = None,
+):
+    return subscription.stream(request, task_session, root_id, last_event_id or after)
 
 
 @app.post("/api/v1/tasks")

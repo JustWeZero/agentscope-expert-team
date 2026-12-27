@@ -57,6 +57,25 @@ def cancel(db: Connection, s: int, root_id: int, body: Cancel, key: str) -> Rece
     return _execute(db, s, body, key, root_id=root_id)
 
 
+def rename_conversation(
+    db: Connection, s: int, conversation_id: int, title: str
+) -> None:
+    updated = db.execute(
+        """UPDATE conversation SET title=%s
+           WHERE scope_id=%s AND conversation_id=%s""",
+        (title, s, conversation_id),
+    )
+    if not updated.rowcount:
+        raise Rejected(404, "not_found", "找不到会话，请检查当前空间。")
+
+
+def delete_conversation(db: Connection, s: int, conversation_id: int) -> None:
+    if not db.execute(
+        "SELECT erase_conversation(%s,%s)", (s, conversation_id)
+    ).fetchone()[0]:
+        raise Rejected(404, "not_found", "找不到会话，请检查当前空间。")
+
+
 def _execute(
     db: Connection,
     s: int,
@@ -68,6 +87,9 @@ def _execute(
 ) -> Receipt:
     index = s, body.command, sha256(key.encode("ascii")).digest()
     command = body.model_dump(mode="json")
+    # Preserve existing receipt digests when the provider default is requested.
+    if command.get("effort") == "default":
+        del command["effort"]
     if root_id is not None:
         command["root_id"] = str(root_id)
     canonical = json.dumps(
@@ -80,7 +102,15 @@ def _execute(
     try:
         with db.transaction():
             if isinstance(body, Submit):
-                _admit(db, admission_open)
+                if body.conversation_id is not None:
+                    visible = db.execute(
+                        """SELECT 1 FROM conversation WHERE scope_id=%s
+                           AND conversation_id=%s FOR UPDATE""",
+                        (s, int(body.conversation_id)),
+                    ).fetchone()
+                    if not visible:
+                        raise Rejected(404, "not_found", "找不到会话，请检查当前空间。")
+                _admit(db, admission_open, body)
                 root_id, conversation_id = _create(db, s, body, digest)
             else:
                 assert root_id is not None
@@ -113,9 +143,12 @@ def _execute(
         return _receipt(_by_key(db, index), digest)
 
 
-def _admit(db: Connection, admission_open: bool) -> None:
+def _admit(db: Connection, admission_open: bool, body: Submit) -> None:
     status = (
-        db.execute("SELECT * FROM admission_status()").fetchone()
+        db.execute(
+            "SELECT available AND matching_executor(%s,%s),queue_full FROM admission_status()",
+            (int(body.resource_id), body.version),
+        ).fetchone()
         if admission_open
         else None
     )
@@ -136,17 +169,12 @@ def _create(db: Connection, s: int, body: Submit, digest: bytes) -> tuple[int, i
         ).fetchone()[0]
     else:
         conversation_id = int(body.conversation_id)
-        visible = db.execute(
-            "SELECT 1 FROM conversation WHERE scope_id=%s AND conversation_id=%s FOR SHARE",
-            (s, conversation_id),
-        ).fetchone()
-        if not visible:
-            raise Rejected(404, "not_found", "找不到会话，请检查当前空间。")
 
     resource_id = int(body.resource_id)
     release = db.execute(
         """
-        SELECT v.revoked_at FROM resource_version v JOIN resource USING (scope_id, resource_id)
+        SELECT v.revoked_at, b.available FROM resource_version v JOIN resource USING (scope_id, resource_id)
+        LEFT JOIN preset_release b USING(scope_id,resource_id,version)
         WHERE scope_id=%s AND resource_id=%s AND version=%s AND kind='agent'
         FOR SHARE OF v
         """,
@@ -154,10 +182,29 @@ def _create(db: Connection, s: int, body: Submit, digest: bytes) -> tuple[int, i
     ).fetchone()
     if not release:
         raise Rejected(404, "not_found", "找不到专家版本，请检查当前空间。")
-    if release[0] is not None:
+    if release[0] is not None or release[1] is False:
         raise Rejected(
             409, "release_revoked", "该专家版本已撤销，请联系管理员并选择可用版本。"
         )
+
+    if body.conversation_id is not None:
+        # A new READ COMMITTED statement after locking sees the preceding submit.
+        # Legacy unbound task groups may still have concurrent, mixed releases.
+        mismatch, busy = db.execute(
+            """
+            SELECT bool_or((t.resource_id,t.version)<>(%s,%s)),
+                   bool_or(r.state IN ('active','waiting'))
+            FROM root_task r JOIN task t USING(scope_id,root_id,revision_no)
+            LEFT JOIN preset_release b USING(scope_id,resource_id,version)
+            WHERE r.scope_id=%s AND r.conversation_id=%s
+              AND (%s OR b.resource_id IS NOT NULL)
+            """,
+            (resource_id, body.version, s, conversation_id, release[1] is not None),
+        ).fetchone()
+        if mismatch:
+            raise Rejected(409, "conversation_mismatch", "切换专家或版本请新建会话。")
+        if busy:
+            raise Rejected(409, "conversation_busy", "上一轮尚未结束，请稍后再试。")
 
     root_id = db.execute(
         "INSERT INTO root_task(scope_id, conversation_id) VALUES (%s,%s) RETURNING root_id",
@@ -165,10 +212,10 @@ def _create(db: Connection, s: int, body: Submit, digest: bytes) -> tuple[int, i
     ).fetchone()[0]
     db.execute(
         """
-        INSERT INTO revision(scope_id, root_id, revision_no, input_hash, message)
-        VALUES (%s,%s,1,%s,%s)
+        INSERT INTO revision(scope_id, root_id, revision_no, input_hash, message, effort)
+        VALUES (%s,%s,1,%s,%s,%s)
         """,
-        (s, root_id, digest, body.message),
+        (s, root_id, digest, body.message, body.effort),
     )
     task_id = db.execute(
         """
@@ -200,8 +247,9 @@ def _stop(db: Connection, s: int, root_id: int, body: Cancel) -> int:
     ).fetchone()
     root = db.execute(
         """
-        SELECT conversation_id, state, revision_no, stop_epoch FROM root_task
-        WHERE scope_id=%s AND root_id=%s FOR UPDATE
+        SELECT conversation_id, state, revision_no, stop_epoch FROM root_task r
+        JOIN conversation USING(scope_id,conversation_id)
+        WHERE scope_id=%s AND root_id=%s FOR UPDATE OF r
         """,
         (s, root_id),
     ).fetchone()
@@ -230,17 +278,23 @@ def _stop(db: Connection, s: int, root_id: int, body: Cancel) -> int:
         """,
         (s, task_id),
     )
+    _cancel_dispatch(db, s, task_id, body.attempt_no, body.revision_no, epoch)
+    return conversation_id
+
+
+def _cancel_dispatch(
+    db: Connection, s: int, task_id: int, attempt: int, revision: int, epoch: int
+) -> None:
     db.execute(
         """
         UPDATE outbox SET consumed_at=clock_timestamp()
         WHERE scope_id=%s AND task_id=%s AND attempt_no=%s
           AND action='dispatch' AND consumed_at IS NULL
         """,
-        (s, task_id, body.attempt_no),
+        (s, task_id, attempt),
     )
-    version = f"v1:{body.revision_no}:{epoch + 1}"
-    _emit(db, s, task_id, body.attempt_no, "task.cancelled", "cancel", version)
-    return conversation_id
+    version = f"v1:{revision}:{epoch + 1}"
+    _emit(db, s, task_id, attempt, "task.cancelled", "cancel", version)
 
 
 def _emit(

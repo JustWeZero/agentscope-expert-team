@@ -1,0 +1,3 @@
+**
+!requirements-runner.lock
+!deploy/runner/offline/*/*.whl

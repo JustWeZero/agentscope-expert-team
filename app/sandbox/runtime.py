@@ -52,6 +52,7 @@ PROXIES = (
 START_TIMEOUT = 30
 TIMEOUT = 5
 LINE_LIMIT = 352 * 1024
+AGENT_REPLY_LIMIT = 640 * 1024  # user text, assistant text twice, plus AgentState
 CID = re.compile("[0-9a-f]{64}")
 
 
@@ -80,16 +81,25 @@ def _exchange(
     timer.start()
     try:
         if body is not None:
+            agent_call = body.get("op") in ("infer", "complete")
             data = (
-                json.dumps(body, separators=(",", ":"), allow_nan=False).encode()
+                json.dumps(
+                    body,
+                    separators=(",", ":"),
+                    allow_nan=False,
+                    ensure_ascii=not agent_call,
+                ).encode()
                 + b"\n"
             )
             if len(data) > LINE_LIMIT:
                 raise RuntimeError("sandbox request too large")
             proc.stdin.write(data)
             proc.stdin.flush()
-        line = proc.stdout.readline(LINE_LIMIT + 1)
-        if len(line) > LINE_LIMIT or not line.endswith(b"\n"):
+        limit = (
+            AGENT_REPLY_LIMIT if body and body.get("op") == "complete" else LINE_LIMIT
+        )
+        line = proc.stdout.readline(limit + 1)
+        if len(line) > limit or not line.endswith(b"\n"):
             raise RuntimeError("sandbox channel closed or oversized reply")
         reply = json.loads(line)
         if time.monotonic() >= deadline or not isinstance(reply, dict):
@@ -103,12 +113,24 @@ def _exchange(
 
 class Runtime:
     def __init__(
-        self, pool: UUID, slot: UUID, *, context: str, arch: str, emulate: bool = False
+        self,
+        pool: UUID,
+        slot: UUID,
+        *,
+        context: str,
+        arch: str,
+        emulate: bool = False,
+        agent_image: str | None = None,
     ):
         if arch not in MANIFESTS or not context:
             raise ValueError("invalid sandbox platform or context")
+        if agent_image is not None and not re.fullmatch(
+            "sha256:[0-9a-f]{64}", agent_image
+        ):
+            raise ValueError("expected a pinned agent image")
         self.pool, self.slot = pool, slot
         self.arch, self.emulate = arch, emulate
+        self.agent_image = agent_image
         self._cli = ["docker", "--context", context]
 
     def _docker(self, *args: str) -> bytes:
@@ -126,16 +148,27 @@ class Runtime:
 
     def _image(self) -> str:
         raw = self._docker(
-            "image", "inspect", "--platform", "linux/" + self.arch, IMAGE
+            "image",
+            "inspect",
+            "--platform",
+            "linux/" + self.arch,
+            self.agent_image or IMAGE,
         )
         try:
             (image,) = json.loads(raw)
             digest = image["Descriptor"]["digest"]
+            config = image["Config"]
+            if self.agent_image and (
+                config["Labels"].get("aet.agentscope") != "2.0.13"
+                or config.get("Entrypoint")
+                or config.get("Healthcheck")
+            ):
+                raise RuntimeError("invalid agent image")
             if (
-                digest == MANIFESTS[self.arch]
+                digest == (self.agent_image or MANIFESTS[self.arch])
                 and image["Os"] == "linux"
                 and image["Architecture"] == self.arch
-                and not image["Config"].get("Volumes")
+                and not config.get("Volumes")
             ):
                 return digest
         except (KeyError, ValueError, TypeError, AttributeError):
@@ -160,7 +193,7 @@ class Runtime:
                 "machine": machine,
                 "arch": self.arch,
                 "cgroup": info["CgroupVersion"],
-                "image": IMAGE,
+                "image": self.agent_image or IMAGE,
                 "manifest": self._image(),
             }
         except (KeyError, ValueError, TypeError):
@@ -204,13 +237,14 @@ class Runtime:
                         *(f"--label={k}={v}" for k, v in owner.labels.items()),
                         *("--env=" + k for k in PROXIES),
                         "--env=AET_INSTANCE=" + marker,
-                        IMAGE,
+                        self.agent_image or IMAGE,
                         "python",
                         "-I",
                         "-u",
                         "-c",
                         GUEST.read_text("utf-8"),
                         self.arch,
+                        *(["agent"] if self.agent_image else []),
                     ],
                     env={k: v for k, v in os.environ.items() if k not in PROXIES},
                     stdin=subprocess.PIPE,

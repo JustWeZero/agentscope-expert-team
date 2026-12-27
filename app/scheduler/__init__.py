@@ -114,8 +114,8 @@ def create_app(
                     (body.pool_id, body.slot_id),
                 )
             registered = db.execute(
-                """INSERT INTO executor(holder,token_hash,v,capability,isolation,expires_at,pool_id,slot_id)
-                   VALUES (%s,%s,%s,%s,%s,clock_timestamp()+%s,%s,%s)
+                """INSERT INTO executor(holder,token_hash,v,capability,isolation,expires_at,pool_id,slot_id,agent_ready)
+                   VALUES (%s,%s,%s,%s,%s,clock_timestamp()+%s,%s,%s,%s)
                    ON CONFLICT (pool_id,slot_id) DO NOTHING""",
                 (
                     holder,
@@ -126,6 +126,7 @@ def create_app(
                     ttl,
                     body.pool_id,
                     body.slot_id,
+                    body.agent_ready,
                 ),
             ).rowcount
             if not registered:
