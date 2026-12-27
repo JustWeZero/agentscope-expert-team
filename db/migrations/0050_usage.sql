@@ -19,12 +19,15 @@ CREATE VIEW personal_usage WITH (security_barrier=true) AS
            CASE WHEN t.attempt_no=a.attempt_no THEN t.state ELSE 'retried' END AS state,
            c.trial_id IS NOT NULL AS trial,m.request_id IS NOT NULL AND NOT m.retry_safe AS sent,
            m.purpose,m.retry_of IS NOT NULL AS retry,m.retry_safe,m.started_at,m.finished_at,
-           m.input_tokens,m.output_tokens,m.cached_tokens,m.reasoning_tokens,m.estimated
+           m.input_tokens,m.output_tokens,m.cached_tokens,m.reasoning_tokens,m.estimated,
+           g.request_id IS NOT NULL AS late_guide
       FROM membership u JOIN workspace w USING(org_id,workspace_id)
       JOIN task t USING(scope_id) JOIN root_task r USING(scope_id,root_id)
       JOIN conversation c USING(scope_id,conversation_id)
       JOIN attempt a ON (a.scope_id,a.task_id)=(t.scope_id,t.task_id)
       LEFT JOIN model_call m ON (m.scope_id,m.task_id,m.attempt_no)=(a.scope_id,a.task_id,a.attempt_no)
+      LEFT JOIN guide_finalization g ON m.purpose='continuation' AND m.call_path='root' AND
+          (g.scope_id,g.task_id,g.attempt_no,g.step_no)=(m.scope_id,m.task_id,m.attempt_no,m.step_no-1)
      WHERE u.scope_id=nullif(current_setting('app.scope_id',true),'')::bigint
        AND u.enabled AND w.archived_at IS NULL
        AND (c.trial_id IS NULL OR EXISTS (
@@ -38,13 +41,15 @@ CREATE VIEW shared_usage WITH (security_barrier=true) AS
            c.trial_id IS NOT NULL AS trial,m.request_id,m.provider_request_id,
            NOT m.retry_safe AS sent,m.purpose,m.retry_of IS NOT NULL AS retry,m.retry_safe,
            m.started_at,m.finished_at,m.input_tokens,m.output_tokens,
-           m.cached_tokens,m.reasoning_tokens,m.estimated
+           m.cached_tokens,m.reasoning_tokens,m.estimated,g.request_id IS NOT NULL AS late_guide
       FROM membership viewer
       JOIN workspace w USING(org_id,workspace_id)
       JOIN space_reference x USING(org_id,workspace_id)
       JOIN space_resource s USING(org_id,workspace_id,asset_id)
       JOIN model_binding b ON (b.scope_id,b.model_id,b.model_version)=(x.scope_id,x.resource_id,x.version)
       JOIN model_call m ON (m.scope_id,m.binding_ref)=(b.scope_id,b.binding_ref)
+      LEFT JOIN guide_finalization g ON m.purpose='continuation' AND m.call_path='root' AND
+          (g.scope_id,g.task_id,g.attempt_no,g.step_no)=(m.scope_id,m.task_id,m.attempt_no,m.step_no-1)
       JOIN membership u ON u.scope_id=m.scope_id
       JOIN task t ON (t.scope_id,t.task_id)=(m.scope_id,m.task_id)
       JOIN root_task r ON (r.scope_id,r.root_id)=(t.scope_id,t.root_id)

@@ -6,6 +6,14 @@ PAGE = 25
 PERSONAL = "root_id,revision_no,task_id,resource_id,version,attempt_no,state"
 SHARED = "asset_id,version,name"
 COUNTERS = ("input_tokens", "output_tokens", "cached_tokens", "reasoning_tokens")
+PURPOSES = {
+    "initial": "purpose='initial'",
+    "continuation": "purpose='continuation'",
+    "tool_continuation": "purpose='continuation' AND NOT late_guide",
+    "guide_continuation": "purpose='continuation' AND late_guide",
+    "summary": "purpose='summary'",
+    "retries": "retry",
+}
 
 # Both views join one-to-one from model_call.request_id. Do not group by a provider
 # ID or epoch. Providers may omit IDs or reuse them across independent calls.
@@ -13,10 +21,6 @@ TOTALS = """
     count(*) FILTER (WHERE sent) AS calls,
     count(*) FILTER (WHERE retry_safe) AS pre_send,
     count(*) FILTER (WHERE retry_safe IS NULL) AS missing_attempts,
-    count(*) FILTER (WHERE sent AND retry) AS retries,
-    count(*) FILTER (WHERE sent AND purpose='initial') AS initial,
-    count(*) FILTER (WHERE sent AND purpose='continuation') AS continuation,
-    count(*) FILTER (WHERE sent AND purpose='summary') AS summary,
     count(*) FILTER (WHERE sent AND input_tokens IS NULL) AS unknown,
     count(*) FILTER (WHERE sent AND estimated) AS estimated,
     count(*) FILTER (WHERE sent AND NOT estimated AND input_tokens IS NOT NULL) AS reported,
@@ -28,6 +32,15 @@ TOTALS = """
     f"""CASE WHEN bool_and({column} IS NOT NULL OR retry_safe IS TRUE)
         THEN sum({column}) FILTER (WHERE sent) END AS {column}"""
     for column in COUNTERS
+)
+# Cache reads and reasoning tokens are subsets of input and output respectively.
+# Retries are also tagged by purpose. Never add either breakdown to billed totals.
+TOTALS += "".join(
+    f""", count(*) FILTER (WHERE sent AND {condition}) AS {name},
+          CASE WHEN bool_and(input_tokens IS NOT NULL) FILTER (WHERE sent AND {condition})
+               THEN sum(input_tokens::numeric+output_tokens) FILTER (WHERE sent AND {condition})
+          END AS {name}_tokens"""
+    for name, condition in PURPOSES.items()
 )
 
 
@@ -80,7 +93,7 @@ def receipts(db, trial, asset, version, offset, provider):
     with db.cursor(row_factory=dict_row) as cursor:
         rows = cursor.execute(
             f"""SELECT principal_id::text, request_id::text,provider_request_id,
-                       purpose,retry,started_at,finished_at,
+                       purpose,late_guide,retry,started_at,finished_at,
                        input_tokens,output_tokens,cached_tokens,reasoning_tokens,
                        CASE WHEN input_tokens IS NULL THEN 'unknown'
                             WHEN estimated THEN 'estimated' ELSE 'reported' END AS source
