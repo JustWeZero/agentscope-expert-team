@@ -325,27 +325,41 @@ def _fence(db: Connection, holder: UUID, ticket: Ticket, read=None):
     return scope, current, result
 
 
-def checkpoint_query(msg: ExecutionMessage, path: str):
+def checkpoint_query(
+    msg: ExecutionMessage, path: str, *, summary_id: UUID | None = None
+):
+    table = "current_checkpoint" if summary_id is None else "checkpoint"
+    summary = (
+        "" if summary_id is None else " AND c.request_id=%s AND c.reply_id IS NULL"
+    )
     return (
-        """SELECT c.step_no,c.manifest_key,encode(c.sha256,'hex'),c.bytes,encode(s.input_hash,'hex'),
+        f"""SELECT c.step_no,c.manifest_key,encode(c.sha256,'hex'),c.bytes,encode(s.input_hash,'hex'),
               (SELECT jsonb_object_agg(r.logical_name,jsonb_build_array(o.object_key,encode(o.sha256,'hex'),o.bytes))
                FROM object_ref r JOIN stored_object o USING(scope_id,task_id,object_key)
                WHERE (r.scope_id,r.task_id,r.attempt_no,r.call_path,r.step_no)=
                      (c.scope_id,c.task_id,c.attempt_no,c.call_path,c.step_no)),
               (SELECT r.conversation_id FROM root_task r WHERE r.scope_id=c.scope_id AND r.root_id=%s),
               c.format_version,c.framework_version
-            FROM current_checkpoint c JOIN step s USING(scope_id,task_id,attempt_no,call_path,step_no)
-            WHERE scope_id=%s AND task_id=%s AND attempt_no=%s AND call_path=%s""",
-        (int(msg.root_id), int(msg.scope_id), int(msg.task_id), msg.attempt_no, path),
+            FROM {table} c JOIN step s USING(scope_id,task_id,attempt_no,call_path,step_no)
+            WHERE scope_id=%s AND task_id=%s AND attempt_no=%s AND call_path=%s{summary}""",
+        (int(msg.root_id), int(msg.scope_id), int(msg.task_id), msg.attempt_no, path)
+        + (() if summary_id is None else (summary_id,)),
     )
 
 
-def read_checkpoint(db: Connection, holder: UUID, ticket: Ticket, path: str):
+def read_checkpoint(
+    db: Connection,
+    holder: UUID,
+    ticket: Ticket,
+    path: str,
+    *,
+    summary_id: UUID | None = None,
+):
     """Read only authorized metadata. A single pipeline Sync closes the implicit
     transaction on the idle autocommit connection. No lock spans an S3 read.
     """
     _require_idle(db, holder, ticket)
-    query = checkpoint_query(ticket.offer.message, path)
+    query = checkpoint_query(ticket.offer.message, path, summary_id=summary_id)
     scope, _, cursor = _fence(db, holder, ticket, query)
     return scope, cursor.fetchone()
 

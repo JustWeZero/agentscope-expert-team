@@ -101,6 +101,7 @@ class Turn:
         self.key = (int(self.msg.scope_id), int(self.msg.task_id), self.msg.attempt_no)
         self.epoch = int(ticket.offer.lease_epoch)
         self.compaction = None
+        self.files: dict[str, bytes] = {}
 
     def authorized(self):
         return execution(self.db, self.holder, self.ticket)
