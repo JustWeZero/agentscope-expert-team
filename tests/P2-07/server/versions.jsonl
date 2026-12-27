@@ -1,0 +1,8 @@
+{"case": "schema", "utc": "2026-12-27T19:27:53.507933+00:00", "last": "0044_work_files.sql", "count": 44}
+{"case": "verified", "protocol": "chat", "images": true, "posts": 2}
+{"case": "isolation", "utc": "2026-12-27T19:28:13.756699+00:00", "scope": true, "root": true, "mime": true, "recipients": true}
+{"case": "race", "utc": "2026-12-27T19:28:16.405269+00:00", "published": 1, "conflicts": 1, "merged": 4, "tombstone_preserved": true}
+{"case": "limit", "utc": "2026-12-27T19:28:19.234927+00:00", "chars": 1000000, "bytes": 3000000, "preview": 65535, "times_ms": [318.97, 308.37, 265.74, 263.78, 310.99], "median_ms": 308.37}
+{"case": "purge", "utc": "2026-12-27T19:28:20.222952+00:00", "removed": 6, "other_root_preserved": true}
+{"case": "revoked", "utc": "2026-12-27T19:28:20.879868+00:00", "catalog": [], "history": 404, "preview": 404, "download": 404}
+{"case": "PASS", "utc": "2026-12-27T19:28:22.433247+00:00"}
