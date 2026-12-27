@@ -33,7 +33,7 @@ from app.storage import scoped
 from app.tasks import commands, queries
 from contracts import tasks
 
-from . import capabilities, variables
+from . import agents, capabilities, variables
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 COOKIE = os.getenv("AET_SESSION_COOKIE", "aet_session")
@@ -127,13 +127,13 @@ def check_request(request: Request):
         "::1",
     }:
         raise Rejected(403, "unsafe_request", "请使用安全连接访问本站。")
-    if request.method in {"POST", "PATCH", "DELETE"}:
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         headers = request.headers
         origin = headers.get("origin")
         if (
             headers.get("x-requested-with") != "aet-web"
             or (
-                request.method in {"POST", "PATCH"}
+                request.method in {"POST", "PUT", "PATCH"}
                 and headers.get("content-type", "").split(";")[0].strip().lower()
                 != "application/json"
             )
@@ -200,6 +200,12 @@ def current_identity(db: psycopg.Connection, request: Request) -> identity.Ident
         or "workspace_id" in path and path["workspace_id"] != str(user.scope.workspace_id)
     ):
         raise Rejected(403, "forbidden", "凭证与请求的组织或工作空间不符。")
+    check_workspace(request, user.scope)
+    return user
+
+
+def require_session(db: psycopg.Connection, request: Request) -> identity.Identity:
+    user = identity.authenticate(db, active_token(request))
     check_workspace(request, user.scope)
     return user
 
@@ -643,6 +649,7 @@ app.include_router(models.routes(connect, current_identity))
 app.include_router(models.routes(connect, current_identity,shared=True))
 app.include_router(variables.routes(connect, current_identity))
 app.include_router(capabilities.routes(connect, current_identity))
+app.include_router(agents.routes(connect, require_session))
 
 
 if DIST.is_dir():
