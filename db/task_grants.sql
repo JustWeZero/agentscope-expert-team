@@ -49,3 +49,7 @@ GRANT SELECT,DELETE ON input_disposal TO aet_tasks;
 GRANT SELECT,INSERT,UPDATE (version,updated_at,deleted_at) ON work_file TO aet_tasks;
 GRANT SELECT,INSERT,UPDATE (merged_into) ON work_version TO aet_tasks;
 GRANT SELECT ON work_authors,work_recipients TO aet_tasks;
+GRANT EXECUTE ON FUNCTION inbox_task_available(bigint,bigint),inbox_enqueue(bigint,bigint) TO aet_tasks;
+GRANT SELECT,INSERT,UPDATE,DELETE ON task_message_subscription TO aet_tasks;
+GRANT SELECT,INSERT ON task_message,task_message_delivery TO aet_tasks;
+GRANT UPDATE(read_at) ON task_message_delivery TO aet_tasks;
