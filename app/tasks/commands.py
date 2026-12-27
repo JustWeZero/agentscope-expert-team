@@ -118,7 +118,9 @@ def _execute(
                     if not visible:
                         raise Rejected(404, "not_found", "找不到会话，请检查当前空间。")
                 if not admission_open:
-                    raise Rejected(409, "admission_closed", "任务准入已关闭，请联系部署方。")
+                    raise Rejected(
+                        409, "admission_closed", "任务准入已关闭，请联系部署方。"
+                    )
                 root_id, conversation_id = _create(db, s, body, digest)
             elif isinstance(body, Reply):
                 conversation_id = _answer(db, s, body)
@@ -172,14 +174,24 @@ def _answer(db: Connection, s: int, body: Reply) -> int:
         raise Rejected(409, "stale_action", "问题已变化，请刷新后重试。")
     state, root_state, cid, revoked, available = current
     if (
-        state != "waiting" or root_state not in ("waiting", "active")
-        or revoked is not None or available is False
+        state != "waiting"
+        or root_state not in ("waiting", "active")
+        or revoked is not None
+        or available is False
         or not db.execute(
             """UPDATE question SET answer=%s,closed_at=clock_timestamp()
                WHERE (scope_id,root_id,revision_no,task_id,attempt_no,question_id,wait_version)
                  =(%s,%s,%s,%s,%s,%s,%s) AND closed_at IS NULL""",
-            (body.answer, s, root_id, body.revision_no, task_id, body.attempt_no,
-             int(body.question_id), body.wait_version),
+            (
+                body.answer,
+                s,
+                root_id,
+                body.revision_no,
+                task_id,
+                body.attempt_no,
+                int(body.question_id),
+                body.wait_version,
+            ),
         ).rowcount
     ):
         raise Rejected(409, "stale_action", "该问题已失效或已回答，请刷新查看。")
@@ -192,7 +204,10 @@ def _answer(db: Connection, s: int, body: Reply) -> int:
             "UPDATE root_task SET state='active' WHERE scope_id=%s AND root_id=%s",
             (s, root_id),
         )
-        db.execute("UPDATE task SET state='ready' WHERE scope_id=%s AND task_id=%s", (s, task_id))
+        db.execute(
+            "UPDATE task SET state='ready' WHERE scope_id=%s AND task_id=%s",
+            (s, task_id),
+        )
     return cid
 
 
