@@ -8,7 +8,7 @@ from uuid import UUID
 
 from pydantic import Field, field_validator, model_validator
 
-from contracts.tasks import Effort, Message, Version, Wire
+from contracts.tasks import Effort, Id, Message, Version, Wire
 
 from .chat import Exchange, Tool, check_pairs
 
@@ -31,6 +31,7 @@ class Prompt(Wire, frozen=True, revalidate_instances="always"):
     # Current-turn inputs stay out of logs, snapshots and any worker serialization.
     images: tuple[str, ...] = Field(default=(), repr=False, exclude=True)
     documents: tuple[tuple[str, str], ...] = Field(default=(), repr=False, exclude=True)
+    guides: tuple[tuple[Id, Message], ...] = Field(default=(), max_length=8, repr=False)
 
     @field_validator("images")
     @classmethod
@@ -61,6 +62,10 @@ class Prompt(Wire, frozen=True, revalidate_instances="always"):
 
     @model_validator(mode="after")
     def check_tools(self):
+        if self.guides and (
+            self.compact or len({key for key, _ in self.guides}) != len(self.guides)
+        ):
+            raise ValueError("invalid guidance sequence")
         if self.compact and (self.images or self.documents):
             raise ValueError("summary cannot include attachments")
         if not self.tools and not self.exchanges:
@@ -95,6 +100,8 @@ class Prompt(Wire, frozen=True, revalidate_instances="always"):
     def input_hash(self) -> bytes:
         # Preserve the 0013 digest for all existing no-tool requests.
         exclude = {"step_no", "request_no", "call_path", "retry_of"}
+        if not self.guides:
+            exclude.add("guides")
         if not self.tools and not self.exchanges:
             exclude.update(("tools", "exchanges"))
         body = self.model_dump(mode="json", exclude=exclude)

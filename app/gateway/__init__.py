@@ -89,6 +89,7 @@ def failure(outcome):
         "credential_unavailable",
         "binding_invalid",
         "definition_changed",
+        "pre_send_unavailable",
     }:
         return "model_unavailable"
     return "model_incomplete"
@@ -101,6 +102,7 @@ class Turn:
         self.key = (int(self.msg.scope_id), int(self.msg.task_id), self.msg.attempt_no)
         self.epoch = int(ticket.offer.lease_epoch)
         self.compaction = None
+        self.instance_id = None
         self.files: dict[str, bytes] = {}
 
     def authorized(self):
@@ -110,7 +112,8 @@ class Turn:
         with self.authorized() as scope:
             expert, _ = load(self.db, scope, self.msg, self.broker)
             row = self.db.execute(
-                """SELECT message,effort,conversation_id,context_limit,to_regclass('input_draft') IS NOT NULL FROM revision
+                """SELECT message,effort,conversation_id,context_limit,to_regclass('input_draft') IS NOT NULL,
+                          to_jsonb(root_task)->>'instance_id' FROM revision
                    JOIN root_task USING(scope_id,root_id,revision_no)
                    JOIN model_binding USING(scope_id)
                    WHERE scope_id=%s AND root_id=%s AND revision_no=%s AND binding_ref=%s""",
@@ -123,13 +126,15 @@ class Turn:
             ).fetchone()
             if not row or not row[0]:
                 raise Blocked("binding_invalid")
-            message, effort, conversation_id, self.limit, inputs = row
+            message, effort, conversation_id, self.limit, inputs, instance = row
+            self.instance_id = int(instance) if instance else None
             cached = self.db.execute(
                 """SELECT cs.through_root,cs.body FROM context_summary cs
                    JOIN root_task r USING(scope_id,root_id)
                    JOIN task t USING(scope_id,root_id,revision_no)
                    WHERE cs.scope_id=%s AND r.conversation_id=%s AND cs.root_id<%s
                      AND r.state='done' AND t.resource_id=%s AND t.version=%s
+                     AND (%s::bigint IS NULL OR (to_jsonb(r)->>'instance_id')::bigint=%s)
                    ORDER BY cs.root_id DESC LIMIT 1""",
                 (
                     scope.scope_id,
@@ -137,6 +142,8 @@ class Turn:
                     int(self.msg.root_id),
                     int(self.msg.resource_id),
                     self.msg.version,
+                    self.instance_id,
+                    self.instance_id,
                 ),
             ).fetchone()
             through, summary = cached or (0, None)
@@ -148,6 +155,7 @@ class Turn:
                 int(self.msg.resource_id),
                 self.msg.version,
                 after=through,
+                instance_id=self.instance_id,
             )
             completed = [
                 t for t in history if t.state == "done" and t.message and t.answer
@@ -167,6 +175,22 @@ class Turn:
             self.tools = visible(self.db, scope, expert)
             if self.tools:
                 prompt = prompt.model_copy(update={"tools": declarations(self.tools)})
+            if self.instance_id is not None and self.msg.attempt_no > 1:
+                from app.instances.guidance import sealed
+
+                retry = self.db.execute(
+                    """SELECT retry.request_id,m.request_no FROM instance_retry retry JOIN model_call m USING(request_id)
+                       WHERE (retry.scope_id,retry.task_id,retry.attempt_no)=(%s,%s,%s)""",
+                    self.key,
+                ).fetchone()
+                if retry:
+                    prompt = prompt.model_copy(
+                        update={
+                            "request_no": retry[1] + 1,
+                            "retry_of": retry[0],
+                            "guides": sealed(self.db, retry[0]),
+                        }
+                    )
             if not inputs:
                 return expert, prompt
             from app.conversations import files
@@ -180,7 +204,9 @@ class Turn:
                 if data["images"]:
                     from app.models.modalities import supports_images
 
-                    if not supports_images(self.db, scope.scope_id, self.msg.resource_id, self.msg.version):
+                    if not supports_images(
+                        self.db, scope.scope_id, self.msg.resource_id, self.msg.version
+                    ):
                         raise Blocked("unsupported_image")
             prompt = Prompt.model_validate({**prompt.model_dump(), **data})
         return expert, prompt

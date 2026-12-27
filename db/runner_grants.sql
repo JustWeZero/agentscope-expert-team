@@ -56,3 +56,5 @@ GRANT SELECT ON input_draft,input_file TO aet_runner;
 GRANT SELECT,UPDATE (version,updated_at) ON work_file TO aet_runner;
 GRANT SELECT,INSERT ON work_version,work_access TO aet_runner;
 GRANT SELECT ON work_authors TO aet_runner;
+GRANT SELECT ON revision_input_source,instance_retry,instance_input TO aet_runner;
+GRANT UPDATE (state,applied_request_id) ON instance_input TO aet_runner;

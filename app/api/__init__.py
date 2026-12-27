@@ -502,6 +502,19 @@ def conversations(request: Request):
         return queries.conversations(db, s)
 
 
+@app.get("/api/v1/conversations/{conversation_id}/instances")
+def conversation_instances(
+    conversation_id: tasks.Id,
+    resource_id: tasks.Id,
+    version: Annotated[int, Query(ge=1, le=2**31 - 1)],
+    request: Request,
+):
+    from app import instances
+
+    with task_session(request, "resource_id", "version") as (db, s):
+        return instances.items(db, s, int(conversation_id), int(resource_id), version)
+
+
 @app.get("/api/v1/questions")
 def questions(request: Request) -> tasks.Inbox:
     with task_session(request) as (db, s):
@@ -643,11 +656,69 @@ def cancel(
         return commands.cancel(db, s, int(root_id), body, key)
 
 
+@app.post("/api/v1/tasks/{root_id}/retry")
+def retry(
+    root_id: tasks.Id, body: tasks.Retry, key: CommandKey, request: Request
+) -> tasks.Receipt:
+    with task_session(request) as (db, s):
+        return commands.change_attempt(
+            db, s, int(root_id), body, key, os.getenv("TASK_ADMISSION_OPEN") == "1"
+        )
+
+
+@app.post("/api/v1/tasks/{root_id}/revise")
+def revise(
+    root_id: tasks.Id, body: tasks.ReviseInput, key: CommandKey, request: Request
+) -> tasks.Receipt:
+    with task_session(request) as (db, s):
+        return commands.change_attempt(
+            db, s, int(root_id), body, key, os.getenv("TASK_ADMISSION_OPEN") == "1"
+        )
+
+
+@app.post("/api/v1/tasks/{root_id}/guides")
+def guide(
+    root_id: tasks.Id, body: tasks.GuideInput, key: CommandKey, request: Request
+) -> tasks.InputReceipt:
+    from app.instances.control import add_input
+
+    with task_session(request) as (db, s):
+        return add_input(
+            db,
+            s,
+            int(root_id),
+            body,
+            key,
+            admission_open=os.getenv("TASK_ADMISSION_OPEN") == "1",
+        )
+
+
+@app.post("/api/v1/tasks/{root_id}/follow-ups")
+def follow_up(
+    root_id: tasks.Id, body: tasks.FollowUpInput, key: CommandKey, request: Request
+) -> tasks.InputReceipt:
+    from app.instances.control import add_input
+
+    with task_session(request) as (db, s):
+        return add_input(
+            db,
+            s,
+            int(root_id),
+            body,
+            key,
+            admission_open=os.getenv("TASK_ADMISSION_OPEN") == "1",
+        )
+
+
 @app.get("/api/v1/task-receipts")
 def lookup(
     command: tasks.Operation, key: CommandKey, request: Request
-) -> tasks.Receipt:
+) -> tasks.Receipt | tasks.InputReceipt:
     with task_session(request, "command") as (db, s):
+        if command in ("guide", "follow_up"):
+            from app.instances.control import find_input
+
+            return find_input(db, s, command, key)
         return commands.receipt_by_key(db, s, command, key)
 
 

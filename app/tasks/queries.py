@@ -2,6 +2,7 @@ from psycopg import Connection
 from psycopg.rows import dict_row
 
 from app.identity import Rejected
+from app.instances import control as instance_control
 from contracts.tasks import (
     Activity,
     Blocked,
@@ -177,12 +178,13 @@ def prior_turns(
     after: int = 0,
     *,
     include_reasoning: bool = False,
+    instance_id: int | None = None,
 ) -> list[HistoryTurn]:
     """Read only preceding turns of this release, including terminal failures for display."""
     with db.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
             f"""
-            SELECT r.root_id,r.state,rev.message,rev.effort,o.body AS answer,
+            SELECT r.root_id,r.state,r.revision_no,to_jsonb(r)->>'instance_id' AS instance_id,rev.message,rev.effort,o.body AS answer,
                    CASE WHEN %s THEN (
                        SELECT {_ACTIVITY} FROM event e
                        LEFT JOIN expert_output o USING(scope_id,task_id,attempt_no,event_id)
@@ -213,6 +215,7 @@ def prior_turns(
                 (e.scope_id,e.task_id,e.attempt_no,e.event_id)
             WHERE r.scope_id=%s AND r.conversation_id=%s AND r.root_id<%s
               AND t.resource_id=%s AND t.version=%s AND r.root_id>%s
+              AND (%s::bigint IS NULL OR (to_jsonb(r)->>'instance_id')::bigint=%s)
             ORDER BY r.root_id
             """,
             (
@@ -224,10 +227,17 @@ def prior_turns(
                 resource_id,
                 version,
                 after,
+                instance_id,
+                instance_id,
             ),
         ).fetchall()
+    inputs, attempts = {}, {}
     if include_reasoning:
         _activities(db, s, rows)
+        managed_roots = [row["root_id"] for row in rows if row["instance_id"]]
+        if managed_roots:
+            inputs = instance_control.inputs(db, s, managed_roots)
+            attempts = instance_control.attempts_for(db, s, managed_roots)
     return [
         HistoryTurn(
             activity=row["activity"] or [],
@@ -238,20 +248,27 @@ def prior_turns(
             reasoning=row["reasoning"],
             effort=row["effort"],
             stats=_stats(row),
+            instance_id=row["instance_id"],
+            revision_no=row["revision_no"],
+            inputs=inputs.get(row["root_id"], []),
+            attempts=attempts.get(row["root_id"], []),
         )
         for row in rows
     ]
 
 
-def context_usage(db, scope, conversation, root, limit):
+def context_usage(db, scope, conversation, root, limit, instance_id=None):
     used, total, partial, compressed, working = db.execute(
         """SELECT CASE WHEN count(*) FILTER(WHERE answer IS NOT FALSE)=0 THEN 0
                   ELSE (array_agg(CASE WHEN answer THEN tokens END ORDER BY root_id DESC)
                         FILTER (WHERE answer IS NOT FALSE))[1] END,
                   sum(tokens)::bigint, coalesce(bool_or(missing),false),
                   count(DISTINCT root_id) FILTER (WHERE compressed), coalesce(bool_or(compressing),false)
-           FROM context_calls WHERE scope_id=%s AND conversation_id=%s AND root_id<=%s""",
-        (scope, conversation, root),
+           FROM context_calls calls WHERE scope_id=%s AND conversation_id=%s AND root_id<=%s
+             AND (%s::bigint IS NULL OR EXISTS (SELECT FROM root_task r
+                WHERE (r.scope_id,r.root_id)=(calls.scope_id,calls.root_id)
+                  AND (to_jsonb(r)->>'instance_id')::bigint=%s))""",
+        (scope, conversation, root, instance_id, instance_id),
     ).fetchone()
     return ContextUsage(
         limit=limit,
@@ -273,6 +290,7 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
                    coalesce(to_jsonb(c)->>'entry_mode','chat') AS entry_mode,
                    usage.elapsed_ms, usage.input_tokens, usage.output_tokens,
                    t.task_id, t.attempt_no, t.state AS task_state, t.resource_id, t.version,
+                   to_jsonb(r)->>'instance_id' AS instance_id,b.available AS bound_available,
                    v.binding_ref, v.revoked_at, output.answer, output.progress, output.reasoning, output.failure,
                    output.activity, output.budget, output.tool_waiting,
                    to_regclass('pending_writes') IS NOT NULL AS managed,
@@ -366,10 +384,45 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
                     stop_epoch=str(row["stop_epoch"]),
                 )
             )
+    instance_id = row["instance_id"]
+    extra, attempts, remaining = instance_control.snapshot_actions(
+        db,
+        s,
+        root_id,
+        instance_id,
+        task,
+        row["revision_no"],
+        row["stop_epoch"],
+        row["state"],
+        row["entry_mode"],
+    )
+    if any(action.command == "retry" for action in extra):
+        blocked = Blocked(
+            code="pre_send_unavailable",
+            reason="连接暂时未建立，请求未发出。",
+            responsible="部署方",
+            next_step="可使用原版本、原输入安全重试。",
+        )
+    if (
+        instance_id
+        and row["state"] in ("active", "waiting", "failed")
+        and row["bound_available"] is False
+    ):
+        blocked = Blocked(
+            code="release_revoked",
+            reason="固定的发布版或模型已停用。",
+            responsible="预置资源管理员",
+            next_step="请选择可用版本另开任务。",
+        )
     return Snapshot(
         mode=row["entry_mode"],
         context=context_usage(
-            db, s, row["conversation_id"], root_id, row["context_limit"]
+            db,
+            s,
+            row["conversation_id"],
+            root_id,
+            row["context_limit"],
+            instance_id,
         ),
         conversation_id=str(row["conversation_id"]),
         root_id=str(root_id),
@@ -396,7 +449,13 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
         task=task,
         cursor=str(row["cursor"]),
         blocked=blocked,
-        allowed_actions=actions,
+        allowed_actions=actions + extra,
+        instance_id=instance_id,
+        attempts=attempts,
+        retry_remaining=remaining,
+        inputs=instance_control.inputs(db, s, [root_id]).get(root_id, [])
+        if instance_id
+        else [],
         verification=_pending(db, s, root_id) if row["managed"] else [],
         questions=questions(db, s, root_id)
         if row["managed"] and task.state == "waiting"

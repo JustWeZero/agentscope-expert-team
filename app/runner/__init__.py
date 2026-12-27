@@ -139,6 +139,13 @@ async def generate(
 
     summaries = []
     budget.check_next()
+    if prompt.retry_of is not None:
+        return prompt, await request(prompt)
+    if turn.instance_id is not None:
+        from app.instances.guidance import queued
+
+        with turn.authorized():
+            prompt = prompt.model_copy(update={"guides": queued(turn.db, turn.msg)})
     prompt, cut = await prepare(prompt, turn.limit, measure, summarize)
     if len(summaries) < len(sealed):
         raise Blocked("ledger_conflict")
@@ -339,6 +346,8 @@ async def execute(
                     "step_no": prompt.step_no + 2,
                     "request_no": prompt.request_no + 1,
                     "purpose": "continuation",
+                    "retry_of": None,
+                    "guides": (),
                 }
             )
     except Exhausted:
