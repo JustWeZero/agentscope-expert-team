@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 from dataclasses import dataclass
+from typing import Literal
 
 from psycopg import Connection
 
@@ -66,6 +67,17 @@ def derive(password: str, salt: bytes) -> bytes:
     return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600_000)
 
 
+def password_record(password: str) -> tuple[bytes, bytes]:
+    if not re.fullmatch(r"(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{8,128}", password):
+        raise Rejected(
+            422,
+            "invalid_password",
+            "密码须为 8 至 128 位，只能使用英文字母和数字，且两者都要有。",
+        )
+    salt = secrets.token_bytes(16)
+    return salt, derive(password, salt)
+
+
 def token_hash(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
 
@@ -74,7 +86,7 @@ def token_hash(token: str) -> bytes:
 class Identity:
     scope: Scope
     email: str
-    is_owner: bool
+    role: Literal["owner", "admin", "member"]
     spaces: dict[int, str]
 
     def public(self):
@@ -82,7 +94,8 @@ class Identity:
             "org_id": str(self.scope.org_id),
             "principal_id": str(self.scope.principal_id),
             "email": self.email,
-            "is_owner": self.is_owner,
+            "is_owner": self.role == "owner",
+            "role": self.role,
             "workspace_id": str(self.scope.workspace_id),
             "workspaces": [
                 {"workspace_id": str(wid), "kind": kind}
@@ -96,7 +109,8 @@ def resolve(
 ) -> Identity:
     rows = db.execute(
         """
-        SELECT m.scope_id, w.workspace_id, w.kind, a.email, p.is_owner
+        SELECT m.scope_id, w.workspace_id, w.kind, a.email,
+            CASE WHEN p.is_owner THEN 'owner' WHEN p.is_admin THEN 'admin' ELSE 'member' END
         FROM identity_membership m JOIN workspace w USING(org_id,workspace_id)
         JOIN principal p USING(org_id, principal_id)
         JOIN local_account a USING(org_id, principal_id)
@@ -109,11 +123,11 @@ def resolve(
     selected = next((row for row in rows if row[1] == preferred), None)
     if not rows or (explicit and not selected):
         raise Rejected(403, "forbidden", "无权访问此空间，请联系管理员。")
-    scope_id, wid, _, email, owner = selected or rows[0]
+    scope_id, wid, _, email, role = selected or rows[0]
     return Identity(
         Scope(scope_id, org, wid, person),
         email,
-        owner,
+        role,
         {row[1]: row[2] for row in rows},
     )
 
@@ -140,6 +154,40 @@ def issue(db: Connection, identity: Identity, old: str) -> tuple[Identity, str]:
     return identity, token
 
 
+def create_account(
+    db: Connection,
+    org: int,
+    person: int,
+    public: int,
+    email: str,
+    password: tuple[bytes, bytes],
+) -> Identity:
+    personal = db.execute(
+        """
+        INSERT INTO workspace(org_id,kind,personal_owner)
+        VALUES (%s,'personal',%s) RETURNING workspace_id
+        """,
+        (org, person),
+    ).fetchone()[0]
+    db.execute(
+        """
+        INSERT INTO identity_membership(org_id,workspace_id,principal_id)
+        VALUES (%s,%s,%s),(%s,%s,%s)
+        """,
+        (org, public, person, org, personal, person),
+    )
+    account = db.execute(
+        """
+        INSERT INTO local_account(org_id,principal_id,email,salt,password_hash,last_workspace_id)
+        VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (email) DO NOTHING
+        """,
+        (org, person, email, *password, public),
+    )
+    if not account.rowcount:
+        raise Rejected(409, "account_exists", "此邮箱已有账号，请直接登录。")
+    return resolve(db, org, person, public)
+
+
 def setup(db: Connection, email: str, password: str, key: str, old: str):
     require_state(db, "required")
     if needs_key():
@@ -151,14 +199,7 @@ def setup(db: Connection, email: str, password: str, key: str, old: str):
                 403, "invalid_setup_key", "安装密钥缺失或错误，请向部署方确认。"
             )
     email = normalize_email(email)
-    if not re.fullmatch(r"(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{8,128}", password):
-        raise Rejected(
-            422,
-            "invalid_password",
-            "密码须为 8 至 128 位，只能使用英文字母和数字，且两者都要有。",
-        )
-    salt = secrets.token_bytes(16)
-    digest = derive(password, salt)
+    record = password_record(password)
     with db.transaction():
         db.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
         db.execute("SELECT pg_advisory_xact_lock(hashtextextended('aet.setup',0))")
@@ -176,25 +217,7 @@ def setup(db: Connection, email: str, password: str, key: str, old: str):
         """,
             (org,),
         ).fetchone()[0]
-        db.execute(
-            "INSERT INTO workspace(org_id,kind,personal_owner) VALUES (%s,'personal',%s)",
-            (org, owner),
-        )
-        db.execute(
-            """
-            INSERT INTO identity_membership(org_id,workspace_id,principal_id)
-            SELECT org_id,workspace_id,%s FROM workspace WHERE org_id=%s
-        """,
-            (owner, org),
-        )
-        db.execute(
-            """
-            INSERT INTO local_account(org_id,principal_id,email,salt,password_hash,last_workspace_id)
-            VALUES (%s,%s,%s,%s,%s,%s)
-        """,
-            (org, owner, email, salt, digest, public),
-        )
-        return issue(db, resolve(db, org, owner, public), old)
+        return issue(db, create_account(db, org, owner, public, email, record), old)
 
 
 def login(db: Connection, email: str, password: str, old: str):

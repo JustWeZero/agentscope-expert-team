@@ -1,7 +1,6 @@
 """Run the same P1-07 login workload on a pre-change or candidate checkout."""
 
 import asyncio
-import os
 import secrets
 import sys
 import time
@@ -16,7 +15,6 @@ from browser import samples
 
 async def run(name):
     with (
-        patch.dict(os.environ, EMAIL_VERIFICATION_REQUIRED="0", SSO_EXCHANGE_URL=""),
         environment(name) as (url, db, key, emit),
         client(url) as session,
     ):
