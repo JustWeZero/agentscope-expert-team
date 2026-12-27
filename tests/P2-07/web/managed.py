@@ -68,9 +68,10 @@ def run(name):
         create(dialog, NAME, "2026 年 12 月")
         button(dialog, "编辑").click()
         dialog.get_by_label("基于第 1 版编辑").fill(APPENDIX)
-        tab = page.context.new_page()
+        tab = browser.new_page(storage_state=page.context.storage_state())
         tab.on("pageerror", lambda e: errors.append(str(e)))
         tab.goto(page.url)
+        expect(tab.get_by_test_id("dialogue")).to_have_attribute("data-state", "cancelled")
         other = open_files(tab)
         other.get_by_role("button", name=NAME).click()
         button(other, "编辑").click()
@@ -133,6 +134,9 @@ def run(name):
         expect(dialog.get_by_role("button", name=NAME)).to_be_visible()
         page.set_viewport_size({"width": 390, "height": 820})
         assert dialog.evaluate("(el)=>el.scrollWidth<=el.clientWidth+1")
+        search = dialog.get_by_label("搜索文件名").bounding_box()
+        first = dialog.locator(".entries button").first.bounding_box()
+        assert search["y"] + search["height"] <= first["y"]
         dialog.screenshot(path=out / "history.png")
         assert not errors, errors
         assert db.execute("SELECT count(*) FROM model_call").fetchone() == (0,)

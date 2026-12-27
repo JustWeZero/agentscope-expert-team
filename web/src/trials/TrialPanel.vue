@@ -73,7 +73,7 @@ function open() {
         </aside>
         <section class="trial-body">
           <template v-if="current">
-            <div class="toolbar">
+            <div class="trial-actions">
               <h3>#{{ current.id }} · {{ modes[current.mode] }}</h3>
               <button v-if="running && snapshot.allowed_actions?.length" :disabled="locked" class="danger" @click="stop">
                 <CircleStop />停止试跑
@@ -121,7 +121,7 @@ function open() {
             <Permissions :summary="plan.permissions" />
             <p>外发字段　{{ plan.external_fields.map(f => fields[f] || f).join('、') || '无' }}</p>
             <p>权限确认有效至 {{ new Date(plan.expires_at).toLocaleString() }}</p>
-            <div class="toolbar">
+            <div class="trial-actions">
               <button class="solid" :disabled="locked" @click="submit">{{ current ? '继续试跑' : '开始' + modes[plan.mode] }}</button>
               <button :disabled="locked" @click="resetPlan">返回修改</button>
             </div>
@@ -146,8 +146,8 @@ button[aria-pressed=true] { color: var(--accent); background: #dfefe9; }
 small, p, .subtitle { color: var(--secondary); }
 .subtitle { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-size: 13px; margin-top: 5px; }
 .trial-body { max-width: none; padding: 20px var(--pad) 32px; overflow-wrap: anywhere; }
-.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.toolbar h3 { flex: 1; }
+.trial-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.trial-actions h3 { flex: 1; }
 .danger, summary strong { color: #ab3419; }
 .modes { display: flex; gap: 5px; padding: 4px; background: #f3f7f6; border-radius: 12px; }
 .modes button { flex: 1; }

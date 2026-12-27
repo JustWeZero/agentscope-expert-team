@@ -32,7 +32,7 @@ const { busy, error, notice, currentOnly, file, selected, preview, editor, needl
       <div class="body" :aria-busy="busy">
         <form v-if="editor" @submit.prevent="save">
           <fieldset :disabled="busy">
-            <div class="toolbar" v-if="!file">
+            <div class="file-actions" v-if="!file">
               <label>文件名<input v-model="editor.name" maxlength="160" placeholder="例如 收入明细.txt" required /></label>
               <label>格式<select v-model="editor.mime"><option value="text/plain">纯文本</option><option value="text/markdown">Markdown</option></select></label>
             </div>
@@ -45,7 +45,7 @@ const { busy, error, notice, currentOnly, file, selected, preview, editor, needl
                 <textarea v-model="editor.text" rows="15" spellcheck="false" />
               </label>
             </div>
-            <div class="toolbar">
+            <div class="file-actions">
               <small :class="{ limit: length > 1000000 }">{{ length.toLocaleString() }} / 1,000,000 字符</small>
               <button type="button" @click="back">取消编辑</button>
               <button type="submit" class="solid" :disabled="length > 1000000 || !editor.name.trim() || (file && editor.text === editor.initial)">
@@ -56,7 +56,7 @@ const { busy, error, notice, currentOnly, file, selected, preview, editor, needl
         </form>
         <article v-else-if="file && version">
           <h3>{{ file.name }}<small v-if="file.deleted">已删除</small></h3>
-          <div class="toolbar">
+          <div class="file-actions">
             <label>版本历史
               <select :value="selected" :disabled="busy" @change="select(file, Number($event.target.value))">
                 <option v-for="v in file.versions" :key="v.version" :value="v.version">第 {{ v.version }} 版 · {{ status(v) }}{{ file.version === v.version ? ' · 最新' : '' }}</option>
@@ -78,7 +78,7 @@ const { busy, error, notice, currentOnly, file, selected, preview, editor, needl
           <p v-else>此类型请下载原件查看。</p>
         </article>
         <template v-else>
-          <div class="toolbar">
+          <div class="file-actions">
             <button v-if="root" :disabled="busy" :aria-pressed="currentOnly" @click="refresh(true)">当前任务 #{{ root }}</button>
             <button :disabled="busy" :aria-pressed="!currentOnly" @click="refresh(false)">全部任务</button>
             <input type="search" aria-label="搜索文件名" v-model="needle" placeholder="搜索文件名" />
@@ -102,11 +102,11 @@ const { busy, error, notice, currentOnly, file, selected, preview, editor, needl
 <style scoped>
 .work-files { width: min(960px, 96vw); }
 .body { padding: 20px var(--pad) 32px; overflow-y: auto; color: inherit; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
-.body .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.toolbar input[type=search] { flex: 1 1 195px; }
-.body .toolbar label { flex: 1 1 180px; margin: 0; }
-.toolbar button[aria-pressed=true] { background: #e1f2ec; color: #066753; font-weight: 650; }
-.toolbar small { margin-right: auto; }
+.body .file-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.file-actions input[type=search] { flex: 1 1 195px; }
+.body .file-actions label { flex: 1 1 180px; margin: 0; }
+.file-actions button[aria-pressed=true] { background: #e1f2ec; color: #066753; font-weight: 650; }
+.file-actions small { margin-right: auto; }
 .entries { display: grid; margin-top: 14px; }
 .entries button { text-align: left; padding: 14px 4px; border-radius: 0; border-bottom: 1px solid #e1eae7; }
 .entries span { flex: 1; min-width: 0; }
@@ -118,8 +118,8 @@ textarea { resize: vertical; min-height: 180px; }
 pre { margin: 16px 0 0; padding: 18px; background: #f4f8f7; border-radius: 12px; }
 .compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .compare textarea[readonly] { background: #f4f8f7; }
-form .toolbar:last-child { margin-top: 16px; }
-article .toolbar { margin-block: 16px; align-items: end; }
+form .file-actions:last-child { margin-top: 16px; }
+article .file-actions { margin-block: 16px; align-items: end; }
 article p { margin-block: 7px; color: var(--secondary); }
 .empty { text-align: center; padding-top: 66px; color: var(--secondary); }
 .limit { color: #a53d23; }
@@ -127,6 +127,6 @@ article p { margin-block: 7px; color: var(--secondary); }
 @media (max-width: 630px) {
   .compare { grid-template-columns: 1fr; }
   .compare textarea { height: 190px; }
-  .body article .toolbar label { flex-basis: 100%; }
+  .body article .file-actions label { flex-basis: 100%; }
 }
 </style>

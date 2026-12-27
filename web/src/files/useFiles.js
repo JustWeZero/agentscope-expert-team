@@ -19,8 +19,12 @@ export function useFiles(props, emit, dialog) {
   const search = computed(() => items.value.filter(item => item.name.toLowerCase().includes(needle.value.trim().toLowerCase())))
   const isText = computed(() => file.value?.mime.startsWith('text/'))
   const version = computed(() => file.value?.versions.find(v => v.version === selected.value))
-  const length = computed(() => editor.value ? [...editor.value.text].length : 0)
-  const pending = computed(() => editor.value && (editor.value.text !== editor.value.initial || editor.value.merge))
+  const length = computed(() => {
+    const text = editor.value?.text || ''
+    return text.length - (text.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g)?.length || 0)
+  })
+  const pending = computed(() => editor.value && (editor.value.text !== editor.value.initial ||
+    (!file.value && editor.value.name.trim()) || editor.value.merge))
   const allowed = () => !pending.value || confirm('还有未发布的修改。确认离开编辑？')
   const content = (item, edition, as) =>
     props.request(path(item) + '/' + edition + (as === 'blob' ? '/download' : '/preview'), null, null, 'GET', { as })
@@ -129,6 +133,7 @@ export function useFiles(props, emit, dialog) {
         result = e
       }
       const conflict = result.status === 'conflict' || result.code === 'file_conflict'
+      editor.value = null
       await read({ root_id: data.root, file_id: result.file_id }, result.version)
       await list()
       notice.value = conflict
