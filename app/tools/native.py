@@ -54,6 +54,7 @@ class Native:
     id: int
     version: int
     name: str
+    read_only: bool = False
 
     @property
     def source(self):
@@ -64,7 +65,12 @@ class Native:
         return self
 
     def declaration(self):
-        return declaration(self.name)
+        item = declaration(self.name)
+        if self.read_only and self.name == "file_command":
+            function = item["function"]
+            function["description"] = "对指定版本执行行计数或摘要。"
+            function["parameters"]["properties"]["command"]["enum"].remove("sort")
+        return item
 
 
 def fingerprint(name):
@@ -112,7 +118,7 @@ def bind(db, sid, expert, names):
         )
 
 
-def visible(db, scope, expert):
+def visible(db, scope, expert, policy=None):
     if not db.execute("SELECT to_regclass('public.native_binding')").fetchone()[0]:
         return {}
     rows = db.execute(
@@ -133,7 +139,9 @@ def visible(db, scope, expert):
             raise Denied
         if fingerprint(name) != digest:
             raise Denied
-        result[name] = Native(rid, version, name)
+        if policy is None or policy.permits(name, native=True):
+            limited = name == "file_command" and policy is not None and policy.read_only
+            result[name] = Native(rid, version, name, limited)
     return result
 
 
@@ -143,7 +151,10 @@ def validate(binding, call):
         raise Denied
     try:
         schema, _ = specification(binding.name)
-        return schema.model_validate(parse_json(func["arguments"]))
+        args = schema.model_validate(parse_json(func["arguments"]))
+        if binding.read_only and binding.name == "file_command" and args.command == "sort":
+            raise Denied
+        return args
     except (ValidationError, ValueError):
         return None
 

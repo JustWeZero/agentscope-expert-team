@@ -82,7 +82,10 @@ def bind(db, sid, expert, tools):
         )
 
 
-def visible(db, scope, expert):
+def visible(db, scope, expert, msg=None):
+    from app.gateway.policy import effective
+
+    policy = effective(db, msg)
     rows = db.execute(
         """SELECT p.tool_id,p.tool_version,s.definition,v.content_hash,r.name
            FROM preset_tool p JOIN read_source s ON (s.scope_id,s.resource_id,s.version)=(p.scope_id,p.tool_id,p.tool_version)
@@ -97,9 +100,11 @@ def visible(db, scope, expert):
         tool = ReadTool.model_validate_json(encode(definition))
         if tool.fingerprint() != fingerprint or name != tool.name:
             raise Blocked("definition_changed")
-        bindings[name] = Binding(rid, version, tool)
+        if policy.permits(name):
+            bindings[name] = Binding(rid, version, tool)
     if db.execute("SELECT to_regclass('public.capability_expert_pin')").fetchone()[0]:
         refs, skills = capabilities.expert_refs(db, scope, expert.resource_id, expert.version)
+        refs, skills = policy.discovery(refs, skills)
         for ref in refs:
             try:
                 binding = capabilities.definition(db, scope, ref)
@@ -117,7 +122,7 @@ def visible(db, scope, expert):
                 bindings[discovery.NAME] = control
     from app.tools import native
 
-    builtins = native.visible(db, scope, expert)
+    builtins = native.visible(db, scope, expert, policy)
     if bindings.keys() & builtins.keys():
         raise Blocked("definition_changed")
     return bindings | builtins
@@ -136,7 +141,7 @@ def declarations(bindings):
 
 
 def check_prompt(db, scope, expert, prompt, msg):
-    bindings = visible(db, scope, expert)
+    bindings = visible(db, scope, expert, msg)
     if declarations(bindings) != prompt.tools:
         raise Blocked("forbidden")
     if not prompt.exchanges:
@@ -187,7 +192,7 @@ def authorize(turn, scope, binding):
     if not current_plan(turn):
         raise Denied
     expert, _ = load(turn.db, scope, turn.msg, turn.broker)
-    if visible(turn.db, scope, expert).get(_spec(binding).name) != binding:
+    if visible(turn.db, scope, expert, turn.msg).get(_spec(binding).name) != binding:
         raise Denied
 
 

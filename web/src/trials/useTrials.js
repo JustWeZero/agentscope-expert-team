@@ -5,6 +5,7 @@ export function useTrials(props, emit) {
   const plan = ref()
   const active = ref()
   const mode = ref('simulate')
+  const readOnly = ref(false)
   const message = ref('')
   const pending = ref(false)
   const error = ref('')
@@ -25,7 +26,7 @@ export function useTrials(props, emit) {
     plan.value = null
     error.value = notice.value = ''
   }
-  watch([message, mode], resetPlan)
+  watch([message, mode, readOnly], resetPlan)
 
   function close() {
     open = false
@@ -90,6 +91,7 @@ export function useTrials(props, emit) {
     if (!open || version !== sequence) return
     active.value = result
     mode.value = result.trial.mode
+    readOnly.value = !!result.trial.read_only
     const item = items.value.find(item => item.id === id)
     if (item) item.status = result.snapshot.state
   }
@@ -101,6 +103,7 @@ export function useTrials(props, emit) {
     resetPlan()
     message.value = ''
     mode.value = 'simulate'
+    readOnly.value = false
   }
 
   function start() {
@@ -126,6 +129,7 @@ export function useTrials(props, emit) {
     action(async valid => {
       const result = await props.request('trials/plan', {
         agent_id: props.draft.id, revision: props.draft.revision, mode: mode.value,
+          ...(mode.value === 'live' && readOnly.value && { read_only: true }),
         trial_id: current.value?.id ?? null, message: message.value.trim(),
       })
       if (valid()) plan.value = result
@@ -173,7 +177,7 @@ export function useTrials(props, emit) {
     })
   }
 
-  return { items, plan, active, mode, message, pending, error, notice, hidden, retry,
+  return { items, plan, active, mode, readOnly, message, pending, error, notice, hidden, retry,
     snapshot, running, current, sameDraft, canContinue, close, fresh, start, select, refresh,
     inspect, send, submit, stop, clear, resetPlan }
 }

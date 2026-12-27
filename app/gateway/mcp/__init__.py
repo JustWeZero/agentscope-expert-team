@@ -6,7 +6,7 @@ import math
 from psycopg.types.json import Jsonb
 
 from app.gateway import variables
-from app.gateway.policy import current_plan
+from app.gateway.policy import current_plan, effective
 from app.tools import digest
 from app.tools.capabilities import CapabilityDenied, definition, expert_refs
 from app.tools.results import clean
@@ -19,7 +19,7 @@ def _active(turn, scope, ref, reply_id, call, control=None):
     if not current_plan(turn):
         raise CapabilityDenied("trial approval expired")
     refs, _ = expert_refs(turn.db, scope, int(turn.msg.resource_id), turn.msg.version)
-    if ref not in refs:
+    if ref not in refs or not effective(turn.db, turn.msg).permits(ref.name):
         raise CapabilityDenied("tool is not bound to this expert")
     binding = definition(turn.db, scope, ref)
     selected_source = binding
@@ -116,7 +116,7 @@ async def invoke(turn, ref: ToolRef, reply_id: str, call: dict, *, control=None)
         return {"error": "invalid_arguments", "hint": "Use the declared tool inputs."}
 
     target = registered(binding.endpoint)
-    invocation = variables.Invocation(reply_id, call["id"], target.host)
+    invocation = variables.Invocation(reply_id, call["id"], target.host, ref)
     reference = None
     credential = None
     if binding.credential_variable:

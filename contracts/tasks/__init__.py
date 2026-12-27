@@ -62,6 +62,7 @@ class InstanceSelection(Wire):
 
 class Selection(Wire):
     conversation_id: Id | None = None
+    read_only: bool = False
     resource_id: Id
     version: Version
     mode: EntryMode | None = None
