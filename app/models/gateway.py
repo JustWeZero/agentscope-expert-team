@@ -17,7 +17,7 @@ from agentscope.model import ChatResponse
 
 from app.catalog.presets import load
 from app.models import responses
-from app.models.broker import ENDPOINT, Broker
+from app.models.broker import ENDPOINT, PATHS, Broker
 from app.models.stream import Stream, bounded, events, identifier
 from app.scheduler.queue import execution
 from app.storage import scoped
@@ -174,7 +174,7 @@ async def destination(route, headers):
     return url.copy_with(host=str(addresses[0])), {"sni_hostname": url.host}
 
 
-def chat_payload(route, expert, prompt):
+def chat_payload(route, expert, prompt, *, tokenize=False):
     messages = [{"role": "system", "content": expert.instructions}]
     if prompt.compact:
         messages[0]["content"] += (
@@ -204,7 +204,7 @@ def chat_payload(route, expert, prompt):
     if limit := getattr(route, "max_output_tokens", None):
         payload["max_tokens"] = min(limit, 256) if prompt.compact else limit
     effort = prompt.effort if prompt.effort != "default" else getattr(route, "effort", "default")
-    if getattr(route, "protocol", "chat") == "responses":
+    if not tokenize and getattr(route, "protocol", "chat") == "responses":
         return responses.payload(payload, effort)
     if route.provider == "local-vllm":
         if prompt.compact and not limit:
@@ -230,13 +230,14 @@ def chat_payload(route, expert, prompt):
 async def prompt_size(broker, route, expert, prompt, limit):
     if prompt.tools or prompt.exchanges:
         prompt = Prompt.model_validate(prompt)
-    payload = chat_payload(route, expert, prompt)
+    local = route.provider == "local-vllm" and route.mode == "live"
+    payload = chat_payload(route, expert, prompt, tokenize=local)
     if "input" in payload:
         return 8 + len(json.dumps(
             [payload["input"], payload.get("tools", [])],
             ensure_ascii=False, separators=(",", ":"),
         ).encode())
-    if route.provider != "local-vllm" or route.mode != "live":
+    if not local:
         # No additional endpoint is assumed for general Chat Completions servers.
         size = 8
         for item in payload["messages"]:
@@ -264,8 +265,9 @@ async def prompt_size(broker, route, expert, prompt, limit):
             asyncio.timeout(5),
             httpx.AsyncClient(trust_env=False, follow_redirects=False) as client,
         ):
+            suffix = "/v1" + PATHS[getattr(route, "protocol", "chat")]
             response = await client.post(
-                route.endpoint.removesuffix("/v1/chat/completions") + "/tokenize",
+                route.endpoint.removesuffix(suffix) + "/tokenize",
                 headers={"Authorization": "Bearer " + key},
                 json=body,
             )
@@ -528,7 +530,7 @@ class Gateway:
                         if stream.reasoning_delta:
                             reasoning(stream.reasoning_delta)
                         result.generation_id = stream.generation
-                        if result.first_ms is None and (stream.text or stream.tools):
+                        if result.first_ms is None and stream.started:
                             result.first_ms = elapsed()
                         if chunk and chunk.is_last:
                             return chunk

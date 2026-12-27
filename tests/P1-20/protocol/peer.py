@@ -38,6 +38,13 @@ class Handler(BaseHTTPRequestHandler):
     def reply(self):
         s = self.server
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/tokenize":
+            s.tokenizations.append(body)
+            self.send_response(200 if self.authorized() else 401)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.send({"count": 512, "max_model_len": 8192}, document=True)
+            return
         protocol = "responses" if self.path.endswith("/responses") else "chat"
         last = body.get("messages", body.get("input"))[-1]
         second = last.get("role") == "tool" or last.get("type") == "function_call_output"
@@ -187,6 +194,7 @@ def peer(model=MODEL):
         service.model = model
         service.secret = secrets.token_hex(24)
         service.book = []
+        service.tokenizations = []
         service.scenario = "ok"
         service.delay = 0.1
         thread = Thread(target=service.serve_forever, daemon=True)
