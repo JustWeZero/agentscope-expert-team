@@ -23,6 +23,8 @@ _BUILTINS = {
     "inbox": "待答问题",
     "history": "对话历史",
     "recall": "读取记忆",
+    "instance_history": "实例历史分页",
+    "search_memory": "检索记忆",
     "remember": "保存记忆",
     "file_list": "文件列表",
     "file_read": "读取文件",

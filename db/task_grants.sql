@@ -51,3 +51,8 @@ GRANT SELECT,INSERT,UPDATE (merged_into) ON work_version TO aet_tasks;
 GRANT SELECT ON work_authors,work_recipients TO aet_tasks;
 GRANT EXECUTE ON FUNCTION prepare_space_trial(bigint,integer) TO aet_tasks;
 GRANT EXECUTE ON FUNCTION in_space(bigint,bigint,boolean) TO aet_tasks;
+
+GRANT SELECT ON memory_access,memory_records TO aet_tasks;
+GRANT SELECT(scope_id,resource_id,name,version), INSERT(scope_id,resource_id,name,body,source_root,source_event,source_version),
+    UPDATE(body,version) ON native_memory TO aet_tasks;
+GRANT SELECT,INSERT ON memory_receipt TO aet_tasks;
