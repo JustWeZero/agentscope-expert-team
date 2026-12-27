@@ -1,0 +1,15 @@
+{"utc": "2026-12-27T19:09:06.689930+00:00", "case": "http", "path": "/api/v1/presets", "method": "GET", "status": 200, "request_id": "acbf428d8d5c4dbbaa38862f6f9a5f49", "ms": 168.80819998914376}
+{"utc": "2026-12-27T19:09:07.080809+00:00", "case": "http", "path": "/api/v1/presets/preview", "method": "POST", "status": 200, "request_id": "2555c2aeedcb4baebc26f70d061a32de", "ms": 136.07980002416298}
+{"utc": "2026-12-27T19:09:07.537495+00:00", "case": "http", "path": "/api/v1/presets/apply", "method": "POST", "status": 200, "request_id": "3367fbd1911e4cd38d7a97a83ea56ee9", "ms": 193.2507999590598}
+{"utc": "2026-12-27T19:09:07.751874+00:00", "case": "http", "path": "/api/v1/presets", "method": "GET", "status": 200, "request_id": "cd3f6bbe76cb4f5481484a4873e1c428", "ms": 210.99599997978657}
+{"utc": "2026-12-27T19:09:09.889199+00:00", "case": "http", "path": "/api/v1/presets", "method": "GET", "status": 200, "request_id": "69b98c84d9aa4e03a0d6f2a795e024c8", "ms": 127.62470002053306}
+{"utc": "2026-12-27T19:09:10.235168+00:00", "case": "http", "path": "/api/v1/presets/13/copy", "method": "POST", "status": 201, "request_id": "6eb14f8b841141b38776534a4f9eab08", "ms": 112.9615000099875}
+{"utc": "2026-12-27T19:09:10.350970+00:00", "case": "http", "path": "/api/v1/presets", "method": "GET", "status": 200, "request_id": "5a097016b7ef41c4a218dbe9f3ebfefb", "ms": 112.20789997605607}
+{"utc": "2026-12-27T19:09:10.921145+00:00", "case": "http", "path": "/api/v1/presets", "method": "GET", "status": 200, "request_id": "180fdd2e7d904dd08314c73dc1ac0403", "ms": 176.03769997367635}
+{"utc": "2026-12-27T19:09:10.921145+00:00", "case": "received", "future": true, "invited": true, "copied_credentials": 0, "exposed_models": 0}
+{"utc": "2026-12-27T19:09:16.657560+00:00", "case": "turn", "live": true, "ledger": [["deefa145ab4540acad7fd17f50cc45e5", "chatcmpl-bf783d16723f8340", 893.51500000339, "completed"]], "refreshed": true, "answer_matches": true}
+{"utc": "2026-12-27T19:09:16.816063+00:00", "case": "http", "path": "/api/v1/presets/1/revoke", "method": "POST", "status": 200, "request_id": "505b629981f8439e8c5f24845d979a87", "ms": 101.46500001428649}
+{"utc": "2026-12-27T19:09:17.153435+00:00", "case": "http", "path": "/api/v1/presets", "method": "GET", "status": 200, "request_id": "b8ee5e442fc345e7b0474f36db76928c", "ms": 332.8460999764502}
+{"utc": "2026-12-27T19:09:17.906773+00:00", "case": "http", "path": "/api/v1/presets", "method": "GET", "status": 200, "request_id": "bdf50a29d8cf4088970bec80717135e9", "ms": 274.8229000135325}
+{"utc": "2026-12-27T19:09:18.272999+00:00", "case": "revoke", "status": 409, "new_requests": 0}
+{"utc": "2026-12-27T19:09:19.581761+00:00", "case": "PASS", "shutdown": true}
