@@ -109,7 +109,12 @@ def visible(db, scope, expert):
                 if ref.name in bindings:
                     raise Blocked("definition_changed")
                 bindings[ref.name] = binding
-    return bindings
+    from app.tools import native
+
+    builtins = native.visible(db, scope, expert)
+    if bindings.keys() & builtins.keys():
+        raise Blocked("definition_changed")
+    return bindings | builtins
 
 
 def _spec(binding):
@@ -167,6 +172,10 @@ def authorize(turn, scope, binding):
 
 
 def validate(binding, call):
+    from app.tools import native
+
+    if isinstance(binding, native.Native):
+        return native.validate(binding, call)
     tool = _spec(binding)
     if call["function"]["name"] != tool.name:
         raise Denied

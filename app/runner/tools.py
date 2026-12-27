@@ -117,11 +117,13 @@ def _prepare(turn, checkpoint, budget, step, binding, expected):
             tools.authorize(turn, scope, binding)
             if not mcp.sealed_dispatch(turn, pending.id, digest):
                 raise ValueError("missing sealed MCP receipt")
-            require_one(turn.db.execute(
-                f"""UPDATE tool_call SET writer_epoch=%s WHERE {PREDICATE}
+            require_one(
+                turn.db.execute(
+                    f"""UPDATE tool_call SET writer_epoch=%s WHERE {PREDICATE}
                     AND started_at IS NOT NULL AND finished_at IS NULL""",
-                (turn.epoch, *ident),
-            ))
+                    (turn.epoch, *ident),
+                )
+            )
     return Prepared(saved, state, pending, call, ident)
 
 
@@ -143,7 +145,7 @@ def invoke(turn, checkpoint, budget, step, binding, expected):
                     "hint": "Use the declared object_id and field strings.",
                 }
             )
-            turn._record("tool.delta", step=step, call_id=pending.id)
+            turn._record("tool.delta", step=step, call_id=prepared.pending.id)
     except (TimeoutError, OSError, psycopg.OperationalError):
         with turn.authorized():
             require_one(
@@ -158,11 +160,67 @@ def invoke(turn, checkpoint, budget, step, binding, expected):
     return _publish(turn, checkpoint, budget, step, binding, prepared, data, query)
 
 
+def invoke_native(turn, checkpoint, budget, step, binding, expected, *, pool, handle):
+    from app.tools import native, work_files
+
+    saved = checkpoint.restore()
+    if (
+        not saved
+        or saved.step != step - 1
+        or saved.state != expected
+        or expected.receipts
+    ):
+        raise ValueError("pending checkpoint mismatch")
+    (pending,) = saved.state.pending
+    (call,) = last_assistant(saved.state)["tool_calls"]
+    if pending.source != binding.source or call["id"] != pending.id:
+        raise tools.Denied
+    query = tools.validate(binding, call)
+    answer = None
+    if query is not None and binding.name == "ask_user":
+        with turn.authorized() as scope:
+            tools.authorize(turn, scope, binding)
+            budget.check()
+            if not turn.db.execute(
+                f"""SELECT 1 FROM tool_call WHERE {PREDICATE}
+                 AND source_id=%s AND source_version=%s AND started_at IS NULL FOR UPDATE""",
+                (
+                    *turn.key,
+                    expected.reply_id,
+                    pending.id,
+                    tools.digest(pending.source, call),
+                    binding.id,
+                    binding.version,
+                ),
+            ).fetchone():
+                raise tools.Denied
+            answer = native.question(turn, scope, pending.id, query)
+            if answer is None:
+                return None
+    prepared = _prepare(turn, checkpoint, budget, step, binding, expected)
+    with turn.authorized() as scope:
+        tools.authorize(turn, scope, binding)
+        budget.check()
+        if query is None:
+            data = {"error": "invalid_arguments"}
+        elif answer is not None:
+            data = answer
+        elif not binding.name.startswith("file_"):
+            data = native.run(turn, scope, binding.name, query)
+    if query is not None and binding.name.startswith("file_"):
+        data = work_files.dispatch(
+            turn, scope, saved, pool, handle, binding.name, query
+        )
+    return _publish(turn, checkpoint, budget, step, binding, prepared, data)
+
+
 async def invoke_remote(turn, checkpoint, budget, step, binding, expected):
     prepared = _prepare(turn, checkpoint, budget, step, binding, expected)
     budget.check()
     try:
-        result = await mcp.invoke(turn, binding.ref, prepared.state.reply_id, prepared.call)
+        result = await mcp.invoke(
+            turn, binding.ref, prepared.state.reply_id, prepared.call
+        )
     except (capabilities.CapabilityDenied, variables.VariableDenied) as exc:
         raise tools.Denied from exc
     budget.check()
@@ -170,7 +228,12 @@ async def invoke_remote(turn, checkpoint, budget, step, binding, expected):
 
 
 def _publish(turn, checkpoint, budget, step, binding, prepared, data, query=None):
-    saved, state, pending, ident = prepared.snapshot, prepared.state, prepared.pending, prepared.ident
+    saved, state, pending, ident = (
+        prepared.snapshot,
+        prepared.state,
+        prepared.pending,
+        prepared.ident,
+    )
     output = encode(data).decode()
     state.receipts = {pending.id: output}
     budget.stamp(state)
@@ -206,7 +269,7 @@ def _publish(turn, checkpoint, budget, step, binding, prepared, data, query=None
             )
         turn._record("tool.finished", step=step, call_id=pending.id)
 
-    if not checkpoint.save(step, saved.files, state, on_publish=finish):
+    if not checkpoint.save(step, turn.files, state, on_publish=finish):
         raise ValueError("duplicate result")
     result = checkpoint.restore()
     if not result or result.step != step or result.state != state:

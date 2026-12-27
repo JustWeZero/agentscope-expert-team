@@ -68,7 +68,10 @@ def session():
     ):
         model.finish_gate, model.waiting = Event(), Event()
         model.finish_gate.set()
-        assert migrate.migrate(admin)[-1].endswith("recovery.sql")
+        from tests.migration_checks import migration_names
+        installed = migrate.migrate(admin)
+        assert installed == migration_names(migrate.MIGRATIONS)
+        assert "0025_recovery.sql" in installed
         dsn = make_conninfo(
             host="127.0.0.1",
             port=os.environ["TEST_PG"],

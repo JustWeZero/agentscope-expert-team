@@ -17,12 +17,12 @@ from app.context import prepare
 from app.gateway import ModelRequest, Turn, failure, verified_state
 from app.gateway.candidate import verified_turn
 from app.models.gateway import assistant_message, prompt_size
-from app.tools import Denied, authorize, capabilities, check_prompt
+from app.tools import Denied, authorize, capabilities, check_prompt, native
 from contracts.models import Blocked, Prompt
 
 from .budget import Budget, Exhausted
 from .recovery import UnknownOperation, restore, restore_files
-from .tools import feedback, invoke, invoke_remote, seal
+from .tools import feedback, invoke, invoke_native, invoke_remote, seal
 
 
 async def generate(
@@ -231,6 +231,8 @@ async def execute(pool, db, gateway, store, ticket, *, limits=None, lookup=None)
                     args = (turn, checkpoint, budget, prompt.step_no - 1, binding, previous)
                     if isinstance(binding, capabilities.Binding):
                         previous = await invoke_remote(*args)
+                    elif isinstance(binding,native.Native):
+                        previous = invoke_native(*args,pool=pool,handle=handle)
                     else:
                         previous = invoke(*args)
                     if previous is None:

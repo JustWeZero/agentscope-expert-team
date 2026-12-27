@@ -2,6 +2,7 @@
 
 import base64
 import json
+import re
 from hashlib import sha256
 
 from app.checkpoints.payload import validate_path
@@ -62,6 +63,17 @@ def dispatch(turn, scope, snapshot, pool, handle, action, args):
         return {"status": "conflict"}
     if op in ("read", "search") and result.get("sha256") != pin.sha256:
         raise Denied
+    if op == "command" and result.get("output"):
+        output = result["output"]
+        path = output["path"]
+        if not re.fullmatch(r"result-[a-f0-9]{32}\.txt", path) or path in files:
+            raise Denied
+        data = base64.b64decode(
+            pool.call("read", handle=handle, path=path), validate=True
+        )
+        if output != dict(path=path, sha256=sha256(data).hexdigest(), bytes=len(data)):
+            raise Denied
+        turn.files = {**files, path: data}
     if op == "edit":
         lines = raw.decode("utf8").splitlines(keepends=True)
         if not 1 <= args.line <= len(lines):
