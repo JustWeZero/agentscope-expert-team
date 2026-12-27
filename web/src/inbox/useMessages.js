@@ -1,5 +1,5 @@
-import { computed, onBeforeUnmount, ref } from 'vue'
-import { address, command, notice, token } from './messages'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { address, command, notice, sameAttempt, token } from './messages'
 
 const endpoint = id => 'tasks/' + id + '/message-subscriptions'
 
@@ -25,6 +25,9 @@ export function useMessages(props, emit, dialog) {
   const source = computed(() => targets.value.find(row => token(row) === sourceKey.value))
   const recipient = computed(() => targets.value.find(row => token(row) === recipientKey.value))
   const destinations = computed(() => targets.value.filter(row => row.instance_id !== source.value?.instance_id))
+  const currentMode = computed(() => subscriptions.value.find(row =>
+    sameAttempt(row.source, source.value) && sameAttempt(row.recipient, recipient.value))?.mode)
+  watch([currentMode, recipientKey], () => { recipientMode.value = currentMode.value || 'passive' })
   const body = computed(() => command(kind.value, text.value, source.value, recipient.value, reply.value))
   let generation = 0
 
@@ -223,6 +226,7 @@ export function useMessages(props, emit, dialog) {
       await props.request(endpoint(from.root_id), data, null, 'PUT')
       if (!valid()) return
       status.value = mode === 'follow' ? '已开启跟进。' : '接收方仅收取消息。'
+      recipientKey.value = token(to)
       await loadSubscriptions(valid)
     })
   }
