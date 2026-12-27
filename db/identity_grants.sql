@@ -9,3 +9,6 @@ GRANT UPDATE (workspace_id), DELETE ON login_session TO aet_identity;
 GRANT UPDATE (registration_mode) ON organization TO aet_identity;
 GRANT SELECT, INSERT (token_hash, org_id, issued_by, email, role),
     UPDATE (redeemed_by) ON registration_invitation TO aet_identity;
+
+GRANT SELECT, INSERT (token_hash, org_id, principal_id, workspace_id, name, expires_at),
+    UPDATE (revoked_at) ON personal_api_key TO aet_identity;
