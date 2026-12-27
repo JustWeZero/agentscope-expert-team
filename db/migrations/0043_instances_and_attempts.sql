@@ -17,6 +17,14 @@ CREATE POLICY own ON chat_instance USING (
     EXISTS (SELECT FROM conversation c WHERE (c.scope_id,c.conversation_id)=(chat_instance.scope_id,chat_instance.conversation_id)
         AND c.trial_id IS NULL)
 );
+
+CREATE FUNCTION instance_target_kind(sid bigint,rid bigint,ver integer) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+    SELECT t.kind FROM public.chat_target t
+    WHERE (t.scope_id,t.resource_id,t.version)=(sid,rid,ver)
+      AND sid=nullif(current_setting('app.scope_id',true),'')::bigint
+$$;
+REVOKE ALL ON FUNCTION instance_target_kind(bigint,bigint,integer) FROM PUBLIC;
 ALTER TABLE root_task ADD COLUMN instance_id bigint,
     ADD FOREIGN KEY (scope_id,conversation_id,instance_id)
         REFERENCES chat_instance(scope_id,conversation_id,instance_id);
