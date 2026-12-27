@@ -8,6 +8,7 @@ import Workspace from '../login/Workspace.vue'
 import WorkspaceName from '../login/WorkspaceName.vue'
 import SpacePanel from '../spaces/SpacePanel.vue'
 import KeyManager from '../keys/KeyManager.vue'
+import VariableManager from '../variables/VariableManager.vue'
 import RegistrationManager from '../registration/RegistrationManager.vue'
 import RecentActions from './RecentActions.vue'
 import ContextMeter from './ContextMeter.vue'
@@ -319,6 +320,7 @@ onBeforeUnmount(() => {
       <SpacePanel :user="user" :space="space" :request="request" :disabled="!!locked"
         @select="emit('select', $event)" @expired="clearAccess" />
       <KeyManager :space="space" :request="request" :disabled="!!pending" @expired="clearAccess" />
+      <VariableManager :user="user" :request="request" :disabled="!!pending" @expired="clearAccess" />
       <RegistrationManager v-if="['owner', 'admin'].includes(user.role)" :request="request"
         :disabled="!!pending" @expired="clearAccess" />
       <Workspace :user="user" :pending="pending" @select="emit('select', $event)" @logout="emit('logout')" />
