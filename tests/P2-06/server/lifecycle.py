@@ -7,6 +7,7 @@ import os
 import runpy
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
@@ -68,7 +69,7 @@ def respond(self):
         return
     self.server.model = data["model"]
     call = None
-    if "触发工具" in messages[-1]["content"] and not any(
+    if data.get("tools") and "触发工具" in messages[-1]["content"] and not any(
         m["role"] == "tool" for m in messages
     ):
         call = {
@@ -443,8 +444,8 @@ def failures(browser, owner, db, gateway, store, server, first, second):
     )
 
 
-def main():
-    assert __debug__
+@contextmanager
+def formal_space():
     with (
         DB["cluster"](),
         DB["db"]() as owner,
@@ -539,8 +540,34 @@ def main():
             )
             gateway = Gateway(broker, timeout=30)
             store = Store(DB["client"](), os.environ["TEST_P112_BUCKET"])
-            followups(browser, owner, db, gateway, store, server, guide_expert)
-            failures(browser, owner, db, gateway, store, server, first, second)
+            yield (
+                browser,
+                owner,
+                db,
+                gateway,
+                store,
+                server,
+                guide_expert,
+                first,
+                second,
+            )
+
+
+def main():
+    assert __debug__
+    with formal_space() as (
+        browser,
+        owner,
+        db,
+        gateway,
+        store,
+        server,
+        guide_expert,
+        first,
+        second,
+    ):
+        followups(browser, owner, db, gateway, store, server, guide_expert)
+        failures(browser, owner, db, gateway, store, server, first, second)
     emit("summary", status="PASS")
 
 

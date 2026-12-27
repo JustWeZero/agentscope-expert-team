@@ -32,6 +32,7 @@ class Prompt(Wire, frozen=True, revalidate_instances="always"):
     images: tuple[str, ...] = Field(default=(), repr=False, exclude=True)
     documents: tuple[tuple[str, str], ...] = Field(default=(), repr=False, exclude=True)
     guides: tuple[tuple[Id, Message], ...] = Field(default=(), max_length=8, repr=False)
+    final_draft: Message | None = Field(default=None, repr=False)
 
     @field_validator("images")
     @classmethod
@@ -62,6 +63,13 @@ class Prompt(Wire, frozen=True, revalidate_instances="always"):
 
     @model_validator(mode="after")
     def check_tools(self):
+        if self.final_draft is not None and (
+            self.purpose != "continuation"
+            or not self.guides
+            or self.tools
+            or self.exchanges
+        ):
+            raise ValueError("final guidance requires a text-only continuation")
         if self.guides and (
             self.compact or len({key for key, _ in self.guides}) != len(self.guides)
         ):
@@ -102,6 +110,8 @@ class Prompt(Wire, frozen=True, revalidate_instances="always"):
         exclude = {"step_no", "request_no", "call_path", "retry_of"}
         if not self.guides:
             exclude.add("guides")
+        if self.final_draft is None:
+            exclude.add("final_draft")
         if not self.tools and not self.exchanges:
             exclude.update(("tools", "exchanges"))
         body = self.model_dump(mode="json", exclude=exclude)
