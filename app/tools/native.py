@@ -238,6 +238,14 @@ def _trial_memory(turn, trial_id, name, query, call_id):
     previous = trial_effect_receipt(turn, call_id)
     if previous is not None:
         return previous
+    if not db.execute(
+        """SELECT 1 FROM agent_trial_receipt r JOIN agent_trial_plan p USING(scope_id,plan_id)
+           JOIN agent_trial t ON (t.scope_id,t.trial_id)=(r.scope_id,r.trial_id)
+           WHERE (r.scope_id,r.trial_id,r.root_id)=(%s,%s,%s) AND t.mode='live'
+             AND p.expires_at>clock_timestamp()""",
+        (scope_id, trial_id, int(turn.msg.root_id)),
+    ).fetchone():
+        raise Denied
     if query.expected_version == 0:
         row = db.execute(
             """INSERT INTO agent_trial_memory(scope_id,trial_id,name,body)

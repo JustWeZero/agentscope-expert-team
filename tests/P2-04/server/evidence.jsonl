@@ -1,0 +1,5 @@
+{"case":"trials","simulation_internal_writes":0,"live_internal_writes":1,"persisted_receipts":1,"recovered_effect_without_repeat":true,"model_requests":5,"formal_requests":0,"clear_kept_running":true,"cancel_selected_only":true,"replay_when_closed":true,"wrong_owner_denied":true,"stale_draft_denied":true,"altered_input_denied":true,"expired_plan_denied":true,"expired_effect_denied":true,"revoked_model_denied":true}
+{"case":"cleanup","containers":0,"volumes":0}
+{"case":"formal_publication","versions":[1,2],"same_resource":true,"trial_bindings":0}
+{"case":"p2_01_api_regression","migrations":40,"status":"PASS"}
+{"case":"summary","status":"PASS"}

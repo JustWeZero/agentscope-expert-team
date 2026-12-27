@@ -72,16 +72,18 @@ def _authorize(auth, user, agent: int, revision: int, mode: Mode) -> Approval:
     )
     if effective.model is None:
         raise Rejected(409, "model_required", "请选择当前可用的模型版本。")
+    supported_modes = ["live"] if mode == "live" else ["live", "controlled"]
     if (
         effective.model.origin == "preset"
-        and mode == "live"
         and not auth.execute(
             """SELECT 1 FROM available_presets() WHERE (model_id,model_version)=(%s,%s)
-           AND mode='live' LIMIT 1""",
-            (int(effective.model.id), effective.model.version),
+               AND mode=ANY(%s) LIMIT 1""",
+            (int(effective.model.id), effective.model.version, supported_modes),
         ).fetchone()
     ):
-        raise Rejected(409, "dependency_unavailable", "所选预置模型不提供真实试跑。")
+        raise Rejected(
+            409, "dependency_unavailable", "所选预置模型不支持本次试跑方式。"
+        )
     options = list_options(auth, user)
     visible, unavailable = agents._visible(agents._selected(effective), options)
     if unavailable:
