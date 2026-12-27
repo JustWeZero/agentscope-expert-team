@@ -62,6 +62,10 @@ GRANT SELECT,INSERT ON task_message,task_message_delivery TO aet_tasks;
 GRANT UPDATE(read_at) ON task_message_delivery TO aet_tasks;
 
 GRANT SELECT ON task_edge,task_role_candidate,task_instance TO aet_tasks;
+GRANT SELECT, INSERT ON team_budget,team_decision_budget TO aet_tasks;
+GRANT SELECT ON team_budget_stop TO aet_tasks;
+GRANT EXECUTE ON FUNCTION team_clock_snapshot(bigint,bigint),team_task_clocks(bigint,bigint),
+    team_clock_status(bigint,bigint) TO aet_tasks;
 GRANT SELECT,INSERT ON graph_stop TO aet_tasks;
 GRANT SELECT ON personal_usage,shared_usage TO aet_tasks;
 GRANT EXECUTE ON FUNCTION usage_ms(tstzmultirange) TO aet_tasks;

@@ -72,17 +72,23 @@ def _available(db, scope_id, task):
 
 
 def retry_remaining(db, scope_id, root_id):
-    saved = db.execute(
-        "SELECT count(*) FROM instance_retry WHERE (scope_id,root_id)=(%s,%s)",
-        (scope_id, root_id),
-    ).fetchone()[0]
-    return max(0, MAX_RETRIES - saved)
+    remaining = db.execute(
+        """SELECT coalesce(b.retries,%s)-(
+        SELECT count(*) FROM instance_retry i WHERE (i.scope_id,i.root_id)=(r.scope_id,r.root_id)
+        AND (b.root_id IS NULL OR i.task_id=(SELECT min(t.task_id) FROM task t
+            WHERE (t.scope_id,t.root_id,t.revision_no)=(r.scope_id,r.root_id,r.revision_no))))
+        FROM root_task r LEFT JOIN team_budget b USING(scope_id,root_id)
+        WHERE (r.scope_id,r.root_id)=(%s,%s)""",
+        (MAX_RETRIES, scope_id, root_id),
+    ).fetchone()
+    return max(0, remaining[0]) if remaining else 0
 
 
 def _retry_source(db, scope_id, task, number):
     return db.execute(
-        "SELECT request_id,request_no FROM retryable_initial(%s,%s,%s)",
-        (scope_id, task, number),
+        """SELECT request_id,request_no FROM retryable_initial(%s,%s,%s)
+           WHERE NOT EXISTS (SELECT FROM team_clock_status(%s,%s) WHERE goal_remaining_ms<=0)""",
+        (scope_id, task, number, scope_id, task),
     ).fetchone()
 
 

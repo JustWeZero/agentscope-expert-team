@@ -24,6 +24,7 @@ import Review from '../chat/Review.vue'
 import { initialFingerprint, modes, same, useChat } from '../chat/session'
 import InstanceChoice from '../instances/InstanceChoice.vue'
 import RunInfo from '../instances/RunInfo.vue'
+import TeamBudget from '../budget/TeamBudget.vue'
 import TaskActions from '../instances/TaskActions.vue'
 import GoalPanel from '../goals/GoalPanel.vue'
 import TaskGraph from '../task-graph/TaskGraph.vue'
@@ -671,6 +672,7 @@ onBeforeUnmount(() => {
         <GoalPanel v-if="task.instance_id && !single && expert" :key="'goal-' + task.root_id + task.state"
           :task="task" :request="request" :disabled="!!(locked || pendingReceipt || offline)"
           @pin="pinGoal" @expired="clearAccess" @open="navigate($event, undefined, true)" />
+        <TeamBudget v-if="task.team_budget" :budget="task.team_budget" :task="task.task.task_id" />
         <TaskActions :task="task" :targets="targets" :key="'actions-' + task.root_id"
           :disabled="!!(locked || pendingReceipt || offline)" @action="action" @restart="choose" />
         <button v-if="pinned" type="button" class="insert" :disabled="!!(locked || pendingReceipt)"

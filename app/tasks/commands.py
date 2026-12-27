@@ -282,7 +282,7 @@ def _answer(db: Connection, s: int, body: Reply) -> int:
             (s, root_id),
         )
         db.execute(
-            "UPDATE task SET state='ready' WHERE scope_id=%s AND task_id=%s",
+            "UPDATE task SET state='ready',ready_at=clock_timestamp() WHERE scope_id=%s AND task_id=%s",
             (s, task_id),
         )
     return cid

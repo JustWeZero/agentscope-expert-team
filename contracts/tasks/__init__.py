@@ -340,6 +340,36 @@ class StopBudget(Wire):
     remaining_ms: int = Field(ge=0)
 
 
+class TeamClock(Wire):
+    queue_ms: int = Field(ge=0)
+    active_ms: int = Field(ge=0)
+    user_ms: int = Field(ge=0)
+    external_ms: int = Field(ge=0)
+
+
+class AttemptClock(TeamClock):
+    task_id: Id
+    attempt_no: Version
+    attempt_remaining_ms: int = Field(ge=0)
+    retries_remaining: int = Field(ge=0, le=3)
+
+
+class TeamBudgetStop(Wire):
+    task_id: Id
+    attempt_no: Version
+    reason: Literal["queue", "attempt_active", "goal_active"]
+    step_no: Version | None
+    stopped_at: datetime
+
+
+class TeamBudgetState(Wire):
+    limits: dict[str, int]
+    elapsed: TeamClock
+    active_remaining_ms: int = Field(ge=0)
+    attempts: list[AttemptClock]
+    stops: list[TeamBudgetStop]
+
+
 class Snapshot(HistoryTurn):
     mode: EntryMode = "chat"
     context: ContextUsage | None = None
@@ -349,6 +379,7 @@ class Snapshot(HistoryTurn):
     history: list[HistoryTurn] = Field(default_factory=list)
     progress: str | None = None
     budget: StopBudget | None = None
+    team_budget: TeamBudgetState | None = None
     cursor: Counter
     task: Task
     blocked: Blocked | None
