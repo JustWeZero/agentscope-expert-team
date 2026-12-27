@@ -31,6 +31,7 @@ from app.members import avatar
 from app.spaces import management
 from app.storage import scoped
 from app.tasks import commands, queries
+from app.usage import api as usage_api
 from contracts import tasks
 
 from . import agents, capabilities, chat, distribution, files, graph, inbox, memory, results, shared, trials, variables
@@ -728,6 +729,7 @@ def receipt(receipt_id: uuid.UUID, request: Request) -> tasks.Receipt:
         return commands.receipt_by_id(db, s, receipt_id)
 
 
+app.include_router(usage_api.routes(task_session))
 app.include_router(models.routes(connect, current_identity))
 app.include_router(models.routes(connect, current_identity,shared=True))
 app.include_router(variables.routes(connect, current_identity))

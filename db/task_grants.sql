@@ -63,3 +63,5 @@ GRANT UPDATE(read_at) ON task_message_delivery TO aet_tasks;
 
 GRANT SELECT ON task_edge,task_role_candidate,task_instance TO aet_tasks;
 GRANT SELECT,INSERT ON graph_stop TO aet_tasks;
+GRANT SELECT ON personal_usage,shared_usage TO aet_tasks;
+GRANT EXECUTE ON FUNCTION usage_ms(tstzmultirange) TO aet_tasks;
