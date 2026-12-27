@@ -1,4 +1,4 @@
-"""Exercise 0013 through 0015 on empty and populated databases in a disposable PostgreSQL cluster."""
+"""Exercise 0013 through 0017 on empty and populated databases in a disposable PostgreSQL cluster."""
 
 import asyncio
 import json
@@ -33,7 +33,7 @@ from contracts.models import Prompt
 from contracts.tasks import Submit
 
 cluster = runpy.run_path(str(ROOT / "tests/P1-04/cluster.py"))["cluster"]
-TARGET = "0015_tool_display.sql"
+TARGET = "0017_recovery.sql"
 UNRESOLVED = ("sending", "transport_unknown")
 
 
@@ -449,10 +449,17 @@ def exercise(config, admin, name, broker, route, peer):
                 version=12 if cases else 0,
             )
             applied = migrate.migrate(db)
-            assert applied[-1] == TARGET and len(applied) == (3 if cases else 15)
+            assert len(applied) == (5 if cases else 17)
+            assert applied[-5:] == [
+                "0013_requests.sql",
+                "0014_tools.sql",
+                "0015_tool_display.sql",
+                "0016_registration.sql",
+                TARGET,
+            ]
             assert migrate.migrate(db) == []
             history = db.execute("SELECT count(*) FROM schema_migrations").fetchone()
-            assert history == (15,)
+            assert history == (17,)
             emit("upgrade", database=database, applied=applied, rerun=[])
             if cases:
                 check_links(db, cases, rows)
