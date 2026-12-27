@@ -16,7 +16,7 @@ import ModelCenter from '../models/ModelCenter.vue'
 import AgentCenter from '../agents/AgentCenter.vue'
 import ChatTools from '../chat/ChatTools.vue'
 import Review from '../chat/Review.vue'
-import { modes, same, useChat } from '../chat/session'
+import { initialFingerprint, modes, same, useChat } from '../chat/session'
 import Inbox from '../questions/Inbox.vue'
 import Reply from '../questions/Reply.vue'
 import { pendingFor, questionId } from '../questions/key.js'
@@ -58,7 +58,11 @@ const unfinished = computed(() => running.value || waiting.value)
 const activity = computed(() => task.value?.activity || [])
 const querying = computed(() => running.value && ['tool.started', 'tool.delta'].includes(activity.value.at(-1)?.kind))
 const canCancel = computed(() => unfinished.value && task.value.allowed_actions.find(a => a.command === 'cancel'))
-const title = computed(() => recent.value.find(r => r.conversation_id === task.value?.conversation_id)?.expert || expert.value?.name || '预置专家')
+const title = computed(() => {
+  if (expert.value) return expert.value.name
+  const old = recent.value.find(r => r.conversation_id === task.value?.conversation_id)?.expert
+  return old && !old.startsWith('catalog/') ? old : '已选目标'
+})
 const suggestions = ['解释一个概念', '整理一段文字', '帮我拟个计划']
 const prompts = ['请用通俗的语言解释', '请整理下面的文字，提炼要点。\n', '请帮我制定一份计划，目标是']
 const locked = computed(() => props.pending || busy.value || preparing.value || uploading.value)
@@ -326,6 +330,10 @@ async function action(body, path) {
     if (id !== generation) return
     if (['unauthenticated', 'forbidden'].includes(e.code)) clearAccess()
     else if (pendingReceipt.value) error.value = '发送状态未确认。请查询收据，避免重复发送。'
+    else if (['permissions_changed', 'release_revoked'].includes(e.code)) {
+      await list(id).catch(failure)
+      if (id === generation) failure(e)
+    }
     else if (body.command === 'cancel' || body.command === 'reply') {
       await open(task.value.root_id, true)
       if (body.command === 'reply' && task.value?.root_id === body.root_id) failure(e)
@@ -394,13 +402,17 @@ async function send() {
   preparing.value = true
   error.value = ''
   try {
-    const preview = await props.request('chat/preview', body)
-    if (id !== generation || !same(body, expert.value)) return
-    if (!preview.fingerprint) throw new Error()
-    if (!await review.value.review(preview)) return
+    let fingerprint = initialFingerprint(body, expert.value)
+    if (!fingerprint) {
+      const preview = await props.request('chat/preview', body)
+      if (id !== generation || !same(body, expert.value)) return
+      if (!preview.fingerprint) throw new Error()
+      if (!await review.value.review(preview)) return
+      fingerprint = preview.fingerprint
+    }
     if (id !== generation || !same(body, expert.value) || message !== draft.value) return
     preparing.value = false
-    await action({ command: 'submit', ...body, fingerprint: preview.fingerprint,
+    await action({ command: 'submit', ...body, fingerprint,
       message, effort: effort.value }, 'tasks')
   } catch (e) {
     if (id === generation) failure(e)

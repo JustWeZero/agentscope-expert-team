@@ -12,6 +12,15 @@ export function supports(mode, target) {
   return (mode === 'supervisor') === (target.kind === 'supervisor')
 }
 
+export function initialFingerprint(body, target) {
+  if (body.mode !== 'chat' || body.conversation_id || body.attachments || body.draft_id
+    || !same(target, body) || target.kind !== 'native') return
+  const scope = target.permissions
+  if (!scope.writable_objects.length && !scope.recipients.length && !scope.external_targets.length) {
+    return target.fingerprint
+  }
+}
+
 function ordinaryOptions(items) {
   const latest = new Map()
   const counts = new Map()
