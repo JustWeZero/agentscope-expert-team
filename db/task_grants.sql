@@ -49,3 +49,5 @@ GRANT SELECT,DELETE ON input_disposal TO aet_tasks;
 GRANT SELECT,INSERT,UPDATE (version,updated_at,deleted_at) ON work_file TO aet_tasks;
 GRANT SELECT,INSERT,UPDATE (merged_into) ON work_version TO aet_tasks;
 GRANT SELECT ON work_authors,work_recipients TO aet_tasks;
+GRANT EXECUTE ON FUNCTION prepare_space_trial(bigint,integer) TO aet_tasks;
+GRANT EXECUTE ON FUNCTION in_space(bigint,bigint,boolean) TO aet_tasks;

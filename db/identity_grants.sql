@@ -71,3 +71,11 @@ GRANT EXECUTE ON FUNCTION received_items() TO aet_identity;
 GRANT EXECUTE ON FUNCTION bound_image_target(bigint,bigint,integer) TO aet_identity;
 GRANT SELECT ON chat_target TO aet_identity;
 GRANT EXECUTE ON FUNCTION received_status() TO aet_identity;
+GRANT USAGE ON SEQUENCE agent_draft_agent_id_seq, capability_package_package_id_seq TO aet_identity;
+GRANT SELECT,INSERT,UPDATE(revision,name,is_default) ON space_agent TO aet_identity;
+GRANT SELECT,INSERT ON space_agent_revision,space_candidate,space_agent_skill,space_agent_receipt TO aet_identity;
+GRANT SELECT,INSERT,UPDATE(disabled_at) ON space_agent_publication,space_skill TO aet_identity;
+GRANT SELECT,INSERT,UPDATE,DELETE ON space_agent_default TO aet_identity;
+GRANT SELECT ON space_agent_items,space_skill_items,space_agent_reference TO aet_identity;
+GRANT EXECUTE ON FUNCTION bind_space_definition(bigint,integer,bytea),read_space_skill(bigint,integer,text),
+    pin_space_skill(bigint,integer,text),space_agent_impact(bigint,integer) TO aet_identity;
