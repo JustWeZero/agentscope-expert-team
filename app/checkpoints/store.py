@@ -39,15 +39,16 @@ class Store:
             raise Blocked("object integrity failure")
         return data
 
-    def sweep(self, db) -> list[str]:
-        """Run separately on a dedicated installation bucket. Mark before deleting."""
+    def sweep(self, db, *, scan_bucket=True) -> list[str]:
+        """Collect expired uploads. A full inventory also finds delayed orphan PUTs."""
         if not db.autocommit or db.info.transaction_status != TransactionStatus.IDLE:
             raise RuntimeError("collection requires an idle autocommit connection")
         inventory = []
-        pages = self.client.get_paginator("list_objects_v2")
-        for prefix in ("manifest/v1/", "data/v1/"):
-            for page in pages.paginate(Bucket=self.bucket, Prefix=prefix):
-                inventory.extend(i["Key"] for i in page.get("Contents", []))
+        if scan_bucket:
+            pages = self.client.get_paginator("list_objects_v2")
+            for prefix in ("manifest/v1/", "data/v1/"):
+                for page in pages.paginate(Bucket=self.bucket, Prefix=prefix):
+                    inventory.extend(i["Key"] for i in page.get("Contents", []))
         keys = [
             row[0]
             for row in db.execute("SELECT collect_uploads(%s::text[])", (inventory,))
