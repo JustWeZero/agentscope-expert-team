@@ -198,9 +198,13 @@ def chat_payload(route, expert, prompt):
         payload["tools"] = list(prompt.tools)
     if route.include_usage:
         payload["stream_options"] = {"include_usage": True}
-    effort = prompt.effort
+    if (temperature := getattr(route, "temperature", None)) is not None:
+        payload["temperature"] = temperature
+    if limit := getattr(route, "max_output_tokens", None):
+        payload["max_tokens"] = min(limit, 256) if prompt.compact else limit
+    effort = prompt.effort if prompt.effort != "default" else getattr(route, "effort", "default")
     if route.provider == "local-vllm":
-        if prompt.compact:
+        if prompt.compact and not limit:
             payload["max_tokens"] = 256
         if effort != "default":
             payload["chat_template_kwargs"] = {"enable_thinking": effort != "off"}
@@ -268,13 +272,15 @@ async def prompt_size(broker, route, expert, prompt, limit):
 
 class Gateway:
     def __init__(
-        self, broker: Broker, *, timeout: float = 30, audit: Callable | None = None
+        self, broker: Broker, *, timeout: float = 30, audit: Callable | None = None,
+        resolver: Callable = destination,
     ):
         if not 0 < timeout <= 120:
             raise ValueError("invalid timeout")
         self.broker = broker
         self.timeout = timeout
         self.audit = audit
+        self.resolver = resolver
 
     async def call(
         self,
@@ -446,8 +452,8 @@ class Gateway:
             start = perf_counter()
             local = 0
             try:
-                url, extensions = await destination(route, headers)
-                if extensions:
+                url, extensions = await self.resolver(route, headers)
+                if extensions or self.resolver is not destination:
                     checked = perf_counter()
                     recheck()
                     local += perf_counter() - checked
