@@ -49,9 +49,9 @@ def receipt_by_id(db: Connection, s: int, receipt_id: UUID) -> Receipt:
 
 
 def submit(
-    db: Connection, s: int, body: Submit, key: str, admission_open: bool
+    db: Connection, s: int, body: Submit, key: str, admission_open: bool, *, authorize=None
 ) -> Receipt:
-    return _execute(db, s, body, key, admission_open=admission_open)
+    return _execute(db, s, body, key, admission_open=admission_open, authorize=authorize)
 
 
 def cancel(db: Connection, s: int, root_id: int, body: Cancel, key: str) -> Receipt:
@@ -90,10 +90,15 @@ def _execute(
     key: str,
     *,
     admission_open: bool = False,
+    authorize=None,
     root_id: int | None = None,
 ) -> Receipt:
     index = s, body.command, sha256(key.encode("ascii")).digest()
     command = body.model_dump(mode="json")
+    if isinstance(body, Submit):
+        for field in ("mode", "draft_id", "fingerprint", "attachments"):
+            if not command[field]:
+                del command[field]
     # Preserve existing receipt digests when the provider default is requested.
     if command.get("effort") == "default":
         del command["effort"]
@@ -111,17 +116,26 @@ def _execute(
             if isinstance(body, Submit):
                 if body.conversation_id is not None:
                     visible = db.execute(
-                        """SELECT 1 FROM conversation WHERE scope_id=%s
+                        """SELECT coalesce(to_jsonb(c)->>'entry_mode','chat') FROM conversation c WHERE scope_id=%s
                            AND conversation_id=%s FOR UPDATE""",
                         (s, int(body.conversation_id)),
                     ).fetchone()
                     if not visible:
                         raise Rejected(404, "not_found", "找不到会话，请检查当前空间。")
+                    if visible[0] == "once" or visible[0] != (body.mode or "chat"):
+                        raise Rejected(409, "conversation_mismatch", "此入口需要另开会话并重新选择附件。")
                 if not admission_open:
                     raise Rejected(
                         409, "admission_closed", "任务准入已关闭，请联系部署方。"
                     )
+                if authorize is not None:
+                    authorize()
+                elif body.mode or body.attachments or body.fingerprint:
+                    raise Rejected(409, "preview_required", "请先核对本次权限。")
                 root_id, conversation_id = _create(db, s, body, digest)
+                if body.attachments:
+                    from app.conversations.files import bind
+                    bind(db, s, body, root_id)
             elif isinstance(body, Reply):
                 conversation_id = _answer(db, s, body)
             else:
@@ -244,7 +258,12 @@ def _create(db: Connection, s: int, body: Submit, digest: bytes) -> tuple[int, i
         )
 
     _admit(db, resource_id, body.version)
-    if body.conversation_id is None:
+    if body.conversation_id is None and body.mode:
+        conversation_id = db.execute(
+            "INSERT INTO conversation(scope_id,entry_mode) VALUES (%s,%s) RETURNING conversation_id",
+            (s,body.mode),
+        ).fetchone()[0]
+    elif body.conversation_id is None:
         conversation_id = db.execute(
             "INSERT INTO conversation(scope_id) VALUES (%s) RETURNING conversation_id",
             (s,),

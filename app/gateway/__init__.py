@@ -110,7 +110,7 @@ class Turn:
         with self.authorized() as scope:
             expert, _ = load(self.db, scope, self.msg, self.broker)
             row = self.db.execute(
-                """SELECT message,effort,conversation_id,context_limit FROM revision
+                """SELECT message,effort,conversation_id,context_limit,to_regclass('input_draft') IS NOT NULL FROM revision
                    JOIN root_task USING(scope_id,root_id,revision_no)
                    JOIN model_binding USING(scope_id)
                    WHERE scope_id=%s AND root_id=%s AND revision_no=%s AND binding_ref=%s""",
@@ -123,7 +123,7 @@ class Turn:
             ).fetchone()
             if not row or not row[0]:
                 raise Blocked("binding_invalid")
-            message, effort, conversation_id, self.limit = row
+            message, effort, conversation_id, self.limit, inputs = row
             cached = self.db.execute(
                 """SELECT cs.through_root,cs.body FROM context_summary cs
                    JOIN root_task r USING(scope_id,root_id)
@@ -167,7 +167,23 @@ class Turn:
             self.tools = visible(self.db, scope, expert)
             if self.tools:
                 prompt = prompt.model_copy(update={"tools": declarations(self.tools)})
-            return expert, prompt
+            if not inputs:
+                return expert, prompt
+            from app.conversations import files
+
+            attachments = files.references(self.db, self.msg)
+        if attachments:
+            data = files.materialize(attachments)
+            with self.authorized() as scope:
+                if files.references(self.db, self.msg) != attachments:
+                    raise Blocked("binding_invalid")
+                if data["images"]:
+                    from app.models.modalities import supports_images
+
+                    if not supports_images(self.db, scope.scope_id, self.msg.resource_id, self.msg.version):
+                        raise Blocked("unsupported_image")
+            prompt = Prompt.model_validate({**prompt.model_dump(), **data})
+        return expert, prompt
 
     def _record(
         self, kind, body=None, reason=None, request_id=None, *, step=None, call_id=None

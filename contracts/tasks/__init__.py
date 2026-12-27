@@ -39,11 +39,34 @@ class Rename(Wire):
     title: Annotated[str, Field(max_length=80), AfterValidator(nonblank)]
 
 
-class Submit(Wire):
-    command: Literal["submit"]
+EntryMode = Literal["chat", "supervisor", "mention", "once"]
+
+
+class FileRef(Wire):
+    file_id: Id
+    version: Version
+
+
+class Selection(Wire):
     conversation_id: Id | None = None
     resource_id: Id
     version: Version
+    mode: EntryMode | None = None
+    draft_id: Id | None = None
+    attachments: list[FileRef] = Field(default_factory=list, max_length=8)
+
+    @model_validator(mode="after")
+    def validate_input(self):
+        if bool(self.attachments) != bool(self.draft_id):
+            raise ValueError("incomplete draft")
+        if len({a.file_id for a in self.attachments}) != len(self.attachments):
+            raise ValueError("duplicate attachment")
+        return self
+
+
+class Submit(Selection):
+    command: Literal["submit"]
+    fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     message: Message
     effort: Effort = "default"
 
@@ -237,6 +260,7 @@ class StopBudget(Wire):
 
 
 class Snapshot(HistoryTurn):
+    mode: EntryMode = "chat"
     context: ContextUsage | None = None
     conversation_id: Id
     revision_no: Version

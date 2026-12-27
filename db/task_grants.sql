@@ -33,3 +33,7 @@ GRANT SELECT ON agent_trial_index TO aet_tasks;
 GRANT EXECUTE ON FUNCTION freeze_trial_binding(bigint,bigint,bigint,jsonb,bytea,jsonb),
     lock_trial_draft(bigint,bigint),trial_task_visible(bigint,bigint) TO aet_tasks;
 GRANT EXECUTE ON FUNCTION bound_image_target(bigint,bigint,integer) TO aet_tasks;
+
+GRANT SELECT,INSERT(scope_id,resource_id,version),UPDATE(root_id,revision_no),DELETE ON input_draft TO aet_tasks;
+GRANT SELECT,INSERT(scope_id,draft_id,name,mime,object_key,digest,size_bytes),UPDATE(ordinal),DELETE ON input_file TO aet_tasks;
+GRANT SELECT,DELETE ON input_disposal TO aet_tasks;

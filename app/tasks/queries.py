@@ -270,6 +270,7 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
         row = cur.execute(
             f"""
             SELECT r.conversation_id, r.revision_no, r.stop_epoch, r.state, rev.message, rev.effort, cap.context_limit,
+                   coalesce(to_jsonb(c)->>'entry_mode','chat') AS entry_mode,
                    usage.elapsed_ms, usage.input_tokens, usage.output_tokens,
                    t.task_id, t.attempt_no, t.state AS task_state, t.resource_id, t.version,
                    v.binding_ref, v.revoked_at, output.answer, output.progress, output.reasoning, output.failure,
@@ -366,6 +367,7 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
                 )
             )
     return Snapshot(
+        mode=row["entry_mode"],
         context=context_usage(
             db, s, row["conversation_id"], root_id, row["context_limit"]
         ),

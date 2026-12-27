@@ -1,0 +1,131 @@
+"""Resolve the published target and its current effective permissions."""
+
+from hashlib import sha256
+import json
+
+from app.catalog import agents
+from app.catalog.agents.options import list_options
+from app.identity import Rejected
+from app.models.modalities import supports_images
+from contracts.agents import AgentContent, PermissionSummary
+from contracts.tasks import Selection
+
+from . import files
+
+
+def targets(auth, user, selected=None):
+    sid = user.scope.scope_id
+    where, params = "", [sid]
+    if selected is not None:
+        where = " AND resource_id=%s AND version=%s"
+        params.extend((int(selected.resource_id), selected.version))
+    rows = auth.execute(
+        """SELECT resource_id,version,name,kind,preferred,context_limit,content,builtins
+           FROM chat_target WHERE scope_id=%s"""
+        + where
+        + " ORDER BY resource_id,version DESC",
+        params,
+    ).fetchall()
+    options = None
+    items = []
+    for rid, version, name, kind, preferred, limit, raw, builtins in rows:
+        summary = PermissionSummary(modalities=["文本"])
+        if raw or builtins:
+            content = AgentContent.model_validate(
+                raw or {"name": name, "tools": builtins}
+            )
+            if options is None:
+                options = list_options(auth, user)
+            summary = agents._summarize(
+                *agents._visible(agents._selected(content), options)
+            )
+            if summary.unavailable:
+                continue
+        images = supports_images(auth, sid, rid, version)
+        if images:
+            summary.modalities.append("图像")
+        items.append(
+            dict(
+                resource_id=str(rid),
+                version=version,
+                name=name,
+                kind=kind,
+                is_default=preferred and not any(item["is_default"] for item in items),
+                context_limit=limit,
+                images=images,
+                permissions=summary.model_dump(mode="json"),
+            )
+        )
+    return items
+
+
+def resolve(auth, user, selection):
+    items = targets(auth, user, selection)
+    if not items:
+        raise Rejected(409, "release_revoked", "目标或必要依赖已停用，请重新选择。")
+    return items[0]
+
+
+def preview(db, auth, user, body):
+    selected = Selection.model_validate(
+        body.model_dump(include=set(Selection.model_fields))
+    )
+    target = resolve(auth, user, selected)
+    if (selected.mode == "supervisor") != (target["kind"] == "supervisor"):
+        raise Rejected(409, "target_mismatch", "请按入口选择主管或专家。")
+    sid = user.scope.scope_id
+    if selected.conversation_id:
+        existing = db.execute(
+            """SELECT c.entry_mode,t.resource_id,t.version FROM conversation c
+                    JOIN root_task r USING(scope_id,conversation_id)
+                    JOIN task t USING(scope_id,root_id,revision_no)
+                    WHERE c.scope_id=%s AND c.conversation_id=%s ORDER BY r.root_id LIMIT 1""",
+            (sid, int(selected.conversation_id)),
+        ).fetchone()
+        if not existing:
+            raise Rejected(404, "not_found", "找不到会话，请检查当前空间。")
+        if selected.mode == "once" or existing != (
+            selected.mode or "chat",
+            int(selected.resource_id),
+            selected.version,
+        ):
+            raise Rejected(
+                409, "conversation_mismatch", "切换目标需要新建会话并重新上传附件。"
+            )
+    if selected.attachments:
+        files.check(db, sid, selected, target["images"])
+    permissions = target["permissions"]
+    encoded = json.dumps(
+        [selected.model_dump(mode="json"), permissions, target["images"]],
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode()
+    return dict(
+        fingerprint=sha256(encoded).hexdigest(),
+        permissions=permissions,
+        recipients=permissions["recipients"],
+        writable=permissions["writable_objects"],
+    )
+
+
+def authorize(db, auth, user, body):
+    if not (body.mode or body.fingerprint or body.attachments):
+        if not auth.execute("SELECT to_regclass('chat_target') IS NOT NULL").fetchone()[
+            0
+        ]:
+            return
+        entry = auth.execute(
+            "SELECT kind,content,builtins FROM chat_target WHERE scope_id=%s AND resource_id=%s AND version=%s",
+            (user.scope.scope_id, int(body.resource_id), body.version),
+        ).fetchone()
+        if (
+            entry is None
+            or entry == ("native", None, None)
+            or entry == ("native", None, [])
+        ):
+            return
+    current = preview(db, auth, user, body)
+    if body.fingerprint != current["fingerprint"]:
+        raise Rejected(
+            409, "permissions_changed", "目标或权限已变化，请重新确认本次允许的范围。"
+        )

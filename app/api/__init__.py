@@ -33,7 +33,7 @@ from app.storage import scoped
 from app.tasks import commands, queries
 from contracts import tasks
 
-from . import agents, capabilities, distribution, trials, variables
+from . import agents, capabilities, chat, distribution, trials, variables
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 COOKIE = os.getenv("AET_SESSION_COOKIE", "aet_session")
@@ -486,7 +486,8 @@ def task_session(request: Request, *allowed_query: str):
     if len(request.headers.getlist("idempotency-key")) > 1:
         raise Rejected(422, "invalid_input", "请只传一个消息键。")
     with connect() as auth:
-        scope = current_identity(auth, request).scope
+        request.state.identity = current_identity(auth, request)
+        scope = request.state.identity.scope
     with connect("TASK_DATABASE_URL") as db:
         try:
             with scoped(db, scope):
@@ -590,8 +591,15 @@ def stream(
 @app.post("/api/v1/tasks")
 def submit(body: tasks.Submit, key: CommandKey, request: Request) -> tasks.Receipt:
     with task_session(request) as (db, s):
+        def authorize():
+            from app.conversations import authorize as check
+
+            user = request.state.identity
+            with chat.identity(connect, user) as auth:
+                check(db, auth, user, body)
+
         return commands.submit(
-            db, s, body, key, os.getenv("TASK_ADMISSION_OPEN") == "1"
+            db, s, body, key, os.getenv("TASK_ADMISSION_OPEN") == "1", authorize=authorize
         )
 
 
@@ -652,6 +660,7 @@ app.include_router(capabilities.routes(connect, current_identity))
 app.include_router(agents.routes(connect, require_session))
 app.include_router(distribution.routes(connect, require_session))
 app.include_router(trials.routes(connect, require_session))
+app.include_router(chat.routes(connect, current_identity))
 
 
 if DIST.is_dir():
