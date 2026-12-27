@@ -1,0 +1,2 @@
+{"case": "direct", "utc": "2026-12-27T20:20:27.938545+00:00", "invalid": 2, "writes": 1, "trial_calls": 3, "formal_calls": 4, "declared_fields": null}
+{"case": "expired_question", "utc": "2026-12-27T20:21:54.536910+00:00", "open": 1}

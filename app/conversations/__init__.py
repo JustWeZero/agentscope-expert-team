@@ -57,10 +57,12 @@ def targets(auth, user, selected=None):
         agent_id,
     ) in rows:
         summary = PermissionSummary(modalities=["文本"])
+        has_tools = False
         if raw or builtins:
             content = AgentContent.model_validate(
                 raw or {"name": name, "tools": builtins}
             )
+            has_tools = bool(content.tools)
             if options is None:
                 options = list_options(auth, user)
             summary = agents._summarize(
@@ -86,6 +88,8 @@ def targets(auth, user, selected=None):
                 "permissions": summary.model_dump(mode="json"),
             }
         )
+        if selected is not None:
+            items[-1]["has_tools"] = has_tools
         if (
             selected is None
             and kind == "native"
@@ -138,11 +142,23 @@ def preview(db, auth, user, body):
     if selected.attachments:
         files.check(db, sid, selected, target["images"])
     permissions = target["permissions"]
+    fields = []
+    if permissions["external_targets"]:
+        fields.extend(("instructions", "message"))
+        if selected.conversation_id:
+            fields.append("conversation_history")
+        if selected.attachments:
+            fields.append("attachments")
+        if target["has_tools"]:
+            fields.extend(("permitted_tool_definitions", "tool_results"))
+        if any("MCP · " in service for service in permissions["external_targets"]):
+            fields.append("authorized_mcp_arguments")
     return {
         "fingerprint": fingerprint(selected, permissions, target["images"]),
         "permissions": permissions,
         "recipients": permissions["recipients"],
         "writable": permissions["writable_objects"],
+        "external_fields": fields,
     }
 
 
