@@ -18,7 +18,15 @@ def payload(chat, effort):
             })
             continue
         if message["content"] is not None:
-            items.append({"role": message["role"], "content": message["content"]})
+            content = message["content"]
+            if isinstance(content, list):
+                content = [
+                    {"type": "input_text", "text": part["text"]}
+                    if part["type"] == "text"
+                    else {"type": "input_image", "image_url": part["image_url"]["url"]}
+                    for part in content
+                ]
+            items.append({"role": message["role"], "content": content})
         for call in message.get("tool_calls", ()):
             items.append({"type": "function_call", "call_id": call["id"], **call["function"]})
     body = {"model": chat["model"], "stream": chat["stream"], "store": False, "input": items}

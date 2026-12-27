@@ -22,6 +22,11 @@ TOOL = ReadTool(
     object_id="lab",
     fields=("short",),
 )
+# A fixed 64x64 black RGB PNG. No tenant file is used for capability checks.
+IMAGE_PROBE = (
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJ"
+    "AAAAIklEQVR4nO3BAQ0AAADCoPdPbQ8HFAAAAAAAAAAAAAAA8G4wQAABiwCo9wAAAABJRU5ErkJggg=="
+)
 
 
 class Probe:
@@ -59,6 +64,7 @@ async def verify(
 
     first = Prompt(
         step_no=1, request_no=1, purpose="initial", tools=(TOOL.declaration(),),
+        images=(IMAGE_PROBE,) if route.supports_images else (),
         message="请调用 read_record 查询 object_id 为 lab 的 short 字段。只回答返回的八位数字编号。",
     )
     if context_limit is not None and route.mode == "live" and route.provider == "local-vllm":
@@ -81,6 +87,7 @@ async def verify(
     }
     answer = await send(Prompt(
         step_no=3, request_no=2, purpose="continuation", message=first.message,
+        images=first.images,
         tools=first.tools, exchanges=(message, result),
     ))
     if answer.get("tool_calls") or answer["content"].strip() != number:

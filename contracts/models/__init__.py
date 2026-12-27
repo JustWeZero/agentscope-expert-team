@@ -1,5 +1,6 @@
 """Platform-facing turn input. No runtime model, URL, key or mode."""
 
+import base64
 import json
 from hashlib import sha256
 from typing import Literal
@@ -27,6 +28,31 @@ class Prompt(Wire, frozen=True, revalidate_instances="always"):
     summary: Message | None = Field(default=None, repr=False)
     tools: tuple[Tool, ...] = Field(default=(), repr=False)
     exchanges: tuple[Exchange, ...] = Field(default=(), repr=False)
+    # Current-turn inputs stay out of logs, snapshots and any worker serialization.
+    images: tuple[str, ...] = Field(default=(), repr=False, exclude=True)
+    documents: tuple[tuple[str, str], ...] = Field(default=(), repr=False, exclude=True)
+
+    @field_validator("images")
+    @classmethod
+    def embedded_only(cls, values):
+        for value in values:
+            kind, _, encoded = value.partition(",")
+            if (
+                kind
+                not in {
+                    "data:image/png;base64",
+                    "data:image/jpeg;base64",
+                    "data:image/webp;base64",
+                }
+                or not encoded
+            ):
+                raise ValueError("expected an embedded raster image")
+            if (
+                base64.b64encode(base64.b64decode(encoded, validate=True)).decode()
+                != encoded
+            ):
+                raise ValueError("expected canonical base64")
+        return values
 
     @field_validator("tools", "exchanges", mode="before")
     @classmethod
@@ -35,6 +61,8 @@ class Prompt(Wire, frozen=True, revalidate_instances="always"):
 
     @model_validator(mode="after")
     def check_tools(self):
+        if self.compact and (self.images or self.documents):
+            raise ValueError("summary cannot include attachments")
         if not self.tools and not self.exchanges:
             return self
         if self.compact:
@@ -70,6 +98,8 @@ class Prompt(Wire, frozen=True, revalidate_instances="always"):
         if not self.tools and not self.exchanges:
             exclude.update(("tools", "exchanges"))
         body = self.model_dump(mode="json", exclude=exclude)
+        if self.images or self.documents:
+            body.update(images=self.images, documents=self.documents)
         return sha256(
             json.dumps(
                 body, ensure_ascii=False, sort_keys=True, separators=(",", ":")
@@ -112,6 +142,7 @@ REASONS = frozenset(
         "transport_unknown",
         "unexpected_source",
         "unsupported_finish",
+        "unsupported_image",
         "upstream_rejected",
         "upstream_unknown",
     ]

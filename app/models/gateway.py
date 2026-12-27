@@ -174,6 +174,24 @@ async def destination(route, headers):
     return url.copy_with(host=str(addresses[0])), {"sni_hostname": url.host}
 
 
+def _check_images(route, prompt):
+    if prompt.images and not getattr(route, "supports_images", False):
+        raise Blocked("unsupported_image")
+
+
+def _current_content(route, prompt):
+    _check_images(route, prompt)
+    text = prompt.message
+    for name, body in prompt.documents:
+        text += f"\n\n用户附件 {json.dumps(name, ensure_ascii=False)}\n{body}"
+    if not prompt.images:
+        return text
+    return [
+        {"type": "text", "text": text},
+        *({"type": "image_url", "image_url": {"url": value}} for value in prompt.images),
+    ]
+
+
 def chat_payload(route, expert, prompt, *, tokenize=False):
     messages = [{"role": "system", "content": expert.instructions}]
     if prompt.compact:
@@ -192,7 +210,7 @@ def chat_payload(route, expert, prompt, *, tokenize=False):
     for question, answer in prompt.history:
         messages.append({"role": "user", "content": question})
         messages.append({"role": "assistant", "content": answer})
-    messages.append({"role": "user", "content": prompt.message})
+    messages.append({"role": "user", "content": _current_content(route, prompt)})
     messages.extend(prompt.exchanges)
     payload = {"model": route.model, "stream": route.stream, "messages": messages}
     if prompt.tools:
@@ -232,9 +250,15 @@ def chat_payload(route, expert, prompt, *, tokenize=False):
 
 
 async def prompt_size(broker, route, expert, prompt, limit):
-    if prompt.tools or prompt.exchanges:
+    if prompt.tools or prompt.exchanges or prompt.images or prompt.documents:
         prompt = Prompt.model_validate(prompt)
     local = route.provider == "local-vllm" and route.mode == "live"
+    if prompt.images and not local:
+        _check_images(route, prompt)
+        # The generic endpoint has no tokenizer. Reserve image tokens separately
+        # so the base64 transport encoding isn't mistaken for text tokens.
+        text = prompt.model_copy(update={"images": ()})
+        return 1024 * len(prompt.images) + await prompt_size(broker, route, expert, text, limit)
     payload = chat_payload(route, expert, prompt, tokenize=local)
     if "input" in payload:
         return 8 + len(json.dumps(
@@ -345,6 +369,7 @@ class Gateway:
             prompt = Prompt.model_validate(prompt)
             with execution(db, holder, ticket) as scope:
                 expert, route = load(db, scope, msg, self.broker)
+                _check_images(route, prompt)
                 attached = False
                 if not prompt.compact:
                     from app.tools.capabilities import with_preloaded_skills
