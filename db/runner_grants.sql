@@ -15,3 +15,6 @@ GRANT INSERT(step_no,remaining_steps,remaining_ms,call_id,ordinal) ON event TO a
 
 -- 0015
 GRANT INSERT ON tool_display TO aet_runner;
+
+-- 0017
+GRANT UPDATE(writer_epoch) ON tool_call TO aet_runner;
