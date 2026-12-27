@@ -124,12 +124,18 @@ def _prepare(turn, checkpoint, budget, step, binding, expected):
         turn._record("tool.started", step=step, call_id=pending.id)
 
     if not checkpoint.begin(step, digest, on_begin=start):
-        if not tools.uses_gateway(binding):
-            raise ValueError("already dispatched")
         with turn.authorized() as scope:
             tools.authorize(turn, scope, binding)
-            if not mcp.sealed_dispatch(turn, pending.id, digest):
-                raise ValueError("missing sealed MCP receipt")
+            sealed_remote = tools.uses_gateway(binding) and mcp.sealed_dispatch(
+                turn, pending.id, digest
+            )
+            sealed_trial = (
+                isinstance(binding, native.Native)
+                and binding.name == "remember"
+                and native.trial_effect_receipt(turn, pending.id) is not None
+            )
+            if not (sealed_remote or sealed_trial):
+                raise ValueError("missing sealed tool receipt")
             require_one(
                 turn.db.execute(
                     f"""UPDATE tool_call SET writer_epoch=%s WHERE {PREDICATE}
@@ -219,7 +225,7 @@ def invoke_native(turn, checkpoint, budget, step, binding, expected, *, pool, ha
         elif answer is not None:
             data = answer
         elif not binding.name.startswith("file_"):
-            data = native.run(turn, scope, binding.name, query)
+            data = native.run(turn, scope, binding.name, query, call_id=pending.id)
     if query is not None and binding.name.startswith("file_"):
         data = work_files.dispatch(
             turn, scope, saved, pool, handle, binding.name, query

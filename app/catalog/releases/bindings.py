@@ -59,10 +59,7 @@ def _expert(definition, digest, resource, version, binding, model, model_version
     )
 
 
-def freeze(
-    db, scope: Scope, draft_id: int, version: int, definition: AgentContent
-) -> Expert:
-    """Run before advancing the locked draft head, inside the publication transaction."""
+def binding_material(db, scope: Scope, definition: AgentContent):
     if definition.model is None:
         raise Rejected(409, "model_required", "请先选择已发布的模型版本。")
     builtins = {}
@@ -75,6 +72,21 @@ def freeze(
                 raise capabilities.CapabilityDenied
         for ref in definition.skills:
             capabilities.skill(db, scope, ref)
+    except (capabilities.CapabilityDenied, Blocked, NoDataFound):
+        raise Rejected(
+            409,
+            "dependency_unavailable",
+            "模型、工具或 Skill 版本已不可用，请刷新后重新选择。",
+        ) from None
+    return signature, builtins
+
+
+def freeze(
+    db, scope: Scope, draft_id: int, version: int, definition: AgentContent
+) -> Expert:
+    """Run before advancing the locked draft head, inside the publication transaction."""
+    signature, builtins = binding_material(db, scope, definition)
+    try:
         row = db.execute(
             "SELECT * FROM freeze_agent_binding(%s,%s,%s,%s,%s,%s)",
             (
@@ -86,7 +98,7 @@ def freeze(
                 Jsonb(builtins),
             ),
         ).fetchone()
-    except (capabilities.CapabilityDenied, Blocked, NoDataFound):
+    except NoDataFound:
         raise Rejected(
             409,
             "dependency_unavailable",
