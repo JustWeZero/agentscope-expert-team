@@ -110,7 +110,8 @@ def _execute(
                     ).fetchone()
                     if not visible:
                         raise Rejected(404, "not_found", "找不到会话，请检查当前空间。")
-                _admit(db, admission_open, body)
+                if not admission_open:
+                    raise Rejected(409, "admission_closed", "任务准入已关闭，请联系部署方。")
                 root_id, conversation_id = _create(db, s, body, digest)
             else:
                 assert root_id is not None
@@ -143,15 +144,11 @@ def _execute(
         return _receipt(_by_key(db, index), digest)
 
 
-def _admit(db: Connection, admission_open: bool, body: Submit) -> None:
-    status = (
-        db.execute(
-            "SELECT available AND matching_executor(%s,%s),queue_full FROM admission_status()",
-            (int(body.resource_id), body.version),
-        ).fetchone()
-        if admission_open
-        else None
-    )
+def _admit(db: Connection, resource_id: int, version: int) -> None:
+    status = db.execute(
+        "SELECT available AND matching_executor(%s,%s),queue_full FROM admission_status()",
+        (resource_id, version),
+    ).fetchone()
     if status is None:
         raise Rejected(409, "admission_closed", "任务准入已关闭，请联系部署方。")
     available, queue_full = status
@@ -162,14 +159,6 @@ def _admit(db: Connection, admission_open: bool, body: Submit) -> None:
 
 
 def _create(db: Connection, s: int, body: Submit, digest: bytes) -> tuple[int, int]:
-    if body.conversation_id is None:
-        conversation_id = db.execute(
-            "INSERT INTO conversation(scope_id) VALUES (%s) RETURNING conversation_id",
-            (s,),
-        ).fetchone()[0]
-    else:
-        conversation_id = int(body.conversation_id)
-
     resource_id = int(body.resource_id)
     release = db.execute(
         """
@@ -186,6 +175,15 @@ def _create(db: Connection, s: int, body: Submit, digest: bytes) -> tuple[int, i
         raise Rejected(
             409, "release_revoked", "该专家版本已撤销，请联系管理员并选择可用版本。"
         )
+
+    _admit(db, resource_id, body.version)
+    if body.conversation_id is None:
+        conversation_id = db.execute(
+            "INSERT INTO conversation(scope_id) VALUES (%s) RETURNING conversation_id",
+            (s,),
+        ).fetchone()[0]
+    else:
+        conversation_id = int(body.conversation_id)
 
     if body.conversation_id is not None:
         # A new READ COMMITTED statement after locking sees the preceding submit.

@@ -7,6 +7,7 @@ import runpy
 import secrets
 import sys
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -94,7 +95,15 @@ def connect_model(scope, mode, server=None, stream=True, *, deepseek_key_file=No
 
 
 @contextmanager
-def lab(mode, *, lease=30, owner_password=None, tools=(), deepseek_key_file=None):
+def lab(
+    mode,
+    *,
+    lease=30,
+    owner_password=None,
+    tools=(),
+    deepseek_key_file=None,
+    member_copy=False,
+):
     assert __debug__
     image = (ROOT / "deploy/runner/offline/runner-amd64.id").read_text().strip()
     lab_env.OUT = HERE / ".runtime" / lab_env.POOL
@@ -187,6 +196,12 @@ def lab(mode, *, lease=30, owner_password=None, tools=(), deepseek_key_file=None
             broker, route = connect_model(
                 scope, mode, server, deepseek_key_file=deepseek_key_file
             )
+            if member_copy:
+                assert mode == "controlled"
+                other = replace(route, scope=Scope(2, 1, 1, 2), ref=uuid4())
+                secret = broker.authorize(route)
+                broker = Broker(mode, [(route, secret), (other, secret)])
+                publish(admin, scope, broker, other, context_limit=2048, tools=tools)
             expert = publish(
                 admin, scope, broker, route, context_limit=2048, tools=tools
             )
