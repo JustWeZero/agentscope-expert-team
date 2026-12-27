@@ -9,6 +9,7 @@ export function applyEvent(task, event) {
   if (BigInt(event.event_id) <= BigInt(task.cursor)) return 'ignore'
   if (task.cursor !== event.previous || snapshotEvents.has(event.kind) || task.state === 'waiting') return 'reload'
   if (event.kind === 'task.started') {
+    if (task.task.state === 'running') return 'reload'
     task.task.state = 'running'
     task.progress = ''
     task.reasoning = ''

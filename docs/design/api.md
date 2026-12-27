@@ -144,6 +144,8 @@ effort 可取 default、off、low、medium、high。默认值保留原请求和�
 
 快照和事件流复用同一权限视图。记录中不附原始参数、内部回执、调用 ID 或对象键。任务历史的显示数据不进入下一轮推理或摘要。旧任务缺展示值时不会重查数据源。
 
+同一尝试由新租约接管时，已在运行的页面收到新的 `task.started` 后重读快照。旧租约的临时正文和思考片段失效。已封存的模型步骤、工具说明和完整查询仍按原事件号展示，历史轮次遵循同一规则。读取时复核当前成员资格、发布状态和工具授权，不从旧页面缓存恢复结果。
+
 `task.waiting` 触发重读，等待中的根和任务均为 `waiting`。本轮用于查询结果待核实，可取消，不允许继续提交或自动重发。拒绝用 `tool_denied`，超窗用 `context_full`。预算耗尽时 `blocked.code=budget_exhausted`，快照额外提供 `budget.step_no`、`remaining_steps` 和 `remaining_ms`。其他情况 budget 为 null。
 
 ### SSE v1 协议

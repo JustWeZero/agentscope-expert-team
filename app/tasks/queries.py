@@ -86,7 +86,8 @@ def _stats(row: dict) -> TurnStats | None:
 _ACTIVITY = """
     jsonb_agg(jsonb_build_object(
       'event_id',e.event_id::text,'kind',e.kind,'step_no',to_jsonb(e)->'step_no',
-      'delta',CASE WHEN e.kind='expert.intermediate' THEN o.body END)
+      'delta',CASE WHEN e.kind='expert.intermediate' THEN o.body END,
+      'previous_lease',e.lease_epoch<>t.lease_epoch)
       ORDER BY e.event_id) FILTER
       (WHERE e.kind IN ('expert.intermediate','tool.started','tool.finished','step.completed')
        AND b.available AND (t.state IN ('done','waiting','failed') OR
@@ -129,11 +130,13 @@ def _activities(db, scope, rows):
             group.clear()
     details = _details(db, scope, [int(a["event_id"]) for g in groups for a in g])
     for row, group in zip(rows, groups):
-        row["activity"] = [
-            Activity.model_validate({**a, **details.get(a["event_id"], {})})
-            for a in group
-            if a["kind"] != "step.completed" or a["event_id"] in details
-        ]
+        row["activity"] = []
+        for item in group:
+            previous = item.pop("previous_lease")
+            detail = details.get(item["event_id"])
+            if detail is None and (previous or item["kind"] == "step.completed"):
+                continue
+            row["activity"].append(Activity.model_validate(item | (detail or {})))
 
 
 def prior_turns(
@@ -157,8 +160,9 @@ def prior_turns(
                        LEFT JOIN expert_output o USING(scope_id,task_id,attempt_no,event_id)
                        JOIN preset_release b ON (b.scope_id,b.resource_id,b.version)=
                           (t.scope_id,t.resource_id,t.version)
-                       WHERE (e.scope_id,e.task_id,e.attempt_no,e.lease_epoch)=
-                          (t.scope_id,t.task_id,t.attempt_no,t.lease_epoch)) END AS activity,
+                       WHERE (e.scope_id,e.task_id,e.attempt_no)=
+                          (t.scope_id,t.task_id,t.attempt_no)
+                          AND e.lease_epoch<=t.lease_epoch) END AS activity,
                    CASE WHEN %s AND o.body IS NOT NULL AND EXISTS (
                      SELECT FROM preset_release b WHERE
                        (b.scope_id,b.resource_id,b.version)=(t.scope_id,t.resource_id,t.version)
@@ -269,8 +273,10 @@ def snapshot(db: Connection, s: int, root_id: int) -> Snapshot:
                       (WHERE e.kind='task.failed' AND t.state='failed'
                        AND o.failure='budget_exhausted'))->0 AS budget
                 FROM event e LEFT JOIN expert_output o USING(scope_id,task_id,attempt_no,event_id)
-                WHERE (e.scope_id,e.task_id,e.attempt_no,e.lease_epoch)=
-                      (t.scope_id,t.task_id,t.attempt_no,t.lease_epoch)
+                WHERE (e.scope_id,e.task_id,e.attempt_no)=
+                      (t.scope_id,t.task_id,t.attempt_no)
+                  AND (e.lease_epoch=t.lease_epoch OR (e.lease_epoch<t.lease_epoch
+                       AND e.kind IN ('step.completed','expert.intermediate','tool.started','tool.finished')))
             ) output ON true
             WHERE r.scope_id=%s AND r.root_id=%s
             FOR SHARE OF c
