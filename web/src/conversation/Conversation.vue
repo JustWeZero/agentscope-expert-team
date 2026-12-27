@@ -10,6 +10,7 @@ import SpacePanel from '../spaces/SpacePanel.vue'
 import KeyManager from '../keys/KeyManager.vue'
 import RegistrationManager from '../registration/RegistrationManager.vue'
 import SettingsPanel from '../settings/SettingsPanel.vue'
+import ModelCenter from '../models/ModelCenter.vue'
 import RecentActions from './RecentActions.vue'
 import ContextMeter from './ContextMeter.vue'
 import TurnStats from './TurnStats.vue'
@@ -327,6 +328,8 @@ onBeforeUnmount(() => {
       </div>
     </nav>
     <div class="identity">
+      <ModelCenter v-if="space.kind === 'personal'" :space="space" :request="request"
+        :disabled="!!locked" @expired="clearAccess" />
       <SettingsPanel ref="settings" :request="request" :disabled="!!locked"
         :remaining="32000 - draft.length - (draft ? 1 : 0)"
         @expired="clearAccess" @mode="sendMode = $event" @insert="insertPrompt" />
