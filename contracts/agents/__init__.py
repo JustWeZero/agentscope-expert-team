@@ -1,5 +1,6 @@
 """Catalog definitions and exact dependency references shared by drafts and releases."""
 
+from graphlib import TopologicalSorter
 from typing import Annotated, Literal, Self
 
 from pydantic import BeforeValidator, Field, field_validator, model_validator
@@ -47,6 +48,74 @@ class Limits(Wire):
     timeout_seconds: Annotated[int, Field(ge=1, le=86_400)] | None = None
 
 
+class TeamBudget(Wire):
+    parallel: int = Field(default=4, ge=1, le=32)
+    depth: int = Field(default=3, ge=1, le=32)
+    per_expert: int = Field(default=8, ge=1, le=1000)
+    retries: int = Field(default=3, ge=0, le=3)
+    queue_seconds: int = Field(default=900, ge=1, le=86400)
+    attempt_seconds: int = Field(default=900, ge=1, le=86400)
+    active_seconds: int = Field(default=1800, ge=1, le=86400)
+
+
+FieldNames = Annotated[list[Name], Field(max_length=32)]
+
+
+class RequiredFile(Wire):
+    name: Name
+    must_contain: list[Annotated[str, Field(min_length=1, max_length=512)]] = Field(
+        default_factory=list, max_length=16
+    )
+
+
+class TeamStep(Wire):
+    key: Name
+    candidate: ResourceRef
+    required: bool = True
+    depends_on: FieldNames = Field(default_factory=list)
+    read_only: bool = False
+    allowed_tools: FieldNames | None = None
+    input_fields: FieldNames = Field(default_factory=list)
+    output_fields: FieldNames = Field(default_factory=list)
+    required_files: list[RequiredFile] = Field(default_factory=list, max_length=16)
+
+    @model_validator(mode="after")
+    def valid_step(self) -> Self:
+        if self.candidate.version is None:
+            raise ValueError("team steps require a published candidate")
+        for names in (
+            self.depends_on,
+            self.allowed_tools or [],
+            self.input_fields,
+            self.output_fields,
+            [f.name for f in self.required_files],
+        ):
+            if len(set(names)) != len(names):
+                raise ValueError("duplicate requirement")
+        return self
+
+
+class TeamPolicy(Wire):
+    mode: Literal["autonomous", "summary_only"] = "autonomous"
+    budget: TeamBudget = Field(default_factory=TeamBudget)
+    common_conditions: FieldNames = Field(default_factory=list)
+    steps: list[TeamStep] = Field(default_factory=list, max_length=32)
+
+    @model_validator(mode="after")
+    def valid_graph(self) -> Self:
+        if self.mode == "summary_only" and (self.steps or self.common_conditions):
+            raise ValueError("summary cannot delegate")
+        if len(set(self.common_conditions)) != len(self.common_conditions):
+            raise ValueError("duplicate condition")
+        graph = {s.key: s.depends_on for s in self.steps}
+        if len(graph) != len(self.steps) or any(
+            name not in graph for deps in graph.values() for name in deps
+        ):
+            raise ValueError("duplicate or missing step")
+        tuple(TopologicalSorter(graph).static_order())
+        return self
+
+
 class AgentContent(Wire):
     name: Name
     responsibilities: str = Field(default="", max_length=2_000)
@@ -58,6 +127,9 @@ class AgentContent(Wire):
     tools: list[NativeRef | ToolRef] = Field(default_factory=list, max_length=32)
     skills: list[SkillRef] = Field(default_factory=list, max_length=32)
     candidates: list[ResourceRef] = Field(default_factory=list, max_length=32)
+    team: TeamPolicy | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     limits: Limits = Field(default_factory=Limits)
     is_default: bool = False
 
@@ -86,6 +158,10 @@ class AgentContent(Wire):
 
     @model_validator(mode="after")
     def distinct_dependencies(self) -> Self:
+        if self.team and any(
+            step.candidate not in self.candidates for step in self.team.steps
+        ):
+            raise ValueError("step outside selected candidates")
         if len({tool.name for tool in self.tools}) != len(self.tools):
             raise ValueError("duplicate tool name")
         if len(set(self.skills)) != len(self.skills) or len(
@@ -95,7 +171,7 @@ class AgentContent(Wire):
         return self
 
     def check_kind(self, kind: AgentKind) -> None:
-        if kind != "supervisor" and (self.is_default or self.candidates):
+        if kind != "supervisor" and (self.is_default or self.candidates or self.team):
             raise ValueError("only a supervisor can be a default or have candidates")
         if kind == "external":
             if (
@@ -117,6 +193,12 @@ class CreateAgent(AgentContent):
         self.check_kind(self.kind)
         return self
 
+    def new_content(self) -> AgentContent:
+        doc = AgentContent.model_validate(self.model_dump(exclude={"kind"}))
+        if self.kind == "supervisor" and doc.team is None:
+            doc.team = TeamPolicy()
+        return doc
+
 
 class PermissionSummary(Wire):
     modalities: list[str] = Field(default_factory=list)
@@ -130,6 +212,9 @@ class Option[Ref: ResourceRef | NativeRef | ToolRef | SkillRef](Wire):
     ref: Ref
     label: str = Field(min_length=1)
     kind: AgentKind | None = None
+    tool_names: list[str] = Field(
+        default_factory=list, exclude_if=lambda names: not names
+    )
     capabilities: list[str] = Field(default_factory=list)
     modalities: list[str] = Field(default_factory=list)
     writable_objects: list[str] = Field(default_factory=list)
@@ -169,7 +254,7 @@ class AgentItem(Wire):
     def consistent_state(self) -> Self:
         if self.status == "draft":
             valid = (
-                self.origin in ("personal","shared")
+                self.origin in ("personal", "shared")
                 and self.can_edit
                 and self.revision is not None
                 and self.version is None
