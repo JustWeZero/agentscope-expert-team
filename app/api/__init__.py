@@ -18,6 +18,7 @@ from starlette.exceptions import HTTPException
 
 from app import events as subscription
 from app import identity, members, preferences
+from app.api import models
 from app.identity import Rejected, registration, tokens
 from app.members import avatar
 from app.spaces import management
@@ -570,6 +571,8 @@ def receipt(receipt_id: uuid.UUID, request: Request) -> tasks.Receipt:
     with task_session(request) as (db, s):
         return commands.receipt_by_id(db, s, receipt_id)
 
+
+app.include_router(models.routes(connect, current_identity))
 
 if DIST.is_dir():
     app.mount("/", StaticFiles(directory=DIST, html=True))

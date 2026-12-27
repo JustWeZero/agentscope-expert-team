@@ -1,4 +1,5 @@
 #Requires -Version 7.2
+param([switch]$VerifyModels)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $run = 'aet-qwen-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
@@ -52,7 +53,11 @@ try {
             if ($status.StatusCode -eq 200) { break }
         } catch { Start-Sleep -Seconds 3 }
     }
-    uv run --frozen python -X utf8 deploy/dev/first_run.py
+    if ($VerifyModels) {
+        & .venv/Scripts/python.exe -B -X utf8 tests/P1-20/releases_api.py $run --live
+    } else {
+        uv run --frozen python -X utf8 deploy/dev/first_run.py
+    }
     if ($LASTEXITCODE) { throw '请核对本地连接、执行槽和实验依赖。' }
 } finally {
     if ($cid -and $cid -match '^[a-f0-9]{64}$' -and (docker inspect --format '{{index .Config.Labels "aet.qwen"}}' $cid) -eq $run) {
