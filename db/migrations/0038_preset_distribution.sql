@@ -232,13 +232,35 @@ CREATE VIEW preset_grants WITH (security_barrier=true) AS
       AND (preset_operator(g.org_id) OR
            (in_space(u.org_id,u.workspace_id,true) AND (g.include_future OR u.workspace_id=ANY(g.workspace_ids))));
 
-CREATE VIEW preset_items WITH (security_barrier=true) AS
+CREATE VIEW preset_copy_fields WITH (security_barrier=true) AS
     SELECT resource_id,name,kind,version,
            jsonb_build_object('name',name,'responsibilities',definition::jsonb->'responsibilities',
                'instructions',definition::jsonb->'instructions','input_description',definition::jsonb->'input_description',
                'output_description',definition::jsonb->'output_description','limits',definition::jsonb->'limits') AS content,
            definition::jsonb->'tools' AS builtins
     FROM received_preset WHERE available;
+
+-- Keep the unconfigured path independent of the permission graph's planning cost.
+CREATE FUNCTION received_items() RETURNS SETOF public.preset_copy_fields
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+    IF EXISTS (SELECT FROM public.preset_receiver x
+        WHERE x.scope_id=nullif(current_setting('app.scope_id',true),'')::bigint) THEN
+        RETURN QUERY SELECT * FROM public.preset_copy_fields;
+    END IF;
+END $$;
+CREATE VIEW preset_items WITH (security_barrier=true) AS SELECT * FROM received_items();
+
+CREATE FUNCTION received_status() RETURNS TABLE(
+    scope_id bigint,resource_id bigint,version integer,name text,kind text,available boolean
+) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+    IF EXISTS (SELECT FROM public.preset_receiver x
+        WHERE x.scope_id=nullif(current_setting('app.scope_id',true),'')::bigint) THEN
+        RETURN QUERY SELECT d.scope_id,d.resource_id,d.version,d.name,d.kind,d.available FROM public.received_preset d;
+    END IF;
+END $$;
+REVOKE ALL ON FUNCTION received_items(),received_status() FROM PUBLIC;
 
 CREATE VIEW preset_dependencies WITH (security_barrier=true) AS
     SELECT v.source_scope,v.agent_id,v.version,v.target
@@ -278,7 +300,7 @@ CREATE OR REPLACE VIEW preset_release WITH (security_barrier=true) AS
            p.available AND (x.resource_id IS NULL OR d.available IS TRUE) AS available
     FROM base_preset_release p
     LEFT JOIN preset_receiver x USING(scope_id,resource_id,version)
-    LEFT JOIN received_preset d USING(scope_id,resource_id,version)
+    LEFT JOIN received_status() d USING(scope_id,resource_id,version)
     WHERE d.kind IS DISTINCT FROM 'supervisor';
 
 -- A delegated expert is not a delegated model.

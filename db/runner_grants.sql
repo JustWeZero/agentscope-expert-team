@@ -45,3 +45,4 @@ GRANT EXECUTE ON FUNCTION bound_personal_model(uuid) TO aet_runner;
 GRANT SELECT ON frozen_agent TO aet_runner;
 GRANT EXECUTE ON FUNCTION bound_preset_model(uuid) TO aet_runner;
 GRANT SELECT ON received_preset TO aet_runner;
+GRANT EXECUTE ON FUNCTION received_status() TO aet_runner;
