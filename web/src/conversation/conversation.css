@@ -73,12 +73,12 @@
 .signed nav button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .signed nav i { flex: none; width: 6px; height: 6px; background: #099479; border-radius: 50%; }
 .signed nav svg { width: 16px; height: 16px; }
-.signed .identity { display: grid; border-top: 1px solid #dce6e3; margin-top: 10px; }
-.signed .spaces { margin-top: 12px; gap: 3px; }
+.signed .identity { display: grid; grid-template-columns: minmax(0, 1fr); max-height: 68%; overflow-y: auto; border-top: 1px solid #dce6e3; margin-top: 10px; }
+.signed .spaces { grid-template-columns: minmax(0, 1fr); margin-top: 12px; gap: 3px; }
 .signed .space { min-height: 38px; background: none; border: 0; box-shadow: none; font-size: 14px; padding: 8px 12px; font-weight: 500; }
 .signed .space svg { width: 18px; height: 18px; }
 .signed .space[aria-pressed="true"] { background: #e2eeea; }
-.signed .account { grid-row: 2; padding: 5px 12px; font-size: 13px; gap: 6px; }
+.signed .account { grid-row: 1; padding: 5px 12px; font-size: 13px; gap: 6px; }
 .signed .logout { justify-self: start; margin: 0 12px; min-height: 34px; font-size: 13px; }
 .signed .logout svg { width: 16px; }
 .conversation {
