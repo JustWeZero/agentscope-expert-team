@@ -10,6 +10,7 @@ const names = { public: '公共空间', personal: '个人空间', shared: '共�
   <div class="account">
     <span class="email">{{ user.email }}</span>
     <span v-if="user.is_owner" class="owner">组织所有者</span>
+    <span v-else-if="user.role === 'admin'" class="owner">组织管理员</span>
   </div>
   <div class="spaces" role="group" aria-label="切换工作空间">
     <button

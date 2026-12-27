@@ -35,6 +35,7 @@ def manager(db: Connection, session: str) -> Identity:
 
 def change_mode(db: Connection, session: str, value: Mode) -> Mode:
     with db.transaction():
+        db.execute("SELECT 1 FROM organization FOR NO KEY UPDATE")
         user = manager(db, session)
         db.execute(
             "UPDATE organization SET registration_mode=%s WHERE org_id=%s",
@@ -44,18 +45,24 @@ def change_mode(db: Connection, session: str, value: Mode) -> Mode:
 
 
 def lock_policy(db: Connection) -> tuple[int, Mode]:
-    org, policy = db.execute(
+    row = db.execute(
         "SELECT org_id, registration_mode FROM organization FOR SHARE"
     ).fetchone()
+    if not row:
+        raise Rejected(409, "setup_required", "请先完成首次设置。")
+    return row
+
+
+def require_open(policy: Mode) -> None:
     if policy == "closed":
         raise Rejected(403, "registration_closed", "注册已关闭，已有账号仍可登录。")
-    return org, policy
 
 
 def invite(db: Connection, session: str, email: str, role: Role) -> dict:
     with db.transaction():
+        org, policy = lock_policy(db)
         user = manager(db, session)
-        org, _ = lock_policy(db)
+        require_open(policy)
         email = normalize_email(email)
         if db.execute("SELECT 1 FROM local_account WHERE email=%s", (email,)).fetchone():
             raise Rejected(409, "account_exists", "此邮箱已有账号，请直接登录。")
@@ -81,6 +88,7 @@ def register(db: Connection, email: str, password: str, invite_token: str, old: 
     with db.transaction():
         require_state(db, "ready")
         org, policy = lock_policy(db)
+        require_open(policy)
         email = normalize_email(email)
         invitation = None
         role = "member"
