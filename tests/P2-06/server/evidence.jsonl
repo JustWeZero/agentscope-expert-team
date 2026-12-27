@@ -1,0 +1,4 @@
+{"case":"controls","same_conversation_distinct_instances":true,"revision_preserved_root":true,"input_receipt_recovered":true,"stale_cancel_denied":true,"reuse_after_cancel":true,"status":"PASS"}
+{"case":"guidance_follow_up","root_preserved":true,"guide_model_requests":1,"follow_up_new_roots":1,"files_isolated":true,"revision_preserves_file":true}
+{"case":"retry","attempts":[[1,"pre_send_unavailable",true,false],[2,"completed",false,true]],"retry_preserved_resource_version":1,"spent_steps":2,"busy_instance_rejected":true,"unknown_denied":true,"rejection_denied":true,"cancelled_retry_never_sent":true,"retry_limit_enforced":true,"revoked_never_sent":true,"new_root_version":2}
+{"case":"lifecycle","utc":"2026-12-27T19:43:19.940189+00:00","remaining_containers":0,"remaining_volumes":0,"status":"PASS"}
