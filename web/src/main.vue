@@ -18,13 +18,14 @@ const titles = {
 }
 const recovery = '组织或账号信息不完整。请联系部署方修复数据，修复后再检查系统状态。'
 
-async function request(path, body, key, method = body ? 'POST' : 'GET', user) {
+async function request(path, body, key, method = body ? 'POST' : 'GET', user, options = {}) {
   const response = await fetch('/api/v1/' + path, {
     signal: AbortSignal.timeout(/^(space-)?models\/.+\/verify$/.test(path) ? 180000 : 15000),
     cache: 'no-store',
     headers: {
       ...(method !== 'GET' && { 'Content-Type': 'application/json', 'X-Requested-With': 'aet-web' }),
       ...(key && { 'Idempotency-Key': key }),
+      ...(options.ifMatch && { 'If-Match': options.ifMatch }),
       ...(user && {
         'X-Expected-Principal-Id': user.principal_id,
         'X-Workspace-Id': user.workspace_id,
@@ -39,7 +40,7 @@ async function request(path, body, key, method = body ? 'POST' : 'GET', user) {
     if (!data?.error?.code || typeof data.error.message !== 'string') throw new Error()
     throw data.error
   }
-  return data
+  return options.withETag ? { data, etag: response.headers.get('ETag') } : data
 }
 
 function home(user) {
@@ -52,7 +53,7 @@ function home(user) {
   }
   return {
     view: 'home', user,
-    request: (path, body, key, method) => request(path, body, key, method, user),
+    request: (path, body, key, method, options) => request(path, body, key, method, user, options),
   }
 }
 

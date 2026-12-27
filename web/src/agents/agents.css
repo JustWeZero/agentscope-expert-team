@@ -1,0 +1,78 @@
+.agent-center {
+  --pad: clamp(16px, 3vw, 30px);
+  width: min(910px, 94vw);
+  height: min(780px, 91dvh);
+  max-height: none;
+  max-width: none;
+  padding: 0;
+  overflow: hidden;
+  color: inherit;
+  border: 0;
+  border-radius: 18px;
+  box-shadow: 0 16px 68px #082f3045;
+}
+.agent-center[open] { display: flex; flex-direction: column; }
+.agent-center::backdrop { background: #0b282d61; }
+.agent-center h2, .agent-center h3 { display: flex; gap: 8px; align-items: center; margin: 0; font-size: 21px; }
+.agent-center h3 { font-size: 17px; overflow-wrap: anywhere; }
+.agent-heading { display: flex; align-items: center; gap: 10px; padding: 20px var(--pad); border-bottom: 1px solid #e1eae7; }
+.agent-heading-title { min-width: 0; flex: 1; }
+.agent-center .agent-scope { display: flex; align-items: baseline; gap: 12px; font-size: 13px; color: var(--secondary); margin-top: 6px; }
+.agent-scope > span:last-child:not(:only-child) { flex-shrink: 0; }
+.agent-center button { font-size: 14px; min-height: 36px; padding: 8px 11px; gap: 6px; }
+.agent-center button:disabled { cursor: default; opacity: .55; }
+.agent-center button:enabled:hover { background-color: #ebf3f0; }
+.agent-center button.solid { background: var(--accent); color: white; font-weight: 600; padding: 10px 15px; }
+.agent-center button.solid:enabled:hover { background-color: #005c50; }
+.agent-center .error { align-items: center; margin: 14px var(--pad) 0; }
+.agent-center .error button { flex-shrink: 0; }
+.agent-body { overflow: auto; overscroll-behavior: contain; padding: 22px var(--pad); flex: 1; min-height: 0; }
+.agent-empty { display: grid; place-content: center; justify-items: center; gap: 12px; padding: 64px 10px; text-align: center; color: var(--secondary); font-size: 14px; line-height: 1.7; }
+.agent-empty .lucide, .agent-body.released .lucide { height: 34px; width: 34px; color: var(--accent); }
+.agent-body.released h3 { margin-top: 16px; }
+.agent-body.released p { margin: 8px 0 24px; color: var(--secondary); }
+.agent-center label { flex-wrap: wrap; margin: 19px 0 0; gap: 8px; }
+.agent-center :is(select, textarea, input:not([type=checkbox])), .agent-center .search-box {
+  width: 100%;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  font: inherit;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.6;
+  background: white;
+  min-height: 42px;
+  padding: 9px 12px;
+  min-width: 0;
+}
+.agent-center :is(select, textarea, input:not([type=checkbox])) { flex: 1 1 100%; }
+.agent-center :is(select, input:not([type=checkbox])) { height: 42px; padding-block: 0; }
+.agent-center :is(select, textarea, input:not([type=checkbox])):focus-visible,
+.agent-center .search-box:focus-within { outline: 2px solid #149883; outline-offset: 1px; }
+.agent-center textarea { resize: vertical; }
+.agent-center .search-box { display: flex; align-items: center; gap: 10px; padding-block: 0; }
+.agent-center .search-box svg { color: var(--secondary); width: 17px; }
+.agent-center .search-box input[type=search], .agent-center .search-box input[type=search]:focus-visible {
+  border: none; padding: 0; outline: none; height: 40px; min-height: 40px;
+}
+.agent-center input::placeholder { font-size: 14px; }
+.agent-center .segments { display: flex; align-items: stretch; gap: 4px; padding: 4px; background: #eef4f2; border-radius: 11px; }
+.agent-center .segments button { border-radius: 8px; flex: 1; white-space: nowrap; }
+.agent-center .segments [aria-pressed=true] { color: var(--accent); background: white; font-weight: 600; box-shadow: 0 1px 4px #1438341f; }
+.agent-center .explanation { color: var(--secondary); line-height: 1.65; font-size: 14px; margin-top: 10px; }
+.agent-center .stale { color: #983a14; }
+@media (max-width: 590px) {
+  .agent-center { width: 100%; height: 100dvh; border-radius: 0; }
+  .agent-heading { padding: 16px 12px; gap: 3px; }
+  .agent-center h2 { font-size: 18px; }
+  .agent-center .agent-scope { gap: 3px; flex-wrap: wrap; }
+  .agent-center button { padding: 8px; }
+  .agent-center button.solid { padding: 10px; }
+  .agent-center .error { flex-wrap: wrap; }
+  .agent-body { padding-block: 16px; }
+}
+@media (max-width: 365px) {
+  .agent-heading button.solid svg { display: none; }
+  .agent-heading button { padding-inline: 6px; }
+}

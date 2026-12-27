@@ -13,6 +13,7 @@ import CapabilityManager from '../capabilities/CapabilityManager.vue'
 import RegistrationManager from '../registration/RegistrationManager.vue'
 import SettingsPanel from '../settings/SettingsPanel.vue'
 import ModelCenter from '../models/ModelCenter.vue'
+import AgentCenter from '../agents/AgentCenter.vue'
 import Inbox from '../questions/Inbox.vue'
 import Reply from '../questions/Reply.vue'
 import { pendingFor, questionId } from '../questions/key.js'
@@ -405,6 +406,7 @@ onBeforeUnmount(() => {
       </div>
     </nav>
     <div class="identity">
+      <AgentCenter :space="space" :request="request" :disabled="!!locked" @expired="clearAccess" />
       <ModelCenter :space="space" :request="request" :disabled="!!locked" @expired="clearAccess"
         @bound="modelChanged" @disabled="modelChanged" />
       <SettingsPanel ref="settings" :request="request" :disabled="!!locked"
