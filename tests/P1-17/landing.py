@@ -18,7 +18,7 @@ def check(name):
             "email": "owner@example.test", "password": password, "setup_key": key,
         }, 201)
         public = owner_info["workspace_id"]
-        assert owner_info["workspaces"][0]["is_admin"]
+        assert owner_info["managed_workspace_ids"] == [public]
         credentials = {"email": "member@example.test", "password": password}
         with ThreadPoolExecutor(3) as pool:
             def register(_):
@@ -28,7 +28,8 @@ def check(name):
         statuses = sorted(reply.status_code for reply in attempts)
         assert statuses == [201, 409, 409]
         user = next(reply.json() for reply in attempts if reply.status_code == 201)
-        assert user["workspace_id"] == public and not user["workspaces"][0]["is_admin"]
+        assert user["workspace_id"] == public and not user["managed_workspace_ids"]
+        assert owner_info["workspaces"][0] == user["workspaces"][0]
         person = user["principal_id"]
         personal = user["workspaces"][1]["workspace_id"]
         other = owner_info["workspaces"][1]["workspace_id"]
