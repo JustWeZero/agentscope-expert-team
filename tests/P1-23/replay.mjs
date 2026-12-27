@@ -10,7 +10,7 @@ const frame = (kind, fields = {}) => ({
   task_id: view.task.task_id, attempt_no: 1, kind, ...fields,
 })
 for (const step_no of [2, 4]) {
-  const call = { step_no, call_no: 1, call_id: 'lookup-' + step_no, call_path: 'main',
+  const call = { step_no, call_no: 1, call_ref: 'lookup-' + step_no, call_path: 'main',
     tool: { name: 'read_record' } }
   const note = frame('expert.intermediate', { delta: '我会查询记录。', step_no: step_no - 1 })
   const start = frame('tool.started', { ...call, ordinal: 0 })
@@ -23,7 +23,7 @@ for (const step_no of [2, 4]) {
     assert.equal(applyEvent(view, note), 'ignore')
     assert.equal(applyEvent(view, data), 'ignore')
     const row = view.activity.at(-1)
-    for (const key of ['event_id', 'task_id', 'attempt_no', 'step_no', 'call_path', 'call_id', 'call_no', 'ordinal', 'delta']) {
+    for (const key of ['event_id', 'task_id', 'attempt_no', 'step_no', 'call_path', 'call_ref', 'call_no', 'ordinal', 'delta']) {
       assert.equal(row[key], data[key])
     }
   }

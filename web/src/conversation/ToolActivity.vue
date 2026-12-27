@@ -9,8 +9,8 @@ const calls = computed(() => props.turn.activity.filter(a => a.kind === 'tool.st
 watch(running, active => { if (active) expanded.value = true })
 function inProgress(item) {
   if (!running.value || item.kind !== 'tool.started') return false
-  if (!item.call_id) return props.turn.activity.at(-1) === item
-  return !props.turn.activity.some(a => a.kind === 'tool.finished' && a.call_id === item.call_id
+  if (!item.call_ref) return props.turn.activity.at(-1) === item
+  return !props.turn.activity.some(a => a.kind === 'tool.finished' && a.call_ref === item.call_ref
     && a.step_no === item.step_no && a.attempt_no === item.attempt_no)
 }
 function outcome(tool) {
