@@ -1,0 +1,12 @@
+{"suite":"P1-24","postgres":"15.20","case":"roles","denied_queries":5}
+{"suite":"P1-24","postgres":"15.20","case":"priority_and_quota","dispatch_order":["3","1","2","4"],"overflow_status":429,"admission_closed_status":409}
+{"suite":"P1-24","postgres":"15.20","case":"dispatch_timing","lease_epoch":1,"wait_ms":816.385,"claim_ms":381.18800000000005,"start_ms":40.705999999999996}
+{"suite":"P1-24","postgres":"15.20","case":"dispatch_timing","lease_epoch":2,"wait_ms":831.052,"claim_ms":93.91,"start_ms":66.97}
+{"suite":"P1-24","postgres":"15.20","case":"compatible_pools","incompatible_status":503,"stale_ticket_rejected":true,"revoked_member_rejected":true,"replay_unchanged":true,"cancellation_consumed_once":true}
+{"suite":"P1-24","postgres":"15.20","case":"summary","status":"PASS"}
+{"suite":"P1-09","build":"baseline","case":"summary","mode":"listen","n":5,"min_median_max":{"oldest_ready_ms":[48.258,102.865,111.354],"queue_to_send_ms":[123.189,214.27,546.486],"send_to_claim_ms":[138.179,214.334,425.404],"schedule_ms":[263.468,557.033,931.777],"claim_to_start_ms":[139.821,184.707,252.469],"client_to_start_ack_ms":[676.779,1223.344,1507.425]},"errors":0}
+{"suite":"P1-09","build":"baseline","case":"summary","mode":"missed","n":5,"min_median_max":{"oldest_ready_ms":[43.348,73.835,83.189],"queue_to_send_ms":[401.54,618.229,809.04],"send_to_claim_ms":[145.18,216.062,373.661],"schedule_ms":[546.72,847.844,1182.701],"claim_to_start_ms":[138.276,186.228,365.534],"client_to_start_ack_ms":[991.354,1409.136,1894.602]},"errors":0}
+{"suite":"P1-09","build":"baseline","case":"health_loss","status":"ISSUES","health_seconds":2.5,"assertion":"initial heartbeat returned false"}
+{"suite":"P1-09","build":"candidate","case":"summary","mode":"listen","n":5,"min_median_max":{"oldest_ready_ms":[17.663,19.605,24.364],"queue_to_send_ms":[99.144,117.009,166.528],"send_to_claim_ms":[63.133,71.714,102.852],"schedule_ms":[162.277,189.098,269.38],"claim_to_start_ms":[53.482,59.28,101.773],"client_to_start_ack_ms":[316.892,365.173,505.952]},"errors":0}
+{"suite":"P1-09","build":"candidate","case":"summary","mode":"missed","n":5,"min_median_max":{"oldest_ready_ms":[17.37,22.654,26.319],"queue_to_send_ms":[138.127,200.914,208.061],"send_to_claim_ms":[60.013,82.97,88.815],"schedule_ms":[203.797,283.884,296.756],"claim_to_start_ms":[48.498,73.391,87.114],"client_to_start_ack_ms":[327.235,476.449,514.955]},"errors":0}
+{"suite":"P1-09","build":"candidate","case":"summary","status":"PASS","shutdown":true}
