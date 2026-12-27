@@ -1,0 +1,18 @@
+{"case": "source", "commit": "eb8f19ddcac419fc579d65ad3a020924effc6cc0"}
+{"case": "environment", "postgres": 150020, "migrations": ["0001_initial.sql", "0002_identity.sql", "0003_revision_message.sql", "0004_dispatch.sql", "0005_sandbox.sql", "0006_checkpoints.sql", "0007_models.sql", "0008_expert.sql", "0009_turns.sql", "0010_conversations.sql", "0011_context.sql", "0012_reasoning.sql", "0013_requests.sql", "0014_tools.sql", "0015_tool_display.sql", "0016_registration.sql", "0017_recovery.sql", "0018_activity.sql", "0019_public_signup.sql", "0020_spaces.sql", "0021_personal_keys.sql", "0022_settings.sql", "0023_personal_models.sql", "0024_variables.sql", "0025_recovery.sql", "0026_space_models.sql", "0027_native_tools.sql", "0028_capabilities.sql", "0029_batch_results.sql", "0030_capability_discovery.sql", "0031_lazy_results.sql", "0032_dispatch_policy.sql", "0033_personal_execution.sql"]}
+{"case": "role_denied", "role": "aet_tasks", "query": "SELECT * FROM executor", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_tasks", "query": "SELECT * FROM scheduler_candidates", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_tasks", "query": "SELECT * FROM active_leases", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_scheduler", "query": "SELECT message FROM revision", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_scheduler", "query": "SELECT * FROM login_session", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_scheduler", "query": "SELECT * FROM receipt", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_scheduler", "query": "UPDATE membership SET enabled=true", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_scheduler", "query": "UPDATE queue_policy SET enabled=true", "expected": "42501", "actual": "42501"}
+{"case": "role_denied", "role": "aet_scheduler", "query": "SELECT * FROM admission_status()", "expected": "42501", "actual": "42501"}
+{"case": "pool", "scheduler": 32868, "worker": 1900, "image": "sha256:fe3439b03c02003fee8fbce815583306ebbff8f2a7d3ec8a6d224868536bf696"}
+{"case": "http", "test": "read", "path": "conversations", "status": 200, "code": null, "request": "f495cf1ec1864997a953c369d91c9eba"}
+{"case": "http", "test": "missing", "path": "tasks", "status": 200, "code": null, "request": "5c621d4f1196487f95be79eaa90c8920"}
+{"case": "http", "test": "read", "path": "tasks/1", "status": 200, "code": null, "request": "eb8cd490c8594f0bb7c69e3ad9bdd724"}
+{"case": "http", "test": "replay", "path": "tasks", "status": 200, "code": null, "request": "e709b86f7ce9494ea1f77b8973f85079"}
+{"case": "missing", "task": "1", "state": "failed", "blocked": "model_unavailable", "model_calls": 0, "answers": 0, "completed": 0}
+{"case": "PASS", "shutdown": true}
