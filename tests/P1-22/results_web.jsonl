@@ -1,0 +1,14 @@
+{"case": "rustfs", "utc": "2026-12-27T18:07:45.870657+00:00", "requested": "rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c", "image": "rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c", "config": "sha256:4e6d414b92e62aa96a4a1b7bbe7e2f147f661ea23ffc11b3faef7e2c69a97b2e", "actual": "sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c", "arch": "amd64"}
+{"case": "resources", "utc": "2026-12-27T18:07:50.559145+00:00", "name": "p112-5ed8f9355f91", "ids": ["e5cbbcdcac9fb62b2e13b7c9898d007f057d4e68562f066317832aa13e416e0d", "6f5b1a7d1c91cf204beedea73223143cb0651afddc486a4b995c92ad460eeb4b"], "volumes": ["f03973e4b853f9ade008c5f2bde331eae89bce2c392b7a2b806a4e26825ec652", "6aa7ba23eee225a2d457c0f7d2ecf39cc7edc2719b94118de193e274a2a46f54"], "pg": "34551", "rustfs": "http://127.0.0.1:35191"}
+{"case": "browser", "utc": "2026-12-27T18:08:06.462633+00:00", "chromium": "161.0.8219.4", "projections": "seeded on two completed tasks"}
+{"case": "read", "utc": "2026-12-27T18:08:10.064103+00:00", "offset": 0, "total": 17516, "chars": 4096, "request_id": "c2a53d27bded4b4eb4245959c36f0e23", "ms": 521.36}
+{"case": "read", "utc": "2026-12-27T18:08:10.509755+00:00", "offset": 4096, "total": 17516, "chars": 4096, "request_id": "231e3723caab48a484929b282643092f", "ms": 445.23}
+{"case": "read", "utc": "2026-12-27T18:08:11.011255+00:00", "offset": 0, "total": 17516, "chars": 4096, "request_id": "c2067effb0384817af48dc22f530abb9", "ms": 501.73}
+{"case": "read", "utc": "2026-12-27T18:08:11.429122+00:00", "offset": 399, "total": 17516, "chars": 4096, "request_id": "190bb21e0c994bab9c09d198e9e2e1e6", "ms": 388.73}
+{"case": "read", "utc": "2026-12-27T18:08:11.762701+00:00", "offset": 13420, "total": 17516, "chars": 4096, "request_id": "c7453a5419914f9991d5d7f9bf32e071", "ms": 333.13}
+{"case": "read", "utc": "2026-12-27T18:08:12.035963+00:00", "offset": 13420, "total": 17516, "chars": 4096, "request_id": "19c70f738c1045378dbf5aa39a7a289f", "ms": 273.42}
+{"case": "read", "utc": "2026-12-27T18:08:12.276571+00:00", "offset": 13420, "total": 17516, "chars": 4096, "request_id": "02301deb2a5c4bbb9247cf8fb63430ee", "ms": 240.09}
+{"case": "read", "utc": "2026-12-27T18:08:12.489949+00:00", "offset": 13420, "total": 17516, "chars": 4096, "request_id": "44a7f9bf77d549e1a9d2a12323baa9a6", "ms": 213.93}
+{"case": "read", "utc": "2026-12-27T18:08:12.673362+00:00", "offset": 13420, "total": 17516, "chars": 4096, "request_id": "b327092cdc624c658a37920469396927", "ms": 183.12}
+{"case": "PASS", "utc": "2026-12-27T18:08:14.587528+00:00", "tail_p50_ms": 240.09, "status": 404, "request_id": "609854c130c3434c848d7d52832031ba", "segments_after_revoke": 0, "leaked": false}
+{"case": "cleanup", "utc": "2026-12-27T18:08:16.173744+00:00", "name": "p112-5ed8f9355f91", "containers": "", "volumes": []}
