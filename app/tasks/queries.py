@@ -111,11 +111,13 @@ def _details(db, scope, ids):
         return {}
     rows = db.execute(
         """SELECT d.event_id,coalesce(a.step_no,d.step_no),a.purpose,coalesce(z.name,a.name),
-                  a.field_name,a.display_value,a.error,coalesce(z.elapsed_ms,a.elapsed_ms),z.projection
+                  a.field_name,a.display_value,a.error,
+                  CASE WHEN d.kind='tool.finished' THEN coalesce(z.elapsed_ms,a.elapsed_ms) END,
+                  CASE WHEN d.kind='tool.finished' THEN z.projection END
            FROM event d LEFT JOIN event started ON d.kind='tool.delta' AND started.kind='tool.started'
              AND (d.scope_id,d.task_id,d.call_id)=(started.scope_id,started.task_id,started.call_id)
            LEFT JOIN tool_activity a ON (a.scope_id,a.event_id)=(d.scope_id,coalesce(started.event_id,d.event_id))
-           LEFT JOIN result_activity z ON d.kind='tool.finished'
+           LEFT JOIN result_activity z ON d.kind IN ('tool.started','tool.delta','tool.finished')
               AND (z.scope_id,z.task_id,z.call_id)=(d.scope_id,d.task_id,d.call_id)
            WHERE d.scope_id=%s AND d.event_id=ANY(%s::bigint[])
              AND (a.event_id IS NOT NULL OR z.call_id IS NOT NULL)""",

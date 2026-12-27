@@ -268,6 +268,8 @@ def _publish(turn, checkpoint, budget, step, binding, prepared, data, query=None
 
     def finish(scope):
         tools.authorize(turn, scope, binding)
+        if tools.uses_gateway(binding):
+            turn._record("tool.delta", step=step, call_id=pending.id)
         require_one(
             turn.db.execute(
                 f"""UPDATE tool_call SET writer_epoch=%s,finished_at=clock_timestamp(),result_hash=%s
