@@ -51,6 +51,7 @@ STOPS = {
     "revoked": 2,
     "missing": 2,
     "corrupt": 2,
+    "outage": 2,
 }
 
 
@@ -68,7 +69,7 @@ def crash(pipe, pool, dsn, password, route, secret, seed, stop):
     lookup, save, call = tools.lookup, runner.Checkpoints.save, pool.call
     counts = dict(queries=0, posts=0, feedback=0)
     files = {}
-    put, begin = store.put, runner.Checkpoints.begin
+    put, get, begin = store.put, store.get, runner.Checkpoints.begin
 
     def halt():
         pipe.send(counts)
@@ -91,13 +92,14 @@ def crash(pipe, pool, dsn, password, route, secret, seed, stop):
 
     def upload(key, body):
         put(key, body)
-        if counts["queries"] and (
-            stop == "during"
-            and key.startswith("data/")
-            or stop == "uncommitted"
-            and key.startswith("manifest/")
-        ):
+        if counts["queries"] and stop == "during" and key.startswith("data/"):
             halt()
+
+    def verify(key, digest, size):
+        data = get(key, digest, size)
+        if counts["queries"] and stop == "uncommitted" and key.startswith("manifest/"):
+            halt()
+        return data
 
     def send(op, **kw):
         counts["feedback"] += op == "feedback"
@@ -128,6 +130,7 @@ def crash(pipe, pool, dsn, password, route, secret, seed, stop):
         patch.object(runner.Checkpoints, "save", publish),
         patch.object(runner.Checkpoints, "begin", intent),
         patch.object(store, "put", upload),
+        patch.object(store, "get", verify),
         patch.object(pool, "call", send),
         pool,
     ):
@@ -241,7 +244,9 @@ def run(mode, cases, baseline=False):
         ExitStack() as stack,
         ThreadPoolExecutor(2) as threads,
     ):
-        admin, db, pool, gateway, store, expert, server, base, accounts, _ = fixture
+        admin, db, pool, gateway, store, expert, server, base, accounts, services = (
+            fixture
+        )
         if server:
             server.scenario = "ok"
             stack.enter_context(patch.object(Handler, "reply", reply))
@@ -324,6 +329,14 @@ def run(mode, cases, baseline=False):
             lab_env.until(lambda: original["cid"] not in lab_env.boxes(), 35)
             if case == "revoked":
                 admin.execute("UPDATE preset_tool SET revoked_at=clock_timestamp()")
+            if case == "outage":
+                assert index == len(cases) - 1
+                obj = services[1]
+                label = storage["docker"](
+                    "inspect", "--format", '{{index .Config.Labels "aet.p112"}}', obj
+                )
+                assert label == store.bucket and store.bucket.startswith("p112-")
+                storage["docker"]("stop", "-t", "2", obj)
             if case in ("missing", "corrupt"):
                 (key,) = admin.execute(
                     "SELECT object_key FROM object_ref WHERE task_id=%s AND step_no=2 AND logical_name='state'",
@@ -343,9 +356,12 @@ def run(mode, cases, baseline=False):
                 (task,),
             ).fetchone()[0]
             time.sleep(max(0, float(due)) + 0.05)
-            assert admin.execute(
-                "SELECT due<=clock_timestamp() FROM task WHERE task_id=%s", (task,)
-            ).fetchone()[0]
+            lab_env.until(
+                lambda: admin.execute(
+                    "SELECT due<=clock_timestamp() FROM task WHERE task_id=%s", (task,)
+                ).fetchone()[0],
+                30,
+            )
             probe = Probe(admin, store)
             with ExitStack() as spies:
                 probe.attach(spies, gateway)
@@ -412,7 +428,7 @@ def run(mode, cases, baseline=False):
                 assert not any(k == "tool.finished" for k, _, _ in events)
                 collect(admin, store, task, case)
                 continue
-            if case in ("revoked", "missing", "corrupt"):
+            if case in ("revoked", "missing", "corrupt", "outage"):
                 assert winner["outcome"] == (
                     "tool_denied" if case == "revoked" else "storage_unavailable"
                 )
