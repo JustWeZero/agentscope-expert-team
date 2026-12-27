@@ -65,3 +65,7 @@ GRANT SELECT ON task_edge,task_role_candidate,task_instance TO aet_tasks;
 GRANT SELECT,INSERT ON graph_stop TO aet_tasks;
 GRANT SELECT ON personal_usage,shared_usage TO aet_tasks;
 GRANT EXECUTE ON FUNCTION usage_ms(tstzmultirange) TO aet_tasks;
+GRANT SELECT,INSERT ON goal_origin,goal_input TO aet_tasks;
+GRANT SELECT ON work_deliveries,goal_material TO aet_tasks;
+GRANT EXECUTE ON FUNCTION goal_valid(bigint,bigint) TO aet_tasks;
+GRANT EXECUTE ON FUNCTION goal_task_valid(bigint,bigint) TO aet_tasks;
