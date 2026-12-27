@@ -24,6 +24,7 @@ import { initialFingerprint, modes, same, useChat } from '../chat/session'
 import InstanceChoice from '../instances/InstanceChoice.vue'
 import RunInfo from '../instances/RunInfo.vue'
 import TaskActions from '../instances/TaskActions.vue'
+import TaskGraph from '../task-graph/TaskGraph.vue'
 import { operations } from '../instances/commands'
 import Inbox from '../questions/Inbox.vue'
 import Reply from '../questions/Reply.vue'
@@ -599,6 +600,8 @@ onBeforeUnmount(() => {
         </div>
         <p class="question" data-testid="question">{{ task.message }}</p>
         <div class="byline"><Orbit />{{ title }}</div>
+        <TaskGraph :key="'graph-' + task.root_id" :task="task" :request="request"
+          :disabled="!!(locked || pendingReceipt)" @expired="clearAccess" @changed="refresh" />
         <Reasoning v-if="task.reasoning && (running || task.state === 'done')" :key="task.root_id"
           :text="task.reasoning" :active="running && !querying && !task.progress" />
         <ToolActivity v-if="activity.length" :key="task.root_id" :turn="task" :request="request" @denied="resultDenied" />
