@@ -6,10 +6,12 @@ import os
 import runpy
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import timedelta
 from pathlib import Path
+from time import monotonic, sleep
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.conninfo import make_conninfo
@@ -120,12 +122,34 @@ def register_slot(owner):
     return holder
 
 
-def execution(db, owner, gateway, store, root_id):
+class LostAfterEffect(Exception):
+    """Stop the driver after the authorized effect commits and before checkpoint publication."""
+
+
+def execution(
+    db,
+    owner,
+    gateway,
+    store,
+    root_id,
+    *,
+    interrupt=False,
+    recovered=False,
+    outcome="done",
+):
     holder = register_slot(owner)
     offer = queue.scan(db, holder)
     assert offer is not None and offer.message.root_id == root_id
-    ticket = queue.claim(db, holder, offer, timedelta(seconds=120))
+    ticket = queue.claim(db, holder, offer, timedelta(seconds=8 if interrupt else 120))
     assert ticket and queue.apply(db, holder, ticket, "start")
+    assert ticket.offer.lease_epoch == ("2" if recovered else "1")
+
+    def lose_checkpoint(turn, *args, **kwargs):
+        assert owner.execute(
+            "SELECT receipt FROM agent_trial_effect WHERE (scope_id,task_id)=(%s,%s)",
+            turn.key[:2],
+        ).fetchone() == ({"version": 1},)
+        raise LostAfterEffect
 
     class Slot:
         def __init__(self):
@@ -148,7 +172,7 @@ def execution(db, owner, gateway, store, root_id):
         dispatch = delegate
         assert report["agentscope"] == "2.0.13"
         result = asyncio.run(runner.execute(Slot(), db, gateway, store, ticket))
-        assert result == "done", result
+        assert result == outcome, result
 
     dispatch = None
     with (
@@ -156,8 +180,27 @@ def execution(db, owner, gateway, store, root_id):
         patch.object(guest, "usage", dict),
         patch.object(guest, "serve", serve),
         patch.dict(os.environ, OPENBLAS_NUM_THREADS="1"),
+        patch("app.runner.tools._publish", lose_checkpoint)
+        if interrupt
+        else nullcontext(),
     ):
-        guest.agent_session({})
+        try:
+            guest.agent_session({})
+        except LostAfterEffect:
+            assert interrupt
+        else:
+            assert not interrupt
+    return ticket
+
+
+def regain_execution(owner, ticket):
+    deadline = monotonic() + 12
+    while owner.execute(
+        "SELECT due>clock_timestamp() FROM task WHERE scope_id=1 AND task_id=%s",
+        (int(ticket.offer.message.task_id),),
+    ).fetchone()[0]:
+        assert monotonic() < deadline, "trial lease did not finish"
+        sleep(0.05)
 
 
 def flow(browser, other, owner, db, gateway, store, peer_server, draft):
@@ -261,7 +304,14 @@ def flow(browser, other, owner, db, gateway, store, peer_server, draft):
     assert request(browser, "GET", p)["snapshot"]["answer"] == "试跑已执行。"
     assert not owner.execute("SELECT 1 FROM agent_trial_effect").fetchone()
     assert request(browser, "GET", q)["trial"]["status"] == "active"
-    execution(db, owner, gateway, store, live_run["root_id"])
+    interrupted = execution(
+        db, owner, gateway, store, live_run["root_id"], interrupt=True
+    )
+    assert len(peer_server.book) == 3
+    assert owner.execute("SELECT version FROM agent_trial_memory").fetchone() == (1,)
+    regain_execution(owner, interrupted)
+    execution(db, owner, gateway, store, live_run["root_id"], recovered=True)
+    assert not queue.apply(db, interrupted.holder, interrupted, "renew")
     assert request(browser, "GET", q)["snapshot"]["answer"] == "试跑已执行。"
     assert owner.execute("SELECT count(*) FROM agent_trial_effect").fetchone() == (1,)
     assert owner.execute("SELECT count(*) FROM agent_trial_memory").fetchone() == (1,)
@@ -275,6 +325,32 @@ def flow(browser, other, owner, db, gateway, store, peer_server, draft):
         if entry["mode"] == "simulate"
     )
     assert all(entry["roles"][0] == "system" for entry in peer_server.book)
+
+    unconsumed = plan("live")
+    request(
+        browser,
+        "POST",
+        PATH,
+        key=uuid4().hex,
+        status=409,
+        code="permissions_changed",
+        body={"plan_id": unconsumed["plan_id"], "message": "换一条输入"},
+    )
+    expired_id = owner.execute(
+        """INSERT INTO agent_trial_plan(scope_id,agent_id,draft_revision,mode,input_hash,approval_hash,expires_at)
+           SELECT scope_id,agent_id,draft_revision,mode,input_hash,approval_hash,clock_timestamp()-interval '1 second'
+           FROM agent_trial_plan WHERE plan_id=%s RETURNING plan_id""",
+        (UUID(unconsumed["plan_id"]),),
+    ).fetchone()[0]
+    request(
+        browser,
+        "POST",
+        PATH,
+        key=uuid4().hex,
+        status=409,
+        code="plan_expired",
+        body={"plan_id": str(expired_id), "message": "验证试跑权限"},
+    )
 
     continued_plan = plan(identity=first["id"])
     continued = request(
@@ -305,6 +381,23 @@ def flow(browser, other, owner, db, gateway, store, peer_server, draft):
     assert request(browser, "GET", p)["trial"]["status"] == "cancelled"
     assert request(browser, "GET", q)["trial"]["status"] == "done"
 
+    expiring_id, expiry = owner.execute(
+        """INSERT INTO agent_trial_plan(scope_id,agent_id,draft_revision,mode,input_hash,approval_hash,expires_at)
+           SELECT scope_id,agent_id,draft_revision,mode,input_hash,approval_hash,clock_timestamp()+interval '8 seconds'
+           FROM agent_trial_plan WHERE plan_id=%s RETURNING plan_id,expires_at""",
+        (UUID(unconsumed["plan_id"]),),
+    ).fetchone()
+    late = start({"plan_id": str(expiring_id)})
+    deadline = monotonic() + 12
+    while owner.execute("SELECT clock_timestamp()<%s", (expiry,)).fetchone()[0]:
+        assert monotonic() < deadline, "trial approval did not expire"
+        sleep(0.05)
+    execution(db, owner, gateway, store, late["root_id"], outcome="tool_denied")
+    assert owner.execute("SELECT count(*) FROM agent_trial_effect").fetchone() == (1,)
+    assert len(peer_server.book) == 5
+    assert owner.execute("SELECT count(*) FROM trial_model_usage").fetchone() == (5,)
+    assert owner.execute("SELECT count(*) FROM formal_model_usage").fetchone() == (0,)
+
     current = browser.get(f"/api/v1/agents/{draft}/draft")
     updated = browser.put(
         f"/api/v1/agents/{draft}/draft",
@@ -326,18 +419,46 @@ def flow(browser, other, owner, db, gateway, store, peer_server, draft):
             "trial_id": first["id"],
         },
     )
+    fresh = request(
+        browser,
+        "POST",
+        f"{PATH}/plan",
+        status=201,
+        body={"agent_id": draft, "revision": 2, "mode": "live", "message": "改稿后"},
+    )
+    model_ref = updated.json()["content"]["model"]
+    owner.execute(
+        "UPDATE resource_version SET revoked_at=clock_timestamp() WHERE (scope_id,resource_id,version)=(1,%s,%s)",
+        (int(model_ref["id"]), model_ref["version"]),
+    )
+    request(
+        browser,
+        "POST",
+        PATH,
+        key=uuid4().hex,
+        status=409,
+        code="dependency_unavailable",
+        body={"plan_id": fresh["plan_id"], "message": "改稿后"},
+    )
+    assert owner.execute("SELECT count(*) FROM agent_trial_effect").fetchone() == (1,)
+    assert len(peer_server.book) == 5
     emit(
         "trials",
         simulation_internal_writes=0,
         live_internal_writes=1,
         persisted_receipts=1,
-        model_requests=4,
+        recovered_effect_without_repeat=True,
+        model_requests=5,
         formal_requests=0,
         clear_kept_running=True,
         cancel_selected_only=True,
         replay_when_closed=True,
         wrong_owner_denied=True,
         stale_draft_denied=True,
+        altered_input_denied=True,
+        expired_plan_denied=True,
+        expired_effect_denied=True,
+        revoked_model_denied=True,
     )
 
 

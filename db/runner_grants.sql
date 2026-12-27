@@ -44,6 +44,8 @@ GRANT SELECT ON capability_expert_control TO aet_runner;
 GRANT EXECUTE ON FUNCTION bound_personal_model(uuid) TO aet_runner;
 GRANT SELECT ON frozen_agent TO aet_runner;
 GRANT SELECT ON agent_trial TO aet_runner;
+GRANT SELECT (scope_id,trial_id,root_id,plan_id) ON agent_trial_receipt TO aet_runner;
+GRANT SELECT (scope_id,plan_id,expires_at) ON agent_trial_plan TO aet_runner;
 GRANT SELECT,INSERT (scope_id,trial_id,name,body),UPDATE (body,version) ON agent_trial_memory TO aet_runner;
 GRANT SELECT,INSERT (scope_id,task_id,call_id,trial_id,receipt) ON agent_trial_effect TO aet_runner;
 GRANT EXECUTE ON FUNCTION bound_preset_model(uuid) TO aet_runner;
