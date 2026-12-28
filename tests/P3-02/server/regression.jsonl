@@ -1,8 +1,8 @@
-{"case": "schema", "utc": "2026-12-27T20:30:46.551154+00:00", "last": "0052_permissions.sql", "count": 52}
+{"case": "schema", "utc": "2026-12-28T07:21:13.602203+00:00", "last": "0055_supervisor.sql", "count": 55}
 {"case": "verified", "protocol": "chat", "images": true, "posts": 2}
-{"case": "preview", "utc": "2026-12-27T20:30:53.601797+00:00", "native": true, "model_posts": 0, "writes": 0}
-{"case": "trial", "utc": "2026-12-27T20:31:00.119448+00:00", "simulate_writes": 0, "expired_writes": 0, "live_writes": 1, "trial_calls": 3, "formal_calls": 0}
-{"case": "direct", "utc": "2026-12-27T20:31:04.192711+00:00", "invalid": 2, "writes": 1, "trial_calls": 3, "formal_calls": 4, "declared_fields": ["instructions", "message", "permitted_tool_definitions", "tool_results"]}
-{"case": "revoked", "utc": "2026-12-27T20:31:06.866477+00:00", "declared": true, "downstream": 0}
-{"case": "expired_question", "utc": "2026-12-27T20:31:12.648642+00:00", "open": 0}
-{"case": "PASS", "utc": "2026-12-27T20:31:12.648642+00:00"}
+{"case": "preview", "utc": "2026-12-28T07:21:19.876234+00:00", "native": true, "model_posts": 0, "writes": 0}
+{"case": "trial", "utc": "2026-12-28T07:21:24.925932+00:00", "simulate_writes": 0, "expired_writes": 0, "live_writes": 1, "trial_calls": 3, "formal_calls": 0}
+{"case": "direct", "utc": "2026-12-28T07:21:29.423431+00:00", "invalid": 2, "writes": 1, "trial_calls": 3, "formal_calls": 4, "declared_fields": ["instructions", "message", "permitted_tool_definitions", "tool_results"]}
+{"case": "revoked", "utc": "2026-12-28T07:21:31.168563+00:00", "declared": true, "downstream": 0}
+{"case": "expired_question", "utc": "2026-12-28T07:21:36.976148+00:00", "open": 0}
+{"case": "PASS", "utc": "2026-12-28T07:21:36.976148+00:00"}

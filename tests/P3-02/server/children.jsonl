@@ -1,11 +1,14 @@
-{"case": "schema", "utc": "2026-12-27T20:36:36.621741+00:00", "last": "0052_permissions.sql", "count": 52}
+{"case": "schema", "utc": "2026-12-28T07:21:30.756981+00:00", "last": "0055_supervisor.sql", "count": 55}
 {"case": "verified", "protocol": "chat", "images": true, "posts": 2}
-{"case": "preview", "utc": "2026-12-27T20:36:45.237920+00:00", "native": true, "model_posts": 0, "writes": 0}
-{"case": "delegated", "utc": "2026-12-27T20:36:47.888769+00:00", "goal": true, "step": false, "ceiling": null, "tools": ["calculate"], "writes": 0}
-{"case": "delegated", "utc": "2026-12-27T20:36:50.527025+00:00", "goal": false, "step": true, "ceiling": null, "tools": ["calculate"], "writes": 0}
-{"case": "delegated", "utc": "2026-12-27T20:36:52.989467+00:00", "goal": false, "step": false, "ceiling": ["calculate"], "tools": ["calculate"], "writes": 0}
-{"case": "inherited", "utc": "2026-12-27T20:36:54.972672+00:00", "expansion": false, "ceiling": ["remember"]}
-{"case": "delegated", "utc": "2026-12-27T20:36:58.276911+00:00", "goal": false, "step": false, "ceiling": ["remember"], "tools": ["remember"], "writes": 1}
-{"case": "child_denied", "utc": "2026-12-27T20:37:00.358662+00:00", "remote_calls": 0, "redemptions": 0}
-{"case": "child_allowed", "utc": "2026-12-27T20:37:04.369108+00:00", "remote_calls": 1, "redemptions": 2, "foreign_denied": 3}
-{"case": "PASS", "utc": "2026-12-27T20:37:04.369108+00:00"}
+{"case": "preview", "utc": "2026-12-28T07:21:36.900132+00:00", "native": true, "model_posts": 0, "writes": 0}
+{"case": "delegated", "utc": "2026-12-28T07:21:38.899181+00:00", "goal": true, "step": false, "ceiling": null, "tools": ["calculate"], "writes": 0}
+{"case": "delegated", "utc": "2026-12-28T07:21:40.451396+00:00", "goal": false, "step": true, "ceiling": null, "tools": ["calculate"], "writes": 0}
+{"case": "delegated", "utc": "2026-12-28T07:21:41.777739+00:00", "goal": false, "step": false, "ceiling": ["calculate"], "tools": ["calculate"], "writes": 0}
+{"case": "inherited", "utc": "2026-12-28T07:21:42.565622+00:00", "expansion": false, "ceiling": ["remember"]}
+{"case": "delegated", "utc": "2026-12-28T07:21:44.401117+00:00", "goal": false, "step": false, "ceiling": ["remember"], "tools": ["remember"], "writes": 1}
+{"case": "submit_after_waiting", "utc": "2026-12-28T07:21:46.000980+00:00", "tools": ["calculate"], "writes": 0, "remote_visible": false}
+{"case": "submit_after_ready", "utc": "2026-12-28T07:21:49.086369+00:00", "tools": ["calculate", "remember"], "writes": 1}
+{"case": "submit_after_blocked", "utc": "2026-12-28T07:21:50.554978+00:00", "reason": "forbidden", "writes": 0}
+{"case": "child_denied", "utc": "2026-12-28T07:21:51.744856+00:00", "remote_calls": 0, "redemptions": 0}
+{"case": "child_allowed", "utc": "2026-12-28T07:21:53.874314+00:00", "remote_calls": 1, "redemptions": 2, "foreign_denied": 3}
+{"case": "PASS", "utc": "2026-12-28T07:21:53.874314+00:00"}
