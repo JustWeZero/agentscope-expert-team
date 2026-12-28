@@ -10,6 +10,8 @@ import WorkFiles from '../files/WorkFiles.vue'
 import TaskMessages from '../inbox/TaskMessages.vue'
 import MemoryPanel from '../memory/MemoryPanel.vue'
 import UsagePanel from '../usage/UsagePanel.vue'
+import Delivery from '../delivery/Delivery.vue'
+import { hasDelivery } from '../delivery/sources'
 import Results from '../results/Results.vue'
 import SpacePanel from '../spaces/SpacePanel.vue'
 import KeyManager from '../keys/KeyManager.vue'
@@ -630,11 +632,12 @@ onBeforeUnmount(() => {
           <template v-if="turn.state === 'done'">
             <Reasoning v-if="turn.reasoning" :text="turn.reasoning" />
             <p class="answer">{{ turn.answer }}</p>
-            <Results :request="request" :root="turn.root_id" @expired="clearAccess" />
-            <TurnStats :stats="turn.stats" />
+            <Results v-if="!hasDelivery(turn)" :request="request" :root="turn.root_id" @expired="clearAccess" />
+            <TurnStats v-if="!turn.unmet_requirements?.length" :stats="turn.stats" />
           </template>
           <p v-else-if="turn.state === 'active' || turn.state === 'waiting'" class="activity">{{ turn.state === 'active' ? '正在处理' : '等待中' }}</p>
-          <p v-else class="activity">{{ turn.state === 'cancelled' ? '已取消生成' : '未完成' }} · 未加入上下文</p>
+          <p v-else-if="!hasDelivery(turn)" class="activity">{{ turn.state === 'cancelled' ? '已取消生成' : '未完成' }} · 未加入上下文</p>
+          <Delivery v-if="hasDelivery(turn)" :turn="turn" :request="request" @expired="clearAccess" />
           <Verification v-for="item in task.pending_operations?.filter(op => op.root_id === turn.root_id)"
             :key="turn.root_id + '/' + item.operation_id" :item="item" :root="turn.root_id" :request="request"
             :disabled="!!(locked || pendingReceipt)" @expired="clearAccess" @changed="refresh" />
@@ -672,8 +675,7 @@ onBeforeUnmount(() => {
             @reply="action($event, 'tasks/' + task.root_id + '/replies')" />
         </template>
         <p v-else-if="task.state === 'cancelled'" class="activity" role="status"><CircleStop />已取消生成</p>
-        <p v-else-if="task.state === 'partial'" class="activity" role="status">部分完成。可选择已有成果，补充材料后另开目标。</p>
-        <div v-else-if="task.blocked" class="error" role="alert">
+        <div v-else-if="task.blocked && !task.unmet_requirements?.length" class="error" role="alert">
           <CircleAlert />
           <div>
             <p>{{ task.blocked.reason }}</p>
@@ -683,10 +685,11 @@ onBeforeUnmount(() => {
             <p>{{ task.blocked.next_step }}</p>
           </div>
         </div>
-        <Results v-if="['done', 'partial'].includes(task.state) || task.state === 'failed' && activity.length"
+        <Delivery v-if="hasDelivery(task)" :turn="task" :request="request" @expired="clearAccess" />
+        <Results v-else-if="task.state === 'done' || task.state === 'failed' && activity.length && task.mode !== 'supervisor'"
           :request="request" :root="task.root_id" :key="'result-' + task.root_id" @expired="clearAccess" />
         <MemoryPanel v-if="task.instance_id" :root="task.root_id" :key="'memory-' + task.root_id" :request="request" @expired="clearAccess" />
-        <TurnStats v-if="task.state === 'done'" :stats="task.stats" />
+        <TurnStats v-if="task.state === 'done' && !task.unmet_requirements?.length" :stats="task.stats" />
         <RunInfo :turn="task" :key="'run-' + task.root_id" />
         <GoalPanel v-if="task.instance_id && !single && expert" :key="'goal-' + task.root_id + task.state"
           :task="task" :request="request" :disabled="!!(locked || pendingReceipt || offline)"

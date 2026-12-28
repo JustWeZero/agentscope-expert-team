@@ -59,7 +59,7 @@ function apply() {
 
 <template>
   <button class="insert goal-entry" type="button" :disabled="disabled || busy" @click="show">
-    <Files />{{ finished ? '引用成果另开' : '查看目标来源' }}
+    <Files />{{ task.state === 'partial' ? '补件另开' : finished ? '引用成果另开' : '查看目标来源' }}
   </button>
   <Teleport to="body">
     <dialog ref="dialog" class="chat-dialog" aria-labelledby="goal-title" @close="close">
