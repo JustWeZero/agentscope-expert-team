@@ -92,7 +92,7 @@ class Capability:
         )
 
     def prepare(self, arguments: dict, *, action="submit", operation_id=None, files: tuple[FileRef, ...] = ()):
-        if action not in ("submit", "query") or action not in self.operations:
+        if action not in self.operations:
             raise CapabilityDenied("此操作未经授权。")
         name = self.operations[action]
         tool = self.report["tools"][name]
@@ -101,7 +101,7 @@ class Capability:
         if not isinstance(arguments, dict) or "operation_id" in arguments or arguments.keys() - allowed:
             raise CapabilityDenied("请只发送本次允许的字段。")
         args = dict(arguments)
-        if action == "query" or not tool["read_only"] or "operation_id" in schema.get("required", ()):
+        if action != "submit" or not tool["read_only"] or "operation_id" in schema.get("required", ()):
             if not isinstance(operation_id, str) or not operation_id.strip() or "\0" in operation_id:
                 raise CapabilityDenied("缺少有效的原操作号。")
             args["operation_id"] = operation_id
@@ -138,7 +138,7 @@ class Capability:
             schema is not None and not Draft202012Validator(schema).is_valid(result)
         ):
             raise ResultUnknown("结果与服务声明不符，请核实原操作。")
-        if (action == "query" or not self.read_only or operation_id is not None) and (
+        if (action != "submit" or not self.read_only or operation_id is not None) and (
             not operation_id or result.get("operation_id") != operation_id or result.get("state") == "unknown"
         ):
             raise ResultUnknown("服务未确认原操作，请按原号核实。")
