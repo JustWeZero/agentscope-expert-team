@@ -1,0 +1,4 @@
+{"head": "30aa41a", "setup": "personal variable granted to warehouse host, same user and endpoint"}
+{"case": "schema", "utc": "2026-12-28T10:55:37.477683+00:00", "last": "0082_skill_archives.sql", "count": 82}
+{"case": "before", "utc": "2026-12-28T10:55:42.926035+00:00", "status": 422, "code": "mcp_unavailable", "peer": [{"received_ns": 1798455342916386300, "method": "initialize", "rpc_id": 1, "tool": null, "arguments": {}, "subject": null, "version": null, "posted": false, "observation": "unauthorized", "http_status": 401, "handling_ns": 771600}]}
+{"case": "connection", "utc": "2026-12-28T10:55:43.295235+00:00", "tool": "stock_agent", "business": 0}
