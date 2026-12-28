@@ -4,6 +4,7 @@ import importlib
 import subprocess
 import sys
 from datetime import timedelta
+from itertools import permutations
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
@@ -42,8 +43,13 @@ def exercise(state, baseline):
     args = step(
         "复核", ref, action_id="bench", revision_no=1, attempt_no=1, stop_epoch="0"
     )
+    literal = args | {
+        "inputs": {"id": "00071"},
+        "start_after": [{"task_id": source.task_id, "attempt_no": 1}],
+    }
     variants = {
-        "base": (baseline, baseline.Batch(**args, inputs={"id": "00071"})),
+        "base": (baseline, baseline.Batch(**literal)),
+        "direct": (batch, batch.Batch(**literal)),
         "selected": (
             batch,
             batch.Batch(**args, inputs={"id": pin}, reason="按回执查验"),
@@ -51,8 +57,8 @@ def exercise(state, baseline):
     }
     samples = {name: [] for name in variants}
     with queue.execution(db, holder, ticket):
-        for index in range(7):
-            for name in list(variants)[:: (-1 if index % 2 else 1)]:
+        for index, order in enumerate([tuple(variants), *permutations(variants)]):
+            for name in order:
                 path, proposal = variants[name]
                 with db.transaction(force_rollback=True):
                     start = perf_counter()
@@ -68,15 +74,22 @@ def exercise(state, baseline):
                         "SELECT count(*) FROM selected_input WHERE target_id=%s",
                         (child,),
                     ).fetchone() == (int(name == "selected"),)
+                    assert db.execute(
+                        "SELECT source_id,source_attempt,phase FROM task_barrier WHERE target_id=%s",
+                        (child,),
+                    ).fetchall() == [(int(source.task_id), 1, "start_after")]
                     if index:
                         samples[name].append(elapsed)
+    timings = {k: median(v) for k, v in samples.items()}
     emit(
         "admission",
         base=BASE,
-        verified=14,
-        warmup_pairs=1,
+        verified=21,
+        warmup_groups=1,
         ms=samples,
-        median_ms={k: median(v) for k, v in samples.items()},
+        median_ms=timings,
+        direct_ratio=round(timings["direct"] / timings["base"], 3),
+        selected_ratio=round(timings["selected"] / timings["direct"], 3),
     )
     emit("PASS")
 
