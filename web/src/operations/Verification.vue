@@ -12,7 +12,10 @@ const busy = ref(false)
 const checking = ref(false)
 const reference = computed(() => trace.value ? detail.value.operation_id : detail.value.query_ref)
 const source = value => value === 'attachment' ? '所选附件' : value.startsWith('question:') ? '定向补答 #' + value.slice(9) : '原任务'
-const confirming = ref(false)
+const confirming = ref('')
+const result = ref(null)
+const canRead = computed(() => trace.value?.actions.includes('read') && detail.value.observation === 'succeeded')
+const canStop = computed(() => trace.value?.actions.includes('stop') && !stopped.value && detail.value.observation === 'accepted')
 const error = ref('')
 const feedback = ref('')
 const labels = {
@@ -33,7 +36,8 @@ onBeforeUnmount(() => { disposed = true })
 async function update(stop = false) {
   if (busy.value) return
   busy.value = true
-  confirming.value = false
+  confirming.value = ''
+  result.value = null
   error.value = feedback.value = ''
   try {
     const data = stop ? await props.request(path + '/stop', {}) : await props.request(path)
@@ -51,6 +55,7 @@ async function update(stop = false) {
       if (disposed) return
       if (checked.operation_id !== props.item.operation_id || checked.root_id !== props.root) throw new Error()
       detail.value = checked
+      if (checked.observation !== data.observation) trace.value = await props.request(path + '/context')
     }
   } catch (e) {
     if (disposed) return
@@ -60,6 +65,7 @@ async function update(stop = false) {
       emit('changed')
       return
     }
+    if (trace.value) trace.value.actions = []
     if (['verification_blocked', 'unconfirmed', 'stale_revision', 'tracking_closed', 'not_queryable'].includes(e.code)) {
       error.value = e.message
       return
@@ -71,8 +77,38 @@ async function update(stop = false) {
   }
 }
 
+async function act(action) {
+  if (busy.value || !trace.value) return
+  busy.value = true
+  confirming.value = error.value = feedback.value = ''
+  result.value = null
+  try {
+    const data = await props.request(path + '/' + action, { revision_no: trace.value.revision_no })
+    if (disposed) return
+    if (data.operation_id !== props.item.operation_id) throw new Error()
+    if (action === 'read') result.value = data.result
+    else {
+      trace.value.actions = []
+      trace.value.stop_marked = true
+      feedback.value = '停止请求已发出，原操作仍需核实。'
+    }
+  } catch (e) {
+    if (disposed) return
+    trace.value.actions = []
+    if (['unauthenticated', 'forbidden', 'recovery'].includes(e.code)) return emit('expired')
+    if (e.code === 'not_found') {
+      modal.value.close()
+      emit('changed')
+      return
+    }
+    error.value = e.code ? e.message : '未能确认本次请求，请刷新核实进度。'
+  } finally {
+    busy.value = false
+  }
+}
+
 function open() {
-  confirming.value = false
+  confirming.value = ''
   modal.value.showModal()
   update()
 }
@@ -128,20 +164,35 @@ async function copy() {
           <button type="button" aria-label="复制核实标识" @click="copy"><Copy />复制</button>
         </div>
         <p v-if="feedback" role="status">{{ feedback }}</p>
+        <p v-else-if="trace?.stop_marked && unresolved">已登记远端停止请求，尚未确认远端已取消。</p>
+        <section v-if="result" aria-label="原服务结果">
+          <strong>原服务结果</strong>
+          <pre>{{ JSON.stringify(result, null, 2) }}</pre>
+        </section>
         <p v-if="checking" role="status">正在向原服务查询，只发送原操作号。</p>
         <p v-else-if="trace && detail.queryable && unresolved">可将原操作号交给 {{ trace.subject }} 的经办人核对。请勿重复提交。</p>
         <p v-else>{{ detail.next_step }}</p>
         <p v-if="error" role="alert">{{ error }}</p>
-        <template v-if="confirming && unresolved && !stopped">
+        <template v-if="confirming === 'remote' && canStop">
+          <p class="warning">将向 {{ trace.subject }} 发送一次停止请求，仅附原操作号 #{{ item.operation_id }}。收到请求不代表远端已取消。</p>
+          <footer>
+            <button type="button" @click="confirming = ''">返回</button>
+            <button type="button" class="danger" :disabled="busy || disabled" @click="act('remote-stop')">确认请求远端停止</button>
+          </footer>
+        </template>
+        <template v-else-if="confirming === 'local' && unresolved && !stopped">
           <p class="warning">停止跟踪只结束本地等待，不会撤销远端操作，也不能确认写入结果。</p>
           <footer>
-            <button type="button" @click="confirming = false">返回</button>
+            <button type="button" @click="confirming = ''">返回</button>
             <button type="button" class="danger" :disabled="busy || disabled" @click="update(true)">确认停止跟踪</button>
           </footer>
         </template>
         <footer v-else>
+          <button v-if="canRead" type="button" :disabled="busy || disabled" @click="act('read')">读取结果</button>
+          <button v-if="canStop" type="button" class="danger" :disabled="busy || disabled"
+            @click="confirming = 'remote'">请求远端停止</button>
           <button v-if="unresolved && !stopped" type="button" class="danger" :disabled="busy || disabled"
-            @click="confirming = true">停止跟踪</button>
+            @click="confirming = 'local'">停止跟踪</button>
           <button type="button" :disabled="busy || disabled" @click="update()"><RefreshCw />刷新核实进度</button>
         </footer>
       </dialog>
@@ -174,6 +225,7 @@ header button { border: none; padding: 6px; }
 button svg { width: 16px; height: 16px; }
 .danger, .warning, [role=alert] { color: #a5342e; }
 .danger { border-color: #edccc5; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: #eff6f4; border-radius: 8px; }
 footer { margin-top: 20px; justify-content: flex-end; flex-wrap: wrap; }
 @media (max-width: 720px) { .verification { margin-left: 0; } .reference { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; } label { width: 100%; } }
 </style>

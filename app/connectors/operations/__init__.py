@@ -33,13 +33,14 @@ class Trace:
     subject: str
     endpoint_fingerprint: str
     sources: dict
+    stop_marked: bool
 
     def public(self):
         return dict(
             task_id=self.task_id, conversation_id=self.conversation_id, revision_no=self.revision_no,
             resource_id=self.resource_id, expert_version=self.version, connection_id=self.ref.id,
             connection_version=self.ref.version, subject=self.subject, tool=self.ref.tool,
-            credential_version=self.credential_version, sources=self.sources,
+            credential_version=self.credential_version, sources=self.sources, stop_marked=self.stop_marked,
         )
 
 
@@ -47,7 +48,7 @@ def _trace(db, sid, root, oid):
     row = db.execute(
         """SELECT h.task_id::text,h.conversation_id::text,h.revision_no,h.resource_id::text,h.version,
                   h.ref,h.credential_id,h.credential_version,h.subject,h.endpoint_fingerprint,h.sources,
-                  r.revision_no
+                  h.stop_marked_at IS NOT NULL,r.revision_no
            FROM mcp_trace h
            JOIN task t USING(scope_id,task_id,root_id,revision_no,resource_id,version)
            JOIN root_task r USING(scope_id,root_id,conversation_id)
@@ -126,6 +127,23 @@ async def _lookup(auth, scope, cap, operation_id, authorize):
     return state, receipt
 
 
+def _actions(db, key, revision):
+    return [name for name, in db.execute(
+        """SELECT name FROM (VALUES ('read'),('stop')) AS choices(name)
+           WHERE mcp_action_allowed(%s,%s,%s,%s,name)""", (*key, revision),
+    )]
+
+
+def _action_trace(db, key, revision, action):
+    reconcile.status(db, *key)
+    trace = _trace(db, *key)
+    if not trace or trace.revision_no != revision:
+        raise Rejected(409, "stale_revision", "请核对原任务、修订和操作号。")
+    if action not in _actions(db, key, revision):
+        raise Rejected(409, "action_unavailable", "当前状态或授权不允许此操作，请刷新核实进度。")
+    return trace
+
+
 def routes(connect, authenticate, *, trial=False):
     prefix = "/api/v1/trials/{trial_id}" if trial else "/api/v1"
     router = APIRouter(prefix=prefix + "/tasks/{root_id}/operations/{operation_id}")
@@ -158,7 +176,7 @@ def routes(connect, authenticate, *, trial=False):
             key = (scope.scope_id, int(root_id), int(operation_id))
             reconcile.status(db, *key)
             trace = _trace(db, *key)
-            return trace.public() if trace else None
+            return trace.public() | {"actions": _actions(db, key, trace.revision_no)} if trace else None
 
     @router.post("/verify")
     async def verify(request: Request, root_id: Id, operation_id: Id, body: Check) -> Verification:
@@ -186,5 +204,48 @@ def routes(connect, authenticate, *, trial=False):
             with domain(request, db, scope):
                 db.execute("SELECT observe_mcp_operation(%s,%s,%s,%s,%s,%s)", (*key, body.revision_no, state, receipt))
                 return reconcile.status(db, *key)
+
+    async def act(request, root_id, operation_id, body, action):
+        with access(request) as (db, auth, scope):
+            key = (scope.scope_id, int(root_id), int(operation_id))
+            revision = body.revision_no
+            with domain(request, db, scope):
+                trace = _action_trace(db, key, revision, action)
+
+            def authorize():
+                if authenticate(auth, request).scope != scope:
+                    raise Rejected(403, "forbidden", "当前账号或空间已变更。")
+                with domain(request, db, scope):
+                    if _action_trace(db, key, revision, action) != trace:
+                        raise Rejected(409, "stale_revision", "原操作关联已变化，请重新核对。")
+                    if action == "stop" and not db.execute(
+                        "SELECT mark_mcp_stop(%s,%s,%s,%s)", (*key, revision),
+                    ).fetchone()[0]:
+                        raise Rejected(409, "action_unavailable", "无法取得停止权限，请勿重复提交。")
+
+            try:
+                result = await capabilities.invoke(
+                    auth, scope, trace.ref, {}, action=action, operation_id=operation_id, authorize=authorize,
+                )
+                if action == "stop":
+                    return {"operation_id": operation_id, "requested": True}
+                if result.get("state") != "succeeded":
+                    raise capabilities.ResultUnknown()
+                authorize()
+                return {"operation_id": operation_id, "result": result}
+            except (security.SecurityError, capabilities.CapabilityDenied):
+                raise Rejected(409, "action_unavailable", "原服务、凭据或授权已变化，请重新核对。") from None
+            except capabilities.ToolFailed:
+                raise Rejected(409, "action_refused", "原服务拒绝了本次请求，原操作状态未改变。") from None
+            except capabilities.ResultUnknown:
+                raise Rejected(409, "unconfirmed", "没有收到匹配的回执，请按原号核实。请勿重复提交。") from None
+
+    @router.post("/read")
+    async def read(request: Request, root_id: Id, operation_id: Id, body: Check):
+        return await act(request, root_id, operation_id, body, "read")
+
+    @router.post("/remote-stop")
+    async def stop(request: Request, root_id: Id, operation_id: Id, body: Check):
+        return await act(request, root_id, operation_id, body, "stop")
 
     return router
