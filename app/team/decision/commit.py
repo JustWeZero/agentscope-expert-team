@@ -3,7 +3,7 @@
 from pydantic import ValidationError
 
 from app.identity import Rejected
-from app.team import batch, budget
+from app.team import batch, budget, recompute
 from app.team.policy import Evidence, assess
 from app.team.replan import adopted
 from contracts.models.chat import parse_json
@@ -21,9 +21,10 @@ def _action(text):
     if not isinstance(raw, dict) or "action" not in raw:
         return "deliver", None
     action = raw.pop("action")
-    if action == "delegate":
+    if action in ("delegate", "recompute"):
         try:
-            return action, batch.Proposal.model_validate(raw)
+            schema = batch.Proposal if action == "delegate" else recompute.Request
+            return action, schema.model_validate(raw)
         except ValidationError as exc:
             error = exc.errors(include_input=False, include_url=False)[0]
             path = ".".join(map(str, error["loc"]))[:120]
@@ -36,7 +37,7 @@ def _action(text):
     return "revise", None
 
 
-def _dispatch(turn, request_id, proposal):
+def _dispatch(turn, request_id, proposal, recomputing=frozenset()):
     msg = turn.msg
     body = batch.Batch(
         action_id=str(request_id),
@@ -47,7 +48,13 @@ def _dispatch(turn, request_id, proposal):
     )
     with turn.db.transaction():
         return batch.accept(
-            turn.db, turn.key[0], int(msg.root_id), turn.key[1], body, resolve
+            turn.db,
+            turn.key[0],
+            int(msg.root_id),
+            turn.key[1],
+            body,
+            resolve,
+            recomputing=recomputing,
         )
 
 
@@ -109,6 +116,7 @@ def commit(turn, request_id, answer):
         (sid, tid),
     ).fetchone()[0]
     action, proposal = _action(answer)
+    audit = (None, None, None)
     feedback = None
     meaningful = False
     immediate = False
@@ -121,6 +129,16 @@ def commit(turn, request_id, answer):
             True,
             True,
         )
+    elif action == "recompute":
+        try:
+            if pending:
+                recompute.reject()
+            revised, eligible, affected = recompute.plan(turn, proposal, receipts)
+            _dispatch(turn, request_id, revised, eligible)
+            meaningful = True
+            audit = (int(proposal.basis.task_id), proposal.basis.attempt_no, affected)
+        except Rejected as error:
+            action, feedback, immediate = "revise", str(error), True
     elif action == "delegate":
         try:
             _dispatch(turn, request_id, proposal)
@@ -148,10 +166,18 @@ def commit(turn, request_id, answer):
         action = "stop"
     turn.db.execute(
         """INSERT INTO supervisor_decision(scope_id,task_id,attempt_no,step_no,decision_no,
-                                          request_id,through_id,action,feedback)
-           SELECT scope_id,task_id,attempt_no,step_no,%s,request_id,%s,%s,%s FROM model_call
+                                          request_id,through_id,action,feedback,basis_id,basis_attempt,affected)
+           SELECT scope_id,task_id,attempt_no,step_no,%s,request_id,%s,%s,%s,%s,%s,%s FROM model_call
            WHERE (scope_id,task_id,attempt_no,request_id)=(%s,%s,%s,%s)""",
-        (round_.number, round_.through, action, feedback, *turn.key, request_id),
+        (
+            round_.number,
+            round_.through,
+            action,
+            feedback,
+            *audit,
+            *turn.key,
+            request_id,
+        ),
     )
     if action not in ("stop", "deliver"):
         _pause(turn, immediate)

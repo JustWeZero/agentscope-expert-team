@@ -135,7 +135,13 @@ def _conflicts(plan, prior):
 
 
 def resolve_steps(
-    batch: Batch, authority, prior: dict[int, Prior], *, read_only=False, delivered=None
+    batch: Batch,
+    authority,
+    prior: dict[int, Prior],
+    *,
+    read_only=False,
+    delivered=None,
+    recomputing=frozenset(),
 ):
     """Policy prerequisites become start barriers, never claims of a completed result."""
     content, options, targets = authority
@@ -165,14 +171,20 @@ def resolve_steps(
         previous = by_key.get(step.key)
         replacement = None
         if step.replaces:
-            old = existing(step.replaces, prior)
-            if (
-                old.state != "failed"
-                or not old.read_only
-                or old.writes
-                or old.key != step.key
-                or previous != old
-            ):
+            tid = int(step.replaces.task_id)
+            if tid in recomputing:
+                # A superseded input can already have hidden the old output.
+                old = prior[tid]
+                valid = (
+                    old.state == "done"
+                    and old.attempt == step.replaces.attempt_no
+                    and old.candidate == step.candidate
+                    and not old.replaced
+                )
+            else:
+                old = existing(step.replaces, prior)
+                valid = old.state == "failed" and old.read_only
+            if not valid or old.writes or old.key != step.key or previous != old:
                 raise Rejected(
                     409, "invalid_replacement", "只能显式替代同一步骤的一次只读失败。"
                 )
