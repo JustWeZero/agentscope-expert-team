@@ -11,6 +11,7 @@ from contracts.agents import (
     AgentOptions,
     NativeRef,
     Option,
+    PackageSource,
     ResourceRef,
 )
 from contracts.tools.mcp import SkillRef, ToolRef
@@ -250,11 +251,17 @@ def _packages(db, user, result):
             source = active.get((package_id, version, tool.spec.name, fingerprint))
             if not source:
                 continue
-            label = f"{label_prefix} · {tool.spec.name}"
+            package_source = PackageSource(
+                origin="shared" if publisher else "personal",
+                workspace_id=str(user.scope.workspace_id), package_name=package.name,
+                tool=tool.spec.name, **fields,
+            )
+            label = package_source.label
             targets = [f"MCP · {destination.host}"]
             result.connections.append(
                 Option[ResourceRef](
                     ref=source,
+                    package_source=package_source,
                     label=label,
                     modalities=["文本"],
                     external_targets=targets,
@@ -264,6 +271,7 @@ def _packages(db, user, result):
             result.tools.append(
                 Option[NativeRef | ToolRef](
                     ref=ToolRef(**fields, name=tool.spec.name, fingerprint=fingerprint),
+                    package_source=package_source,
                     label=label,
                     modalities=["文本"],
                     external_targets=targets,
