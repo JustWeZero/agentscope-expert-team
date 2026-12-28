@@ -42,9 +42,9 @@ async function readPreview() {
   const current = ++generation
   checking.value = true
   try {
-    const { pending_count, verification_ids, deletion_notice } = await props.request('conversations/' + id)
+    const { pending_count, verification_ids, deletion_notice, pending_operations } = await props.request('conversations/' + id)
     if (current !== generation) return
-    preview.value = { count: pending_count, ids: verification_ids.join('\n'), notice: deletion_notice }
+    preview.value = { count: pending_count, ids: verification_ids.join('\n'), notice: deletion_notice, operations: pending_operations }
     error.value = ''
   } catch (e) {
     if (current !== generation) return
@@ -101,11 +101,19 @@ async function save() {
           <p>将删除“{{ item.title }}”的所有问答，并停止正在生成的内容。删除后无法从历史中恢复。</p>
           <template v-if="preview">
             <p><strong>当前有 {{ preview.count }} 笔未决写入。</strong>{{ preview.notice }}</p>
+            <ul v-if="preview.operations?.length" class="pending">
+              <li v-for="item in preview.operations" :key="item.operation_id">
+                操作 #{{ item.operation_id }} · {{ item.responsible }} · {{ item.query_ref ? '可按原号核实' : '无核实标识' }}
+                <code v-if="preview.operations.length > 1 && item.query_ref">{{ item.query_ref }}</code>
+                <span v-if="item.tracking === 'stopped'"> · 已停止跟踪</span>
+              </li>
+            </ul>
             <template v-if="preview.ids">
               <label>核实标识<textarea ref="field" :value="preview.ids" readonly rows="2" @focus="$event.target.select()" /></label>
               <button type="button" class="copy" @click="copy"><Copy :size="16" />复制核实标识</button>
               <span role="status">{{ copyStatus }}</span>
             </template>
+            <p v-if="preview.count" class="tip">删除时会重新核对未决写入，期间新增的操作也会纳入。</p>
           </template>
           <p v-else>删除不会撤销远端操作。
             <span v-if="checking" role="status">正在查看未决写入…</span>
@@ -139,6 +147,9 @@ h2 { font-size: 18px; }
 p { margin-top: 14px; font-size: 14px; line-height: 1.7; }
 label { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; font-size: 14px; }
 textarea { color: inherit; border-radius: 8px; border: 1px solid var(--border); padding: 8px; resize: vertical; }
+.pending { max-height: 24dvh; overflow: auto; padding: 10px 12px; border-radius: 8px; list-style: none; background: #f2f7f5; font-size: 13px; line-height: 1.7; }
+.pending code { display: block; font-size: 12px; }
+.tip { color: #784810; font-size: 13px; }
 .copy, [role=status] { color: var(--accent); font-size: 13px; }
 .copy { gap: 6px; padding: 7px 0; }
 input { border-radius: 8px; border: 1px solid var(--border); height: 42px; }

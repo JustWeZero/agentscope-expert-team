@@ -1,0 +1,7 @@
+{"case": "notice", "utc": "2026-12-28T07:50:45.437622+00:00", "before_submit": true, "submitted": 0}
+{"case": "detail", "utc": "2026-12-28T07:50:51.167237+00:00", "channel": "none", "open_ms": 127.35, "refresh": "GET"}
+{"case": "stop_tracking", "utc": "2026-12-28T07:50:52.628448+00:00", "tracking": "stopped", "observation": "unknown", "restored": true}
+{"case": "detail", "utc": "2026-12-28T07:50:54.522474+00:00", "channel": "original", "open_ms": 161.15, "refresh": "GET"}
+{"case": "delete_handoff", "utc": "2026-12-28T07:50:56.389167+00:00", "copied": true, "preview": 1, "retained": 2, "cleared": 2, "old_links": 404, "model_calls": 0}
+{"case": "browser", "utc": "2026-12-28T07:50:56.389167+00:00", "version": "161.0.8219.4", "new_api_process": true}
+{"case": "summary", "utc": "2026-12-28T07:50:58.067417+00:00", "status": "PASS"}
