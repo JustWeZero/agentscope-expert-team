@@ -5,6 +5,7 @@ import asyncio
 import os
 import sys
 from contextlib import ExitStack
+from uuid import UUID
 
 import psycopg
 
@@ -72,15 +73,37 @@ def _original(tasks, auth, original):
     return scope, _query_cap(ref, draft, report)
 
 
-async def run(auth, tasks, verifier, oid):
-    original = ledger.unresolved(verifier, oid)
+def _resolve(verifier, reference):
+    if reference.isascii() and reference.isdecimal():
+        oid = int(reference)
+        if not 0 < oid < 2**63 or str(oid) != reference:
+            raise ValueError()
+        return ledger.unresolved(verifier, oid)
+
+    ref = UUID(reference)
+    if str(ref) != reference.lower():
+        raise ValueError()
+    rows = verifier.execute(
+        "SELECT operation_id FROM verification WHERE query_ref=%s LIMIT 2", (ref,)
+    ).fetchall()
+    if len(rows) != 1:
+        return None
+    original = ledger.unresolved(verifier, rows[0][0])
+    if original and original.binding.query_ref == ref:
+        return original
+    return None
+
+
+async def run(auth, tasks, verifier, reference):
+    original = _resolve(verifier, reference)
     if not original or not original.binding.query_ref:
         print("无可按原号核实的记录。未访问对端。")
         return 1
+    oid = original.operation_id
     scope, cap = _original(tasks, auth, original)
 
     def authorize():
-        if ledger.unresolved(verifier, oid) != original:
+        if _resolve(verifier, reference) != original:
             raise PermissionError()
 
     state, receipt = await _lookup(auth, scope, cap, str(oid), authorize)
@@ -94,7 +117,7 @@ async def run(auth, tasks, verifier, oid):
 
 def main():
     parser = argparse.ArgumentParser(description="按原号核实已删除会话的未决写入。")
-    parser.add_argument("operation", type=int, nargs="?")
+    parser.add_argument("operation", nargs="?", help="原数字操作号或删除时复制的核实标识 UUID")
     parser.add_argument("--database", help="经部署方确认的主机:端口/库名/库编号。不提供操作号时只显示库标识。")
     args = parser.parse_args()
     try:
@@ -108,7 +131,7 @@ def main():
             if args.operation is None:
                 print(target)
                 return 0
-            if args.database != target or not 0 < args.operation < 2**63:
+            if args.database != target:
                 raise PermissionError()
             return asyncio.run(run(auth, tasks, verifier, args.operation))
     except (KeyError, ValueError, PermissionError, Rejected, psycopg.Error,

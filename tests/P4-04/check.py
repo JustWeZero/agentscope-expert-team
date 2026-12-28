@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from statistics import median
 from time import perf_counter_ns
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "docs/verification/p4"), str(ROOT / "tests/P3-07")]
@@ -124,7 +125,12 @@ def deleted(state, peer, target):
 
     database = check()
     cmd = [op, "--database", database]
+    ref, = db.execute("SELECT query_ref FROM verification WHERE operation_id=%s", (op,)).fetchone()
+    deleted_ref = [str(ref), "--database", database]
     count = len(peer.events())
+    check(str(uuid4()), "--database", database, code=1)
+    check("bad-ref", "--database", database, code=2)
+    check(*deleted_ref, role=os.environ["TASK_DATABASE_URL"], code=2)
     check(op, "--database", "wrong", code=2)
     check(*cmd, role=os.environ["TASK_DATABASE_URL"], code=2)
     assert len(peer.events()) == count
@@ -134,9 +140,12 @@ def deleted(state, peer, target):
     check(*cmd, code=2)
     assert db.execute("SELECT 1 FROM verification WHERE operation_id=%s", (op,)).fetchone()
     peer.fault("ok")
-    result = check(*cmd)
+    result = check(*deleted_ref)
     assert "已清除核实记录" in result
+    after = len(peer.events())
     check(*cmd, code=1)
+    check(*deleted_ref, code=1)
+    assert after == len(peer.events())
     request(user, "tasks/" + receipt["root_id"], status=404)
     for table in ("verification", "mcp_trace", "intent", "operation"):
         assert not db.execute(f"SELECT 1 FROM {table} WHERE operation_id=%s", (op,)).fetchone()
@@ -146,7 +155,7 @@ def deleted(state, peer, target):
     assert [e["tool"] for e in events] == ["transfer", "status", "status", "status"]
     assert not state.model.book
     emit("G02-02", retained=fields, after=0, wrong_database_requests=0, wrong_role_requests=0,
-         result=result, task=404, model_calls=0, events=events)
+         result=result, task=404, model_calls=0, events=events, wrong_ref_requests=0, uuid_cleared=True)
 
 
 if __name__ == "__main__":
