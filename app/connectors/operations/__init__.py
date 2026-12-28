@@ -4,7 +4,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from uuid import NAMESPACE_URL, uuid5
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Path, Request, Response
+from app.connectors.a2a import operations as remote
 from pydantic import TypeAdapter
 
 from app.connectors import capabilities, catalog, security
@@ -101,7 +102,7 @@ def _query_cap(ref, draft, report):
     selected = next((cap for cap in draft["capabilities"] if cap["tool"] == ref.tool), None)
     if (
         not selected or not selected["query"]
-        or not report["tools"][selected["query"]]["read_only"]
+        or ("card" not in report and not report["tools"][selected["query"]]["read_only"])
         or report["tools"][ref.tool]["fingerprint"] != ref.fingerprint
     ):
         raise capabilities.CapabilityDenied()
@@ -111,7 +112,9 @@ def _query_cap(ref, draft, report):
     )
 
 
-async def _lookup(auth, scope, cap, operation_id, authorize):
+async def _lookup(auth, scope, cap, operation_id, authorize, handle=None):
+    if "card" in cap.report:
+        return await remote.inspect(auth, scope, cap, handle, authorize)
     name, args = cap.prepare({}, action="query", operation_id=operation_id)
     authorized = False
 
@@ -189,7 +192,35 @@ def routes(connect, authenticate, *, trial=False):
             key = (scope.scope_id, int(root_id), int(operation_id))
             reconcile.status(db, *key)
             trace = _trace(db, *key)
-            return trace.public() | {"actions": _actions(db, key, trace.revision_no)} if trace else None
+            if not trace:
+                return None
+            result = trace.public() | {"actions": _actions(db, key, trace.revision_no)}
+            handle = remote.handle(db, key[2])
+            if handle:
+                result.update(protocol="A2A", remote_task=handle[0], remote_context=handle[1],
+                              artifacts=[dict(ordinal=i, name=name, version=1) for i, name in db.execute(
+                                  "SELECT ordinal,name FROM a2a_artifact WHERE operation_id=%s ORDER BY ordinal",
+                                  (key[2],))])
+                if not handle[0]:
+                    result["actions"] = []
+            return result
+
+    @router.get("/artifacts/{ordinal}")
+    def artifact(request: Request, root_id: Id, operation_id: Id, ordinal: int = Path(ge=1, le=2**31 - 1)):
+        with access(request) as (db, auth, scope), domain(request, db, scope):
+            key = (scope.scope_id, int(root_id), int(operation_id))
+            trace = _trace(db, *key)
+            if not trace or reconcile.status(db, *key).observation != "succeeded":
+                raise Rejected(404, "not_found", "找不到已核实的产物。")
+            with scoped(auth, scope):
+                catalog.resolve(auth, scope, trace.ref)
+            row = db.execute("SELECT content FROM a2a_artifact WHERE operation_id=%s AND ordinal=%s",
+                             (key[2], ordinal)).fetchone()
+            if not row:
+                raise Rejected(404, "not_found", "找不到此版本。")
+            return Response(row[0], media_type="application/octet-stream",
+                            headers={"Cache-Control":"no-store","Content-Disposition":"attachment",
+                                     "X-Content-Type-Options":"nosniff"})
 
     @router.post("/verify")
     async def verify(request: Request, root_id: Id, operation_id: Id, body: Check) -> Verification:
@@ -197,6 +228,7 @@ def routes(connect, authenticate, *, trial=False):
             key = (scope.scope_id, int(root_id), int(operation_id))
             with domain(request, db, scope):
                 trace = _pending(db, key, body.revision_no)
+                handle = remote.handle(db, key[2])
 
             def authorize():
                 if authenticate(auth, request).scope != scope:
@@ -208,7 +240,7 @@ def routes(connect, authenticate, *, trial=False):
             try:
                 with scoped(auth, scope):
                     cap = _query_only(auth, scope, trace)
-                state, receipt = await _lookup(auth, scope, cap, operation_id, authorize)
+                state, receipt = await _lookup(auth, scope, cap, operation_id, authorize, handle)
             except (security.SecurityError, capabilities.CapabilityDenied):
                 raise Rejected(409, "verification_blocked",
                                "无法验证原身份、凭据或工具。请在原连接重新检测同一主体，或联系原服务核实。") from None
@@ -224,6 +256,7 @@ def routes(connect, authenticate, *, trial=False):
             revision = body.revision_no
             with domain(request, db, scope):
                 trace = _action_trace(db, key, revision, action)
+                handle = remote.handle(db, key[2])
 
             def authorize():
                 if authenticate(auth, request).scope != scope:
@@ -237,6 +270,15 @@ def routes(connect, authenticate, *, trial=False):
                         raise Rejected(409, "action_unavailable", "无法取得停止权限，请勿重复提交。")
 
             try:
+                if handle and action == "stop":
+                    with scoped(auth, scope):
+                        cap = capabilities.resolve(auth, scope, trace.ref)
+                    state, receipt = await remote.inspect(auth, scope, cap, handle, authorize, cancel=True)
+                    if receipt:
+                        with domain(request, db, scope):
+                            db.execute("SELECT observe_mcp_operation(%s,%s,%s,%s,%s,%s)",
+                                       (*key, revision, state, receipt))
+                    return {"operation_id": operation_id, "requested": True}
                 result = await capabilities.invoke(
                     auth, scope, trace.ref, {}, action=action, operation_id=operation_id, authorize=authorize,
                 )

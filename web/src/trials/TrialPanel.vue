@@ -124,11 +124,12 @@ function open() {
           </template>
           <form v-if="canContinue && !(current && draft.kind === 'external')" @submit.prevent="inspect">
             <fieldset :disabled="locked || !!plan">
-              <div v-if="!current" class="modes" aria-label="试跑模式">
+              <div v-if="!current && draft.kind !== 'supervisor'" class="modes" aria-label="试跑模式">
                 <button v-for="(label, key) in modes" :key="key" type="button" :aria-pressed="mode === key"
                   @click="mode = key">{{ label }}</button>
               </div>
-              <p v-if="draft.kind === 'external'">用 JSON 对象填写参数。模拟只校验输入，不连接外部服务。</p>
+              <p v-if="draft.kind === 'supervisor'">主管真实试跑使用已发布的候选版本。可能实际调用外部服务，发送前请核对各项授权。</p>
+              <p v-else-if="draft.kind === 'external'">用 JSON 对象填写参数。模拟只校验输入，不连接外部服务。</p>
               <p v-else>{{ mode === 'live' ? '将按当前授权执行。请先核对允许写入的对象、接收方和外发范围。' : '模拟模式可请求模型，不会写入真实业务数据。' }}</p>
               <label v-if="mode === 'live'">
                 <input v-model="readOnly" type="checkbox" :disabled="!!current" />只读试跑
@@ -144,6 +145,7 @@ function open() {
             <p v-if="plan.capability && plan.mode === 'simulate'">仅本地校验，以下范围用于核对真实执行权限。本次不会外发。</p>
             <CapabilityPreview v-if="plan.capability" :capability="plan.capability" />
             <Permissions v-else :summary="plan.permissions" />
+            <CapabilityPreview v-for="entry in plan.delegated" :key="entry.candidate.id" :capability="entry" />
             <p>外发字段　{{ plan.external_fields.map(f => fields[f] || f).join('、') || '无' }}</p>
             <p>权限确认有效至 {{ new Date(plan.expires_at).toLocaleString() }}</p>
             <div class="trial-actions">

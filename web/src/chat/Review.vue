@@ -56,7 +56,7 @@ defineExpose({ review, finish })
           </template>
         </dl>
         <template v-if="scope.delegated?.length">
-          <p>主管可委派以下工具。仅发送对应参数，不附带对话历史或主管指令。</p>
+          <p>主管可委派以下工具。仅发送获准的步骤参数。task 可包含子任务指令，files 可发送步骤点名的本轮附件。</p>
           <section v-for="entry in scope.delegated" :key="JSON.stringify(entry.candidate)">
             <h4>{{ entry.name }} · {{ version(entry.candidate) }}</h4>
             <CapabilityPreview :capability="entry" />

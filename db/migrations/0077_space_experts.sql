@@ -103,7 +103,7 @@ DECLARE
 BEGIN
     SELECT r.content,d.kind INTO doc,typ FROM public.space_agent d JOIN public.space_agent_revision r
         USING(org_id,workspace_id,agent_id,revision)
-        WHERE (d.agent_id,d.revision)=(k,rev) AND d.kind IN ('native','external')
+        WHERE (d.agent_id,d.revision)=(k,rev) AND d.kind IN ('native','external','supervisor')
           AND public.in_space(d.org_id,d.workspace_id,true) FOR SHARE OF d;
     IF NOT FOUND THEN RETURN false; END IF;
     INSERT INTO public.agent_draft(scope_id,agent_id,kind,revision,create_key,create_hash,space_trial)

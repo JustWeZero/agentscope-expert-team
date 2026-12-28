@@ -252,7 +252,7 @@ function close() {
               <div class="row full">
                 <label class="check" v-if="card?.streaming"><input type="checkbox" v-model="form.stream" />使用流式响应</label>
                 <label class="check"><input type="checkbox" v-model="form.allow_cancel" />允许远端取消</label>
-                <label class="check"><input type="checkbox" v-model="form.continue_context" />允许同一目标续接</label>
+                <label class="check"><input type="checkbox" v-model="form.continue_context" />允许在同一目标或点名对话中续接</label>
                 <label class="check" v-if="form.binding === 'HTTP+JSON'"><input type="checkbox" v-model="form.allow_files" />允许选定附件</label>
               </div>
             </template>
@@ -289,7 +289,7 @@ function close() {
                   <label v-if="selected(tool.name)">允许外发的字段（英文逗号分隔）
                     <input :value="selected(tool.name).fields.join(',')" @change="selected(tool.name).fields = $event.target.value.split(',').map(x => x.trim()).filter(Boolean)" />
                   </label>
-                  <small>只发送所选字段。文件需另填 files 并明确授权。JSON-RPC 仅支持文本。</small>
+                  <small>task 可发送子任务指令。文件需另填 files 并明确授权。JSON-RPC 仅支持文本。</small>
                 </template>
                 <details v-else>
                   <summary>参数结构与结果类型</summary>

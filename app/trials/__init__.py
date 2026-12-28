@@ -50,6 +50,7 @@ class Approval:
     fields: tuple[str, ...]
     fingerprint: bytes
     capability: dict | None = None
+    delegated: tuple[dict, ...] = ()
 
 
 def _hash(value) -> bytes:
@@ -99,10 +100,10 @@ def _authorize(
             summary.writable_objects = [] if cap["read_only"] else [cap["tool"]]
             fields = tuple(cap["fields"])
         return Approval(content, None, {}, summary, fields, _hash([cap, mode, read_only]), cap)
-    if kind != "native":
-        raise Rejected(
-            409, "trial_kind_unavailable", "请选择原生专家或外部专家进行试跑。"
-        )
+    if kind == "supervisor":
+        if mode != "live" or any(c.version is None for c in content.candidates):
+            raise Rejected(409, "trial_kind_unavailable", "主管真实试跑需要已发布的候选版本。")
+        shared.activate(auth, user)
     effective = AgentContent.model_validate(
         auth.execute(
             "SELECT trial_effective_definition(%s,%s)",
@@ -127,6 +128,15 @@ def _authorize(
     visible, unavailable = agents._visible(agents._selected(effective), options)
     if unavailable:
         raise Rejected(409, "dependency_unavailable", "所选依赖已不可用，请重新选择。")
+    delegated = ()
+    if kind == "supervisor":
+        from app.conversations import _delegated
+        from app.team.policy import validate_release
+
+        validate_release(effective, options)
+        delegated = tuple(_delegated(auth, user.scope, effective, visible, read_only))
+        if any(item.kind == "native" and item.tool_names for item in visible):
+            raise Rejected(409, "trial_kind_unavailable", "主管试跑请选择不带工具的原生候选，避免访问正式实例数据。")
     visible = [
         item.model_copy(update={"writable_objects": ["本次试跑的独立记忆"]})
         if isinstance(item.ref, NativeRef) and item.ref.name == "remember"
@@ -154,12 +164,13 @@ def _authorize(
             "mode": mode,
             **({"read_only": True} if read_only else {}),
             "approvals": approvals,
+            "delegated": delegated,
             "fields": fields,
             "signature": signature.hex() if signature else None,
             "builtins": builtins,
         }
     )
-    return Approval(content, signature, builtins, summary, fields, fingerprint)
+    return Approval(content, signature, builtins, summary, fields, fingerprint, delegated=delegated)
 
 
 def _index(db, scope_id: int, trial_id: int):
@@ -264,6 +275,7 @@ def plan(db, auth, user, body: Plan):
         "expires_at": expires,
         "permissions": approval.permissions,
         "external_fields": approval.fields,
+        **({"delegated": approval.delegated} if approval.delegated else {}),
         **({"capability": approval.capability} if approval.capability else {}),
     }
 

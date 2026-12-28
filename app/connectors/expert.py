@@ -168,6 +168,11 @@ async def execute(turn, frozen):
     try:
         with turn.authorized() as scope:
             cap = _check(turn, scope, ref)
+        if "card" in cap.report:
+            from app.connectors.a2a import worker
+
+            return await worker.execute(turn, cap, simulated)
+        with turn.authorized() as scope:
             args, files, sources = _arguments(turn, scope, cap)
             try:
                 cap.prepare(args, operation_id=None if cap.read_only else "1", files=files)

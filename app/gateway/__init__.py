@@ -313,7 +313,7 @@ class Turn:
                     ):
                         raise Blocked("unsupported_image")
             prompt = Prompt.model_validate({**prompt.model_dump(), **data})
-        if not self.delegated and self.instance_id is not None:
+        if not self.delegated:
             from app.team.decision import prepare
 
             with self.authorized():

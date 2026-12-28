@@ -49,7 +49,7 @@ BEGIN
     IF trial IS NOT NULL THEN
         SELECT t.mode INTO STRICT run_mode FROM public.agent_trial t JOIN public.agent_draft d USING(scope_id,agent_id)
         WHERE (t.scope_id,t.trial_id,t.agent_id,t.draft_revision)=(sid,trial,draft,head)
-          AND d.kind='native' AND release=1
+          AND (d.kind='native' OR (d.kind='supervisor' AND t.mode='live')) AND release=1
           AND trial=nullif(current_setting('app.trial_id',true),'')::bigint
         FOR SHARE OF t;
         doc := public.trial_effective_definition(doc,run_mode);

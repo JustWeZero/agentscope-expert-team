@@ -69,7 +69,8 @@ function pinGoal(value) {
   instance.value = undefined
   nextTick(() => input.value?.focus())
 }
-const single = computed(() => task.value?.mode === 'once' || (task.value && expert.value?.kind === 'external'))
+const oneShot = computed(() => expert.value?.kind === 'external' && !expert.value.capability?.continue_context)
+const single = computed(() => task.value?.mode === 'once' || (task.value && oneShot.value))
 const draft = ref('')
 const settings = ref()
 const inbox = ref()
@@ -617,7 +618,7 @@ onBeforeUnmount(() => {
       <div v-else-if="!task" class="welcome">
         <div class="orbit"><Orbit /></div>
         <h2>{{ expert ? '今天想聊点什么？' : defaultUnavailable ? '默认目标已不可用' : '暂无可用专家' }}</h2>
-        <p v-if="expert" class="greeting">向{{ expert.name }}提问，{{ mode === 'once' || expert.kind === 'external' ? '仅运行一次。' : '可在同一对话中继续追问。' }}</p>
+        <p v-if="expert" class="greeting">向{{ expert.name }}提问，{{ mode === 'once' || oneShot ? '仅运行一次。' : '可在同一对话中继续追问。' }}</p>
         <template v-else>
           <p v-if="defaultUnavailable">当前绑定已失效，请手动选择其他可用版本。</p>
           <p v-else-if="space.kind === 'public'">所有成员共用这个空间，每个人的对话仅自己可见。</p>

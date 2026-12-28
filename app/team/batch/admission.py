@@ -22,7 +22,11 @@ def _parent(db, sid, root, parent, proposal):
         JOIN conversation c USING(scope_id,conversation_id)
         JOIN task_tool_policy p ON (p.scope_id,p.task_id)=(t.scope_id,t.task_id)
         WHERE (t.scope_id,t.root_id,t.task_id,t.revision_no,t.attempt_no,t.stop_epoch)=(%s,%s,%s,%s,%s,%s)
-          AND c.trial_id IS NULL AND p.admitted AND r.state='active' AND t.state='running'
+          AND (c.trial_id IS NULL OR EXISTS (
+              SELECT FROM agent_trial_receipt a JOIN agent_trial_plan plan USING(scope_id,plan_id)
+              WHERE (a.scope_id,a.root_id,a.trial_id)=(r.scope_id,r.root_id,c.trial_id)
+                AND plan.expires_at>clock_timestamp()))
+          AND p.admitted AND r.state='active' AND t.state='running'
           AND t.due>clock_timestamp() FOR UPDATE OF t,r""",
         (
             sid,

@@ -268,25 +268,32 @@ def observe(
 
 def _observe_active(db, operation, evidence):
     with scoped(db, operation.scope):
-        record = _locked(db, operation)
-        if record.observation == "prepared":
-            raise PermissionError("not sent")
-        if record.receipt_ref:
-            if evidence.receipt_ref and (record.observation, record.receipt_ref) != (
-                evidence.observation,
-                evidence.receipt_ref,
-            ):
-                raise ValueError("conflicting receipt")
-            return record
-        if record.observation == evidence.observation or (
-            record.observation == "accepted" and evidence.observation == "unknown"
+        return observe_scoped(db, operation, evidence)
+
+
+def observe_scoped(db, operation, evidence):
+    """Seal the observation with the caller's authorized result transaction."""
+    if evidence.operation != operation:
+        raise PermissionError("response mismatch")
+    record = _locked(db, operation)
+    if record.observation == "prepared":
+        raise PermissionError("not sent")
+    if record.receipt_ref:
+        if evidence.receipt_ref and (record.observation, record.receipt_ref) != (
+            evidence.observation,
+            evidence.receipt_ref,
         ):
-            return record
-        db.execute(
-            "UPDATE operation SET observation=%s,receipt_ref=%s WHERE operation_id=%s",
-            (evidence.observation, evidence.receipt_ref, operation.operation_id),
-        )
-        return _locked(db, operation)
+            raise ValueError("conflicting receipt")
+        return record
+    if record.observation == evidence.observation or (
+        record.observation == "accepted" and evidence.observation == "unknown"
+    ):
+        return record
+    db.execute(
+        "UPDATE operation SET observation=%s,receipt_ref=%s WHERE operation_id=%s",
+        (evidence.observation, evidence.receipt_ref, operation.operation_id),
+    )
+    return _locked(db, operation)
 
 
 def verify(

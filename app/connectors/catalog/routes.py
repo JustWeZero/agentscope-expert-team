@@ -165,20 +165,22 @@ def routes(connect, authenticate, *, shared=False):
 
     @router.post("/card")
     async def card(request: Request, body: a2a.CardRequest):
-        with session(request):
-            pass
+        with session(request) as (_, user):
+            scope = user.scope
         result = await a2a.discover(body)
+        with session(request, scope):
+            pass
         return result | {"skills": [dict(**item, id=key, tool=a2a.local_key(key))
                                     for key, item in result["skills"].items()]}
 
     @router.get("")
     def listing(request: Request, q: str = Query("", max_length=80),
-                kind: Literal["mcp"] | None = None,
+                kind: Literal["mcp", "a2a"] | None = None,
                 status: Literal["draft", "published", "disabled"] | None = None):
         with session(request, manage=False) as (db, user):
             if shared and not user.spaces[user.scope.workspace_id].is_admin:
-                return editor.published(db, user.scope, q, status)
-            return editor.catalog(db, user.scope, q, status, shared=shared)
+                return editor.published(db, user.scope, q, status, kind=kind)
+            return editor.catalog(db, user.scope, q, status, shared=shared, kind=kind)
 
     @router.post("", status_code=201)
     def create(request: Request, response: Response, key: CommandKey, body: Configuration):

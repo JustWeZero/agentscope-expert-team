@@ -106,7 +106,10 @@ async def run(auth, tasks, verifier, reference):
         if _resolve(verifier, reference) != original:
             raise PermissionError()
 
-    state, receipt = await _lookup(auth, scope, cap, str(oid), authorize)
+    handle = verifier.execute(
+        "SELECT remote_task,remote_context FROM a2a_verification WHERE operation_id=%s", (oid,)
+    ).fetchone() if "card" in cap.report else None
+    state, receipt = await _lookup(auth, scope, cap, str(oid), authorize, handle)
     evidence = ledger.Evidence(original, state, receipt)
     if ledger.verify_deleted(verifier, oid, lambda _: evidence):
         print(f"原操作 #{oid} 已核实为 {state}，已清除核实记录。")

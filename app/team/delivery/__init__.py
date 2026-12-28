@@ -182,12 +182,15 @@ def read(db, sid, roots):
          goal_valid(d.scope_id,d.root_id) AND NOT EXISTS (
           SELECT FROM jsonb_array_elements(d.sources || jsonb_build_array(d.final_ref)) x
           WHERE x->>'ref' IS NOT NULL AND NOT EXISTS(
-             SELECT FROM task t JOIN preset_release p USING(scope_id,resource_id,version)
+             SELECT FROM task t LEFT JOIN preset_release p USING(scope_id,resource_id,version)
              JOIN expert_output o USING(scope_id,task_id,attempt_no)
              WHERE (t.scope_id,t.root_id,t.task_id,t.attempt_no,t.revision_no,o.event_id)=
                (d.scope_id,(x->>'root_id')::bigint,(x->>'task_id')::bigint,(x->>'attempt_no')::int,
                 (x->>'revision_no')::int,(x->>'ref')::bigint)
-             AND p.available AND t.state='done' AND o.final_request_id IS NOT NULL
+             AND (p.available OR (p.resource_id IS NULL AND t.root_id=d.root_id AND t.task_id<>d.task_id
+                  AND nullif(current_setting('app.trial_id',true),'') IS NOT NULL
+                  AND published_source_available(t.scope_id,t.resource_id,t.version)))
+             AND t.state='done' AND o.final_request_id IS NOT NULL
              AND goal_task_valid(t.scope_id,t.task_id)))
        FROM team_delivery d JOIN root_task r USING(scope_id,root_id,revision_no)
        WHERE d.scope_id=%s AND d.root_id=ANY(%s)""",

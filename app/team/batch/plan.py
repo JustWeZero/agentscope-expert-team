@@ -225,11 +225,14 @@ def resolve_steps(
             permission = permission.model_copy(update={"read_only": True})
         if step.writes and (permission.read_only or read_only):
             raise Rejected(403, "write_forbidden", "只读步骤不能声明写入。")
+        instruction = _instruction(step, inputs, content.team.common_conditions)
+        if any(o.ref == step.candidate and o.kind == "external" for o in options.candidates):
+            instruction = step.instruction
         assignments.append(
             Assignment(
                 permission,
                 target,
-                _instruction(step, inputs, content.team.common_conditions),
+                instruction,
                 inputs,
                 frozenset(step.writes),
                 links,

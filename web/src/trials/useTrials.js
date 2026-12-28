@@ -4,7 +4,8 @@ export function useTrials(props, emit) {
   const items = ref([])
   const plan = ref()
   const active = ref()
-  const mode = ref('simulate')
+  const initialMode = props.draft.kind === 'supervisor' ? 'live' : 'simulate'
+  const mode = ref(initialMode)
   const readOnly = ref(false)
   const message = ref('')
   const pending = ref(false)
@@ -102,7 +103,7 @@ export function useTrials(props, emit) {
     active.value = null
     resetPlan()
     message.value = ''
-    mode.value = 'simulate'
+    mode.value = initialMode
     readOnly.value = false
   }
 

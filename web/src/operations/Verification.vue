@@ -81,6 +81,17 @@ async function update(stop = false) {
   }
 }
 
+async function download(file) {
+  try {
+    const blob = await props.request(path + '/artifacts/' + file.ordinal, null, null, 'GET', { as: 'blob' })
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(blob)
+    link.download = file.name
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  } catch { error.value = '产物不可用，请检查连接和版本授权。' }
+}
+
 async function act(action) {
   if (busy.value || !trace.value) return
   busy.value = true
@@ -150,6 +161,13 @@ async function copy() {
         <dl>
           <template v-if="trace">
             <dt>原服务</dt><dd>{{ trace.subject }} · {{ trace.tool }}</dd>
+            <template v-if="trace.protocol === 'A2A'">
+              <dt>远端任务</dt><dd>{{ trace.remote_task || '未取得标识，无法按任务核实' }}</dd>
+              <dt>上下文</dt><dd>{{ trace.remote_context || '无' }}</dd>
+              <template v-for="file in trace.artifacts" :key="file.ordinal">
+                <dt>远端产物</dt><dd><button @click="download(file)">{{ file.name }} · 第 {{ file.version }} 版</button></dd>
+              </template>
+            </template>
             <dt>原版本</dt><dd>专家 v{{ trace.expert_version }} · 连接 v{{ trace.connection_version }} · 凭据 v{{ trace.credential_version }}</dd>
             <dt>字段来源</dt>
             <dd><div v-for="(value, key) in trace.sources" :key="key">{{ key }} · {{ source(value) }}</div></dd>
@@ -173,12 +191,12 @@ async function copy() {
           <strong>原服务结果</strong>
           <pre>{{ JSON.stringify(result, null, 2) }}</pre>
         </section>
-        <p v-if="checking" role="status">正在向原服务查询，只发送原操作号。</p>
+        <p v-if="checking" role="status">正在向原服务核实原任务。</p>
         <p v-else-if="trace && detail.queryable && unresolved">可将原操作号交给 {{ trace.subject }} 的经办人核对。请勿重复提交。</p>
         <p v-else>{{ detail.next_step }}</p>
         <p v-if="error" role="alert">{{ error }}</p>
         <template v-if="confirming === 'remote' && canStop">
-          <p class="warning">将向 {{ trace.subject }} 发送一次停止请求，仅附原操作号 #{{ item.operation_id }}。收到请求不代表远端已取消。</p>
+          <p class="warning">将向 {{ trace.subject }} 发送一次停止请求，{{ trace.protocol === 'A2A' ? '仅附原远端任务标识' : '仅附原操作号 #' + item.operation_id }}。收到请求不代表远端已取消。</p>
           <footer>
             <button type="button" @click="confirming = ''">返回</button>
             <button type="button" class="danger" :disabled="busy || disabled" @click="act('remote-stop')">确认请求远端停止</button>

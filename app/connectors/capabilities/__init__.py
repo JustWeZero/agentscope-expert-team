@@ -89,6 +89,7 @@ class Capability:
         card = self.report.get("card")
         result = dict(
             **({"protocol": "A2A", "binding": card["binding"],
+                "continue_context": self.report.get("continue_context", False),
                 "skill": self.report["tools"][self.tool]["skill"]} if card else {}),
             endpoint=self.endpoint, subject=self.subject, protocol_version=self.protocol_version,
             tool=self.tool, version=self.ref.version, fields=list(self.fields), actions=list(self.actions),

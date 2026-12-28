@@ -54,6 +54,8 @@ def _delegated(auth, scope, content, visible, read_only):
         cap = capability_preview(auth, scope, connection, False)
         if not cap["read_only"] and (read_only or steps and all(s.read_only for s in steps)):
             continue
+        if cap.get("protocol") == "A2A" and not any("files" in s.input_fields for s in steps):
+            cap["fields"] = [f for f in cap["fields"] if f != "files"]
         label = next(item.label for item in visible if item.ref == candidate)
         result.append(cap | {"candidate": candidate.model_dump(mode="json"), "name": label})
     return result
@@ -109,7 +111,7 @@ def targets(auth, user, selected=None):
             if unavailable:
                 continue
             if selected is not None and kind == "supervisor":
-                delegated = _delegated(auth, user.scope, content, visible, selected.read_only)
+                delegated = _delegated(auth, user.scope, content, visible, getattr(selected, "read_only", False))
                 visible = [item for item in visible if item.kind != "external" or any(
                     entry["candidate"] == item.ref.model_dump(mode="json") for entry in delegated
                 )]
@@ -174,7 +176,8 @@ def preview(db, auth, user, body):
         raise Rejected(409, "target_mismatch", "请按入口选择主管或专家。")
     sid = user.scope.scope_id
     if target["kind"] == "external" and (
-        selected.conversation_id or selected.instance or selected.mode not in ("once", "mention")
+        selected.instance or selected.mode not in ("once", "mention")
+        or (selected.conversation_id and not target["capability"].get("continue_context"))
     ):
         raise Rejected(409, "unsupported_action", "此工具只支持单次调用，请新建任务。")
     if selected.conversation_id:

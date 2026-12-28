@@ -9,16 +9,18 @@ from . import references, validate_binding
 from .discovery import changes, problems
 
 
-def catalog(db, scope, q, status, *, shared=False):
+def catalog(db, scope, q, status, *, shared=False, kind=None):
     rows = db.execute(
-        """SELECT c.id,c.name,c.revision,count(p.version),count(p.version) FILTER (WHERE p.disabled_at IS NULL)
+        """SELECT c.id,c.name,c.revision,coalesce(c.draft->>'protocol','mcp'),count(p.version),count(p.version) FILTER (WHERE p.disabled_at IS NULL)
            FROM mcp_connection c LEFT JOIN mcp_publication p ON p.connection_id=c.id
            WHERE (c.org_id,c.workspace_id)=(%s,%s) AND c.scope_id IS NOT DISTINCT FROM %s
            GROUP BY c.id ORDER BY c.id DESC""",
         (scope.org_id, scope.workspace_id, None if shared else scope.scope_id),
     )
     items = []
-    for key, name, rev, total, active in rows:
+    for key, name, rev, protocol, total, active in rows:
+        if kind and kind != protocol:
+            continue
         state = "published" if active else ("disabled" if total else "draft")
         if q.casefold() in name.casefold() and status in (None, state):
             items.append(dict(id=str(key), name=name, revision=rev, published=bool(active), status=state))
@@ -192,21 +194,8 @@ def change(db, scope, row, op, body, version=None, snapshot=None):
 
 
 def impact(db, key, version, *, shared):
-    personal, count = db.execute("SELECT * FROM mcp_impact(%s,%s)", (int(key), version)).fetchone()
-    if not shared:
-        return {"personal": personal, "shared": count, "definitions": []}
-    names = db.execute(
-        """SELECT DISTINCT d.name FROM space_agent d
-           JOIN space_agent_revision r USING(org_id,workspace_id,agent_id)
-           WHERE r.content->'connection' @> %s AND
-             (r.revision=d.revision OR EXISTS (
-                 SELECT FROM space_agent_publication p WHERE
-                 (p.org_id,p.workspace_id,p.agent_id,p.source_revision)=(r.org_id,r.workspace_id,r.agent_id,r.revision)
-                 AND p.disabled_at IS NULL))
-           ORDER BY d.name""",
-        (Jsonb(dict(origin="shared", id=str(key), version=version)),),
-    ).fetchall()
-    return {"personal": personal, "shared": count, "definitions": [name for name, in names]}
+    personal, count, names = db.execute("SELECT * FROM mcp_impact(%s,%s)", (int(key), version)).fetchone()
+    return {"personal": personal, "shared": count, "definitions": names if shared else []}
 
 
 def member_view(row):
@@ -232,7 +221,7 @@ def member_view(row):
     )
 
 
-def published(db, scope, q, status):
+def published(db, scope, q, status, *, kind=None):
     with db.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
             """SELECT * FROM mcp_publication WHERE (org_id,workspace_id)=(%s,%s)
@@ -241,6 +230,6 @@ def published(db, scope, q, status):
         ).fetchall()
     return {"items": [
         member_view(row) for row in rows
-        if q.casefold() in row["name"].casefold()
+        if (not kind or row["draft"].get("protocol", "mcp")==kind) and q.casefold() in row["name"].casefold()
         and status in (None, "disabled" if row["disabled_at"] else "published")
     ]}

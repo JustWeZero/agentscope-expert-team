@@ -63,11 +63,13 @@ def snapshot(draft, card):
             parameters={"type": "object", "properties": {f: {} for f in fields},
                         "additionalProperties": False}, result=None,
         )
-    return dict(card=card, subject=card["name"], protocol_version=card["protocol_version"],
+    return dict(card=card, continue_context=draft["continue_context"], subject=card["name"], protocol_version=card["protocol_version"],
                 endpoint_fingerprint=card["endpoint_fingerprint"], tools=tools)
 
 
 def issues(draft, report):
+    if draft["stream"] and not report["card"]["streaming"]:
+        return ["该服务不支持流式响应，请关闭流式选项。"]
     items = draft["capabilities"]
     if not items or len({i["tool"] for i in items}) != len(items):
         return ["请选择不重复的 A2A 技能。"]

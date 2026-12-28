@@ -107,6 +107,9 @@ function blocked(step) {
           <label>必需输入<input :value="step.input_fields.join('，')" @change="step.input_fields = fields($event.target.value)" /></label>
           <label>必需输出<input :value="step.output_fields.join('，')" @change="step.output_fields = fields($event.target.value)" /></label>
         </div>
+        <p v-if="findOption(choices, step.candidate)?.protocol === 'A2A'" class="explanation">
+          向该技能发送附件时，需在连接中授权文件，在必需输入填 files，并让主管用该字段指定本轮选中的一个完整文件名。同名文件会拒绝发送。
+        </p>
         <div v-for="(file, index) in step.required_files" :key="index" class="file">
           <label>文件名<input required maxlength="80" v-model.trim="file.name" /></label>
           <label>必须包含的内容<textarea rows="2" placeholder="每行一项" :value="file.must_contain.join('\n')" @change="file.must_contain = $event.target.value.split('\n').filter(Boolean)" /></label>

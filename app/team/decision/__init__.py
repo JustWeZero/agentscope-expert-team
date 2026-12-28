@@ -98,7 +98,9 @@ def prepare(turn, prompt):
     number, step, request, feedback, attempt = previous or (0, 0, 0, None, None)
     receipts = _receipts(turn)
     choices = [
-        {"name": o.label, "candidate": o.ref.model_dump()} for o in options.candidates
+        {"name": o.label, "candidate": o.ref.model_dump(),
+         **({"external_tools": o.tool_names} if o.kind == "external" else {})}
+        for o in options.candidates
     ]
     delivered = [
         {"key": k, "task_id": tid, "attempt_no": n, "state": state, "answer": text}

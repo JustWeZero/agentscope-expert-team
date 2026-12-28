@@ -108,3 +108,5 @@ GRANT SELECT ON mcp_trace TO aet_runner;
 GRANT EXECUTE ON FUNCTION issue_mcp_intent(bigint,bigint,bytea,jsonb) TO aet_runner;
 GRANT SELECT ON mcp_package_pin,agent_mcp_operations TO aet_runner;
 GRANT EXECUTE ON FUNCTION mcp_package_variable(bigint,text,text) TO aet_runner;
+GRANT SELECT,INSERT,UPDATE(remote_task,remote_context,remote_question,question_id) ON a2a_exchange TO aet_runner;
+GRANT INSERT ON a2a_artifact TO aet_runner;

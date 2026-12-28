@@ -7,3 +7,4 @@ GRANT SELECT(operation_id),INSERT(scope_id,task_id,business_key,request_hash,con
 GRANT EXECUTE ON FUNCTION clear_verification(bigint,bigint,bigint,integer,uuid,uuid,uuid) TO aet_verifier;
 
 GRANT SELECT(scope_id,operation_id,connection_id,connection_version,remote_identity_version,credential_version,query_ref) ON verification TO aet_verifier;
+GRANT SELECT ON a2a_verification TO aet_verifier;

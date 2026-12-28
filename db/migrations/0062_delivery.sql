@@ -1,3 +1,11 @@
+CREATE FUNCTION published_source_available(sid bigint, rid bigint, v integer) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,public,pg_temp SET app.trial_id='' AS $$
+    SELECT EXISTS (SELECT FROM public.preset_release p
+        WHERE (p.scope_id,p.resource_id,p.version)=(sid,rid,v) AND p.available)
+$$;
+
+REVOKE ALL ON FUNCTION published_source_available(bigint,bigint,integer) FROM PUBLIC;
+
 -- One immutable disposition per goal revision, in the final lease transaction.
 CREATE TABLE team_delivery (
     scope_id bigint,

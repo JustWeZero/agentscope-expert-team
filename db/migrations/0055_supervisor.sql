@@ -54,7 +54,13 @@ DECLARE
     selected integer;
     automatic boolean;
 BEGIN
-    IF NOT EXISTS (
+    SELECT b.trial_definition INTO doc FROM public.agent_binding b
+      JOIN public.agent_draft d USING(scope_id,agent_id)
+      JOIN public.root_task r ON (r.scope_id,r.root_id)=(NEW.scope_id,NEW.root_id)
+      JOIN public.conversation c ON (c.scope_id,c.conversation_id,c.trial_id)=(r.scope_id,r.conversation_id,b.trial_id)
+      WHERE (b.scope_id,b.resource_id,b.version,d.kind)=(NEW.scope_id,NEW.resource_id,NEW.version,'supervisor')
+        AND b.trial_id IS NOT NULL;
+    IF doc IS NULL AND NOT EXISTS (
         SELECT FROM public.agent_publication p JOIN public.agent_draft a USING(scope_id,agent_id)
         WHERE (p.scope_id,p.resource_id,p.version,a.kind)=(NEW.scope_id,NEW.resource_id,NEW.version,'supervisor')
         UNION ALL
@@ -65,10 +71,11 @@ BEGIN
         WHERE (p.scope_id,p.resource_id,p.version,p.kind)=(NEW.scope_id,NEW.resource_id,NEW.version,'supervisor')
     ) THEN RETURN NULL; END IF;
 
-    SELECT jsonb_build_object('name',t.name,'candidates',coalesce(t.content->'candidates','[]'::jsonb),
-                              'team',t.content->'team') INTO STRICT doc
-      FROM public.chat_target t
-      WHERE (t.scope_id,t.resource_id,t.version,t.kind)=(NEW.scope_id,NEW.resource_id,NEW.version,'supervisor');
+    IF doc IS NULL THEN
+        SELECT t.content || jsonb_build_object('name',t.name) INTO STRICT doc FROM public.chat_target t
+          WHERE (t.scope_id,t.resource_id,t.version,t.kind)=(NEW.scope_id,NEW.resource_id,NEW.version,'supervisor');
+    END IF;
+    doc := jsonb_build_object('name',doc->'name','candidates',coalesce(doc->'candidates','[]'::jsonb),'team',doc->'team');
     automatic:=coalesce(doc#>>'{team,mode}'='autonomous',false);
     INSERT INTO public.supervisor_plan VALUES(NEW.scope_id,NEW.task_id,doc,automatic);
     IF NOT automatic THEN RETURN NULL; END IF;
