@@ -1,0 +1,8 @@
+{"case": "runner", "actual_mcp_calls": 1, "corrected_input": true, "discovery": false, "private_fields_hidden": true}
+{"case": "revoked", "additional_calls": 0}
+{"case": "PASS"}
+{"case": "runner", "actual_mcp_calls": 1, "corrected_input": false, "discovery": true, "private_fields_hidden": true}
+{"case": "revoked", "additional_calls": 0}
+{"case": "PASS"}
+{"case": "drift", "result": "tool_denied", "restarted": "denied", "same_name": "isolated", "calls": 0, "local": 0}
+{"case": "PASS"}

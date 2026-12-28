@@ -1,0 +1,3 @@
+{"case": "migration_timing", "utc": "2026-12-28 08:54:06.883424+00:00", "phase": "empty", "command": "python -m app.storage.migrate", "samples_ms": [4124.9327, 3924.1314, 3226.9596, 3252.5778, 3194.3839], "median_ms": 3252.5778, "min_ms": 3194.3839, "max_ms": 4124.9327, "baseline": "无基线"}
+{"case": "migration_timing", "utc": "2026-12-28 08:54:06.883424+00:00", "phase": "rerun", "command": "python -m app.storage.migrate", "samples_ms": [222.9443, 401.4372, 398.17, 450.0448, 240.9897], "median_ms": 398.17, "min_ms": 222.9443, "max_ms": 450.0448, "baseline": "无基线"}
+{"case": "PASS", "utc": "2026-12-28 08:54:07.535181+00:00", "shutdown": true}
