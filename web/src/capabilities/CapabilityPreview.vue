@@ -19,6 +19,9 @@ defineProps({
       <dd>{{ capability.read_only ? '只读，不写入外部数据' : '允许执行 ' + capability.tool }}</dd>
       <dt>{{ fields ? '本次外发' : '可外发字段' }}</dt>
       <dd>{{ (fields || capability.fields).join('、') || '无' }}</dd>
+      <template v-if="!capability.read_only">
+        <dt>关联字段</dt><dd>系统生成原操作号 operation_id，请勿手动填写。</dd>
+      </template>
       <dt>文件版本</dt>
       <dd>{{ files.map(f => '#' + f.file_id + ' v' + f.version).join('、') || '不发送文件' }}</dd>
       <dt>结果核实</dt>

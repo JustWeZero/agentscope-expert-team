@@ -141,6 +141,7 @@ function open() {
           </form>
           <div v-if="plan" ref="review" class="plan" tabindex="-1">
             <h3>{{ modes[plan.mode] }} · 修订 {{ plan.revision }}{{ plan.read_only ? ' · 只读' : '' }}</h3>
+            <p v-if="plan.capability && plan.mode === 'simulate'">仅本地校验，以下范围用于核对真实执行权限。本次不会外发。</p>
             <CapabilityPreview v-if="plan.capability" :capability="plan.capability" />
             <Permissions v-else :summary="plan.permissions" />
             <p>外发字段　{{ plan.external_fields.map(f => fields[f] || f).join('、') || '无' }}</p>
