@@ -1,0 +1,5 @@
+{"case": "schema", "utc": "2026-12-28T07:50:52.320405+00:00", "last": "0060_recompute.sql", "count": 60}
+{"case": "verified", "protocol": "chat", "images": true, "posts": 2}
+{"case": "concurrent", "utc": "2026-12-28T07:51:07.039911+00:00", "replies": [200, 409], "resumed": 1, "loser_in_prompt": false, "reused": 1, "replaced": 1}
+{"case": "late_recompute", "utc": "2026-12-28T07:51:15.592220+00:00", "response_sent": true, "old_decisions": 0, "replacements": 0, "original_results": 4, "revision": 2, "dispatches": 1, "stale_leases": 0}
+{"case": "PASS", "utc": "2026-12-28T07:51:16.907004+00:00"}
