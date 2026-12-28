@@ -9,7 +9,8 @@ from fastapi import APIRouter, Header, Query, Request, Response
 from app import trials
 from app.identity import Rejected
 from app.storage import scoped
-from contracts.tasks import Counter, Id, Key, Reply
+from contracts.tasks import Counter, Id, Key, Reply, Verification, Wire
+from app.operations import reconcile
 
 CommandKey = Annotated[Key, Header(alias="Idempotency-Key")]
 
@@ -73,6 +74,20 @@ def routes(connect, require_session) -> APIRouter:
     def detail(trial_id: Id, request: Request):
         with session(request) as (db, _, user):
             return trials.detail(db, user.scope.scope_id, int(trial_id))
+
+    endpoint = "/{trial_id}/tasks/{root_id}/operations/{operation_id}"
+
+    @router.get(endpoint)
+    def status(request: Request, trial_id: Id, root_id: Id, operation_id: Id) -> Verification:
+        with session(request) as (db, _, user):
+            trials._bind_context(db, int(trial_id))
+            return reconcile.status(db, user.scope.scope_id, int(root_id), int(operation_id))
+
+    @router.post(endpoint + "/stop")
+    def stop_tracking(request: Request, trial_id: Id, root_id: Id, operation_id: Id, body: Wire) -> Verification:
+        with session(request) as (db, _, user):
+            trials._bind_context(db, int(trial_id))
+            return reconcile.status(db, user.scope.scope_id, int(root_id), int(operation_id), stop=True)
 
     @router.get("/{trial_id}/events")
     def events(

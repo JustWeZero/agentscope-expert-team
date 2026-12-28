@@ -90,8 +90,33 @@ BEGIN
         WHERE sid=nullif(current_setting('app.scope_id',true),'')::bigint
           AND (h.scope_id,h.root_id,h.operation_id,h.revision_no)=(sid,rid,oid,rev)
           AND (o.scope_id,o.task_id,o.operation_id)=(sid,h.task_id,oid)
-          AND o.queryable AND o.tracking='active' AND m.enabled AND c.trial_id IS NULL
+          AND o.queryable AND o.tracking='active' AND m.enabled AND c.trial_id IS NOT DISTINCT FROM nullif(current_setting('app.trial_id',true),'')::bigint
           AND o.observation IN ('sending','unknown','accepted');
     RETURN FOUND;
 END $$;
 REVOKE ALL ON FUNCTION observe_mcp_operation(bigint,bigint,bigint,integer,text,uuid) FROM PUBLIC;
+
+-- The HTTP role sees an opaque handoff reference, never the intent or receipt.
+CREATE OR REPLACE VIEW operation_status WITH (security_barrier=true) AS
+    SELECT o.scope_id,t.root_id,o.operation_id,o.observation,o.tracking,o.queryable,
+           o.query_ref,o.marked_at,o.observed_at
+    FROM operation o JOIN task t USING(scope_id,task_id)
+    JOIN root_task r USING(scope_id,root_id)
+    JOIN conversation c USING(scope_id,conversation_id)
+    JOIN membership u USING(scope_id)
+    WHERE u.enabled AND o.scope_id=nullif(current_setting('app.scope_id',true),'')::bigint
+      AND c.trial_id IS NOT DISTINCT FROM nullif(current_setting('app.trial_id',true),'')::bigint AND o.observation<>'prepared';
+
+CREATE OR REPLACE FUNCTION stop_operation_tracking(sid bigint,rid bigint,oid bigint) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+    UPDATE public.operation o SET tracking='stopped'
+      FROM public.task t JOIN public.root_task r USING(scope_id,root_id)
+      JOIN public.conversation c USING(scope_id,conversation_id)
+      JOIN public.membership u USING(scope_id)
+     WHERE sid=nullif(current_setting('app.scope_id',true),'')::bigint
+       AND (o.scope_id,o.operation_id)=(sid,oid)
+       AND (t.scope_id,t.task_id,t.root_id)=(sid,o.task_id,rid)
+       AND u.enabled AND c.trial_id IS NOT DISTINCT FROM nullif(current_setting('app.trial_id',true),'')::bigint AND o.tracking='active'
+       AND o.observation IN ('sending','accepted','unknown')
+$$;
+REVOKE ALL ON FUNCTION stop_operation_tracking(bigint,bigint,bigint) FROM PUBLIC;

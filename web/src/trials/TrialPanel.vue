@@ -3,6 +3,7 @@ import CapabilityPreview from '../capabilities/CapabilityPreview.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowRight, CircleStop, Eraser, FlaskConical, Plus, RefreshCw, X } from 'lucide-vue-next'
 import Permissions from '../agents/Permissions.vue'
+import Verification from '../operations/Verification.vue'
 import Reply from '../questions/Reply.vue'
 import { questionId } from '../questions/key'
 import { useTrials } from './useTrials'
@@ -29,6 +30,10 @@ const locked = computed(() => pending.value || !!retry.value)
 const history = computed(() => [...(snapshot.value?.history || []), ...(snapshot.value ? [snapshot.value] : [])])
 const steps = computed(() => history.value.flatMap(turn => turn.activity
   .filter(item => item.kind !== 'tool.delta').map(step => ({ ...step, root: turn.root_id }))))
+
+function operationRequest(path, ...args) {
+  return props.request('trials/' + current.value.id + '/' + path, ...args)
+}
 
 function answer(body) {
   const id = current.value.id
@@ -95,6 +100,9 @@ function open() {
               <div v-if="turn.answer">{{ turn.answer }}</div>
             </div>
             <p v-if="snapshot.progress">{{ snapshot.progress }}</p>
+            <Verification v-for="item in snapshot.verification" :key="item.operation_id"
+              :item="item" :root="snapshot.root_id" :request="operationRequest" :disabled="locked"
+              @expired="emit('expired')" @changed="refresh" />
             <Reply v-for="question in snapshot.questions" :key="questionId(question)"
               :question="question" :disabled="!!locked" @reply="answer" />
             <h3>执行步骤</h3>
