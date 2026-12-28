@@ -64,3 +64,18 @@ CREATE OR REPLACE VIEW mcp_release WITH (security_barrier=true) AS
     LEFT JOIN agent_publication a ON (a.scope_id,a.resource_id,a.version)=(x.scope_id,x.resource_id,x.version)
     WHERE x.ref->>'origin'='package' AND trial_domain(x.trial_id)
       AND x.scope_id=nullif(current_setting('app.scope_id',true),'')::bigint;
+
+ALTER TABLE management_event DROP CONSTRAINT management_event_operation_check;
+ALTER TABLE management_event ADD CHECK (operation IN (
+    'preferences.update','prompt.create','prompt.update','prompt.delete',
+    'registration.update','registration.invite','model.create','model.verify',
+    'model.verified','model.unknown','model.failed','model.publish','model.disable',
+    'variable.create','variable.rotate','variable.revoke','variable.delete',
+    'space_model.create','space_model.verify','space_model.verified','space_model.unknown',
+    'space_model.failed','space_model.publish','space_model.disable','space_model.bind',
+    'preset.apply','preset.revoke','preset.restrict','preset.copy',
+    'space_agent.create','space_agent.save','space_agent.publish','space_agent.restore',
+    'space_agent.disable','space_agent.skill','space_agent.disable_skill','space_agent.trial',
+    'mcp.create','mcp.save','mcp.detect','mcp.trial','mcp.publish','mcp.restore',
+    'mcp.copy','mcp.disable','mcp.delete','mcp.map'
+));
