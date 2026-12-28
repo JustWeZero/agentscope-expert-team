@@ -59,7 +59,7 @@ def setup(state):
         name="库存专员",
         kind="native",
         tools=[{"name": "ask_user"}],
-        instructions='独立任务直接说你好。盘点只输出原始 JSON，格式 {"conditions":{"日期":"YYYY-MM-DD"},"数量":0}，实际使用 conditions 对象嵌套日期，数量在顶层。乙仓按步骤输入日期查表，2026-12-01为12件，2026-12-02为10件。甲仓必须先调用 ask_user 询问日期。凡是得到工具答复的一定是甲仓，数量固定7件，绝对不要套用乙仓数据，日期只用工具答复。',
+        instructions='独立任务直接说你好。盘点只输出原始 JSON，格式 {"conditions":{"日期":"YYYY-MM-DD"},"数量":0}，实际使用 conditions 对象嵌套日期，数量在顶层。乙仓按步骤输入日期查表，2026-12-01为12件，2026-12-02为10件。甲仓：没有任何工具结果时调用一次 ask_user 询问甲仓日期；已经收到工具结果后必须直接输出 JSON，禁止再次调用工具。凡是得到工具答复的一定是甲仓，数量固定7件，绝对不要套用乙仓数据，日期只用工具答复。',
     )
     ref = dict(origin="personal", id=aid, version=1)
     _, sup = publish(
@@ -146,7 +146,13 @@ def exercise(state, date):
         write(
             user,
             f"tasks/{root}/replies",
-            reply | dict(command="reply", answer="甲仓盘点日期为" + date),
+            reply
+            | dict(
+                command="reply",
+                answer="已确认甲仓盘点日期为"
+                + date
+                + "，请直接出具盘点记录，不要再询问。",
+            ),
         )
     last = run(state, claim(state, root), "done")
     assert last["task"] == first["task"] and first["pid"] != last["pid"]

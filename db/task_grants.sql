@@ -81,3 +81,4 @@ GRANT SELECT ON operation_status TO aet_tasks;
 GRANT EXECUTE ON FUNCTION stop_operation_tracking(bigint,bigint,bigint) TO aet_tasks;
 
 GRANT SELECT ON team_delivery TO aet_tasks;
+GRANT SELECT ON result_files TO aet_tasks;
