@@ -79,3 +79,5 @@ GRANT INSERT (read_only) ON agent_trial_plan TO aet_tasks;
 GRANT SELECT ON replan_branches,replan_links TO aet_tasks;
 GRANT SELECT ON operation_status TO aet_tasks;
 GRANT EXECUTE ON FUNCTION stop_operation_tracking(bigint,bigint,bigint) TO aet_tasks;
+
+GRANT SELECT ON team_delivery TO aet_tasks;
