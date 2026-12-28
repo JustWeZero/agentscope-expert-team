@@ -241,13 +241,22 @@ def prior_turns(
         if managed_roots:
             inputs = instance_control.inputs(db, s, managed_roots)
             attempts = instance_control.attempts_for(db, s, managed_roots)
+    from app.team.delivery import read
+
+    deliveries = read(db, s, [row["root_id"] for row in rows])
     return [
         HistoryTurn(
+            failed=row["state"] == "failed",
+            partial=row["state"] == "partial",
+            **deliveries.get(row["root_id"], {}),
             activity=row["activity"] or [],
             root_id=str(row["root_id"]),
             state=row["state"],
             message=row["message"],
-            answer=row["answer"],
+            answer=row["answer"]
+            if row["root_id"] not in deliveries
+            or deliveries[row["root_id"]]["final_result_ref"]
+            else None,
             reasoning=row["reasoning"],
             effort=row["effort"],
             stats=_stats(row),
@@ -418,7 +427,19 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
             responsible="预置资源管理员",
             next_step="请选择可用版本另开任务。",
         )
+    from app.team.delivery import read
+
+    delivery = (
+        read(db, s, [root_id]).get(root_id, {})
+        if row["state"] in ("partial", "done", "failed")
+        else {}
+    )
+    if delivery and not delivery["final_result_ref"]:
+        row["answer"] = None
     return Snapshot(
+        failed=row["state"] == "failed",
+        partial=row["state"] == "partial",
+        **delivery,
         mode=row["entry_mode"],
         context=context_usage(
             db,
@@ -448,7 +469,7 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
         progress=row["progress"],
         activity=row["activity"] or [],
         budget=row["budget"],
-        team_budget=team_budget.snapshot(db,s,root_id),
+        team_budget=team_budget.snapshot(db, s, root_id),
         revision_no=row["revision_no"],
         stop_epoch=str(row["stop_epoch"]),
         task=task,

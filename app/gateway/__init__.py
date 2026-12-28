@@ -110,6 +110,7 @@ class Turn:
         self.instance_id = None
         self.has_sources = False
         self.decision = None
+        self.delivery = None
         self.summary_inputs = ()
         self.deferred = False
         self.stopped = False
@@ -417,6 +418,13 @@ class Turn:
                     self._record("task.failed", reason="budget_exhausted")
                     self.close("failed")
                     return
+                if self.delivery and self.delivery.gaps:
+                    from app.team.delivery import seal
+
+                    self._record("task.failed", reason="model_incomplete")
+                    seal(self)
+                    self.close("failed", root_state=self.delivery.state)
+                    return
             if self.delegated:
                 from app.tasks.edges import defer
 
@@ -436,9 +444,13 @@ class Turn:
         else:
             state = "failed"
         self._record("task." + state, answer, reason, request_id)
+        if self.delivery:
+            from app.team.delivery import seal
+
+            seal(self)
         self.close(state)
 
-    def close(self, state):
+    def close(self, state, *, root_state=None):
         if (
             self.db.execute(
                 """UPDATE task SET state=%s,holder=NULL,due=NULL,claimed_at=NULL
@@ -453,5 +465,5 @@ class Turn:
             """UPDATE root_task r SET state=%s WHERE (r.scope_id,r.root_id)=(%s,%s)
                AND %s=(SELECT min(t.task_id) FROM task t
                    WHERE (t.scope_id,t.root_id,t.revision_no)=(r.scope_id,r.root_id,r.revision_no))""",
-            (state, self.key[0], int(self.msg.root_id), self.key[1]),
+            (root_state or state, self.key[0], int(self.msg.root_id), self.key[1]),
         )
