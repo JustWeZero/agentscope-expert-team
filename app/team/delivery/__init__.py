@@ -117,17 +117,22 @@ def review(turn, doc, options, receipts, evidence, inherited_sources):
         sources.append(source)
         if required.get(key) and pinned:
             fixed = source
+    if receipts and not sources and not doc.team.steps:
+        missing("分工", "没有可交付的成功成果。", "检查失败原因后另开目标。")
     for gap in assess(doc, options, evidence):
         key = next(
             (s.key for s in doc.team.steps if gap.startswith(s.key + " ")), "交付"
         )
         todo = "补齐材料后另开目标，并选用仍适用的成果版本。"
         if "共同条件" in gap:
-            actual = {
-                name: {k: fact.inputs.get(k) for k in doc.team.common_conditions}
-                for name, fact in evidence.items()
-            }
-            gap += "。各项实际条件为 " + str(actual).replace("None", "未知")
+            actual = []
+            for name, fact in evidence.items():
+                fields = "、".join(
+                    f"{k} {fact.inputs[k] if fact.inputs.get(k) is not None else '未知'}"
+                    for k in doc.team.common_conditions
+                )
+                actual.append(f"{name}（{fields}）")
+            gap += "。" + "、".join(actual)
             todo = "先确认共同条件，再更新不一致的分支。"
         elif "文件" in gap:
             todo = "检查文件版本和未合入的修改，补齐必需内容。"

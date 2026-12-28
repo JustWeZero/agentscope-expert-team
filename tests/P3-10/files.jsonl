@@ -1,0 +1,4 @@
+{"case": "schema", "utc": "2026-12-28T08:01:01.831458+00:00", "last": "0063_delivery_files.sql", "count": 63}
+{"case": "file_delivery", "utc": "2026-12-28T08:01:21.646439+00:00", "merge": false, "conflicts": 1, "version": 2, "state": "partial", "sources": 2, "gaps": 3}
+{"case": "file_delivery", "utc": "2026-12-28T08:01:32.846415+00:00", "merge": true, "conflicts": 1, "version": 4, "state": "done", "sources": 2, "gaps": 0}
+{"case": "PASS", "utc": "2026-12-28T08:01:34.323696+00:00"}

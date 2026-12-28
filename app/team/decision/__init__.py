@@ -200,6 +200,8 @@ def prepare(turn, prompt):
             for t in impact.affected
         ):
             guidance += "\n部分后继仍依赖已失效的来源。请用同一依据继续 recompute 以读取新回执。"
+    if feedback and delivered and not open_steps:
+        guidance += '\n确认必需内容无法补齐时，只输出 {"action":"partial"}，平台会列明缺项和可复用版本。'
     turn.decision = Round(
         number + 1,
         receipts[-1][0] if receipts else 0,
