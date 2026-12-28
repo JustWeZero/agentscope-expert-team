@@ -18,7 +18,7 @@ CREATE POLICY own ON mcp_trace USING (
 );
 
 CREATE FUNCTION issue_mcp_intent(sid bigint,tid bigint,digest bytea,sources jsonb)
-RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE
     t public.task;
     x public.mcp_expert;
@@ -77,7 +77,7 @@ END $$;
 REVOKE ALL ON FUNCTION issue_mcp_intent(bigint,bigint,bytea,jsonb) FROM PUBLIC;
 
 CREATE FUNCTION observe_mcp_operation(sid bigint,rid bigint,oid bigint,rev integer,observed text,receipt uuid)
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 BEGIN
     IF observed IS NULL OR observed NOT IN ('accepted','succeeded','failed','remote_cancelled')
         OR (observed='accepted') IS DISTINCT FROM (receipt IS NULL)
