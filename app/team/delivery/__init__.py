@@ -132,7 +132,7 @@ def review(turn, doc, options, receipts, evidence, inherited_sources):
             todo = "检查文件版本和未合入的修改，补齐必需内容。"
         missing(key, gap, todo)
     if db.execute(
-        "SELECT FROM pending_writes WHERE (scope_id,root_id)=(%s,%s)", (sid, root)
+        "SELECT 1 FROM pending_writes WHERE (scope_id,root_id)=(%s,%s)", (sid, root)
     ).fetchone():
         missing("写入", "存在结果未知的写入。", "只按原操作号核实，请勿重新提交。")
     return Review(sources, issues, fixed if len(sources) == 1 else None)
