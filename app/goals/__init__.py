@@ -34,11 +34,41 @@ def eligible(db, sid, root, revision):
     }
     if not tasks:
         return []
-    return [
+    items = [
         item
         for item in results.read(db, sid, root)["items"]
         if (item["task_id"], item["attempt_no"]) in tasks and not item["error"]
     ]
+
+    delivery = db.execute(
+        """SELECT sources FROM team_delivery
+           WHERE (scope_id,root_id,revision_no)=(%s,%s,%s)""",
+        (sid, root, revision),
+    ).fetchone()
+    if not delivery:
+        return items
+    sealed = {ref["ref"]: ref for ref in delivery[0] if ref["root_id"] == str(root)}
+    return [
+        item
+        | {
+            "files": [
+                f for f in item["files"] if f in sealed[item["artifact_id"]]["files"]
+            ]
+        }
+        for item in items
+        if item["artifact_id"] in sealed
+    ]
+
+
+def pending(db, sid, root):
+    return db.execute(
+        """WITH RECURSIVE chain(scope_id,root_id) AS (
+               SELECT %s::bigint,%s::bigint UNION ALL
+               SELECT g.scope_id,g.source_root_id FROM chain c JOIN goal_origin g USING(scope_id,root_id)
+           )
+           SELECT count(*) FROM chain JOIN pending_writes USING(scope_id,root_id)""",
+        (sid, root),
+    ).fetchone()[0]
 
 
 def valid(db, sid, root):
@@ -72,16 +102,12 @@ def detail(db, sid, root):
                 (sid, root),
             )
         ]
-    pending = db.execute(
-        "SELECT count(*) FROM pending_writes WHERE scope_id=%s AND root_id=%s",
-        (sid, origin[0] if origin else root),
-    ).fetchone()[0]
     return {
         "root_id": str(root),
         "conversation_id": str(cid),
         "revision_no": revision,
         "can_reopen": can_reopen,
-        "pending": pending,
+        "pending": pending(db, sid, root),
         "source_root_id": str(origin[0]) if origin else None,
         "source_revision_no": origin[1] if origin else None,
         "inputs": inputs,

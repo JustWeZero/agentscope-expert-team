@@ -143,11 +143,14 @@ def resolve_steps(
     read_only=False,
     delivered=None,
     recomputing=frozenset(),
+    inherited=frozenset(),
 ):
     """Policy prerequisites become start barriers, never claims of a completed result."""
     content, options, targets = authority
     steps = [batch, *batch.additional_steps]
     order = {item.key: -n for n, item in enumerate(steps, 1)}
+    if inherited.intersection(order):
+        raise Rejected(409, "duplicate_step", "已选用的原目标成果不能重复派工。")
     if len(steps) != len(order):
         raise Rejected(409, "duplicate_step", "同批的步骤名称不能重复。")
     by_key = {v.key: v for v in prior.values() if not v.replaced}
@@ -195,6 +198,9 @@ def resolve_steps(
         required = set()
         if step.key in definitions:
             for key in definitions[step.key].depends_on:
+                if key in inherited:
+                    required.add(key)
+                    continue
                 if key in order:
                     links[order[key]] = "start_after"
                 else:

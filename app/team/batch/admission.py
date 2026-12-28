@@ -179,6 +179,7 @@ def accept(
 ):
     """Called by the platform while the issuing parent still owns its lease."""
     from app.team.budget import validate_delegations
+    from app.team.delivery.inherited import prerequisites
 
     index = sid, root_id, proposal.revision_no, proposal.action_id
     digest = sha256(
@@ -203,6 +204,7 @@ def accept(
             )
             return {"task_ids": [str(r[0]) for r in rows]}
         authority = resolve(db, sid, root_id, parent_task_id, proposal.revision_no)
+        inherited = prerequisites(db, sid, root_id, authority)
         prior = _prior(db, sid, root_id, proposal.revision_no)
         results = delivered(
             db,
@@ -219,6 +221,7 @@ def accept(
             read_only=read_only,
             delivered=results,
             recomputing=recomputing,
+            inherited=inherited,
         )
         validate_delegations(
             db,
