@@ -86,26 +86,31 @@ def _query_only(db, scope, trace):
     if not row:
         raise capabilities.CapabilityDenied()
     draft, report = row
-    selected = next((cap for cap in draft["capabilities"] if cap["tool"] == ref.tool), None)
     if (
-        not selected or not selected["query"]
-        or not report["tools"][selected["query"]]["read_only"]
-        or report["tools"][ref.tool]["fingerprint"] != ref.fingerprint
-        or report["subject"] != trace.subject
+        report["subject"] != trace.subject
         or report["endpoint_fingerprint"] != trace.endpoint_fingerprint
         or draft["credential_id"] != trace.credential_id
         or draft["credential_version"] != trace.credential_version
     ):
         raise capabilities.CapabilityDenied()
+    return _query_cap(ref, draft, report)
+
+
+def _query_cap(ref, draft, report):
+    selected = next((cap for cap in draft["capabilities"] if cap["tool"] == ref.tool), None)
+    if (
+        not selected or not selected["query"]
+        or not report["tools"][selected["query"]]["read_only"]
+        or report["tools"][ref.tool]["fingerprint"] != ref.fingerprint
+    ):
+        raise capabilities.CapabilityDenied()
     return capabilities.Capability(
-        ref, draft["endpoint"], trace.credential_id, trace.credential_version,
+        ref, draft["endpoint"], draft["credential_id"], draft["credential_version"],
         draft["timeout"], (), {"query": selected["query"]}, report,
     )
 
 
-async def _lookup(auth, scope, trace, operation_id, authorize):
-    with scoped(auth, scope):
-        cap = _query_only(auth, scope, trace)
+async def _lookup(auth, scope, cap, operation_id, authorize):
     name, args = cap.prepare({}, action="query", operation_id=operation_id)
     async with security.session(
         auth, scope, cap.endpoint, cap.credential_id, cap.credential_version,
@@ -170,7 +175,9 @@ def routes(connect, authenticate, *, trial=False):
                         raise Rejected(409, "stale_revision", "原操作关联已变化，请重新核对。")
 
             try:
-                state, receipt = await _lookup(auth, scope, trace, operation_id, authorize)
+                with scoped(auth, scope):
+                    cap = _query_only(auth, scope, trace)
+                state, receipt = await _lookup(auth, scope, cap, operation_id, authorize)
             except (security.SecurityError, capabilities.CapabilityDenied):
                 raise Rejected(409, "verification_blocked",
                                "无法验证原身份、凭据或工具。请在原连接重新检测同一主体，或联系原服务核实。") from None
