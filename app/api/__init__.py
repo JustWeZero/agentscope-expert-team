@@ -29,6 +29,7 @@ from app.api import models
 from app.goals import api as goals_api
 from app.identity import Rejected, registration, tokens
 from app.members import avatar
+from app.operations import reconcile
 from app.spaces import management
 from app.storage import scoped
 from app.tasks import commands, queries
@@ -528,6 +529,20 @@ def conversation_instances(
 def questions(request: Request) -> tasks.Inbox:
     with task_session(request) as (db, s):
         return tasks.Inbox(questions=queries.questions(db, s))
+
+
+@app.get("/api/v1/tasks/{root_id}/operations/{operation_id}")
+def operation(request: Request, root_id: tasks.Id, operation_id: tasks.Id) -> tasks.Verification:
+    with task_session(request) as (db, scope):
+        return reconcile.status(db, scope, int(root_id), int(operation_id))
+
+
+@app.post("/api/v1/tasks/{root_id}/operations/{operation_id}/stop")
+def stop_operation(
+    request: Request, root_id: tasks.Id, operation_id: tasks.Id, body: tasks.Wire
+) -> tasks.Verification:
+    with task_session(request) as (db, scope):
+        return reconcile.status(db, scope, int(root_id), int(operation_id), stop=True)
 
 
 @app.get("/api/v1/tasks/{root_id}/results/{ref}")

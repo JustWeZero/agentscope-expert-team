@@ -220,6 +220,7 @@ class Blocked(Wire):
 
 
 class Verification(Wire):
+    root_id: Id
     operation_id: Id
     observation: Literal[
         "prepared",
@@ -233,6 +234,8 @@ class Verification(Wire):
     tracking: Literal["active", "stopped"]
     queryable: bool
     query_ref: str | None
+    channel: Literal["original", "none"]
+    notice: str
     marked_at: datetime | None
     observed_at: datetime | None
     responsible: str
@@ -397,6 +400,7 @@ class Snapshot(HistoryTurn):
 class Conversation(Snapshot):
     pending_count: int
     verification_ids: list[str]
+    pending_operations: list[Verification]
     deletion_notice: str
 
 
