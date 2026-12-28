@@ -1,0 +1,37 @@
+<script setup>
+defineProps({
+  capability: { type: Object, required: true },
+  fields: Array,
+  files: { type: Array, default: () => [] },
+})
+</script>
+
+<template>
+  <section v-if="capability" class="capability-preview" aria-label="本次外发范围">
+    <div class="heading">
+      <strong>{{ capability.tool }}</strong>
+      <span>连接 v{{ capability.version }} · MCP {{ capability.protocol_version }}</span>
+    </div>
+    <dl>
+      <dt>接收方</dt>
+      <dd>{{ capability.subject }}<br>{{ capability.endpoint }}</dd>
+      <dt>写入范围</dt>
+      <dd>{{ capability.read_only ? '只读，不写入外部数据' : '允许执行 ' + capability.tool }}</dd>
+      <dt>{{ fields ? '本次外发' : '可外发字段' }}</dt>
+      <dd>{{ (fields || capability.fields).join('、') || '无' }}</dd>
+      <dt>文件版本</dt>
+      <dd>{{ files.map(f => '#' + f.file_id + ' v' + f.version).join('、') || '不发送文件' }}</dd>
+      <dt>结果核实</dt>
+      <dd>{{ capability.actions.includes('query') ? '可按原操作号查询' : '服务未提供按原操作号核实的途径' }}</dd>
+    </dl>
+  </section>
+</template>
+
+<style scoped>
+.capability-preview { min-width: 0; padding: 12px 14px; background: #f3f8f6; border-radius: 10px; font-size: 14px; line-height: 1.5; color: #163d35; overflow-wrap: anywhere; }
+.heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+.heading span { font-size: 13px; }
+dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 10px 0 0; }
+dt { color: #486760; }
+dd { margin: 0; }
+</style>
