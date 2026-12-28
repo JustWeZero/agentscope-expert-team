@@ -2,7 +2,6 @@
 
 import json
 import os
-import runpy
 import secrets
 import sys
 from pathlib import Path
@@ -14,9 +13,7 @@ from connection_ui import button, credentials, environment, expect, lab, login, 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / ".runtime/editor"
 sys.path.insert(0, str(HERE.parent / "P2-05/images"))
-from bindings import publish_model, request
-
-model_probe = runpy.run_path(str(HERE.parent / "P1-20/protocol/peer.py"))["peer"]
+from bindings import peer as model_probe, publish_model, request
 
 
 def center(page, shared):
@@ -30,10 +27,10 @@ def center(page, shared):
     return panel
 
 
-def verify_step(content, candidate):
+def verify_step(content, candidate, name):
     assert content["candidates"] == [candidate]
     step, = content["team"]["steps"]
-    assert step["candidate"] == candidate and step["key"] == "乙仓盘点"
+    assert step["candidate"] == candidate and step["key"] == name
     assert step["allowed_tools"] == ["stock"]
     assert step["input_fields"] == ["date"] and step["output_fields"] == ["quantity"]
 
@@ -51,7 +48,8 @@ def worker_preview(page, worker, origin):
     assert plan.value.status == 201, (origin, plan.value.status)
     cap = plan.value.json()["capability"]
     assert cap["protocol"] == "A2A" and cap["skill"] == "stock" and cap["fields"] == ["date"]
-    expect(trial.locator(".capability-preview")).to_contain_text("stock")
+    for text in ("stock", "A2A 1.0", "HTTP+JSON", "允许技能"):
+        expect(trial.locator(".capability-preview")).to_contain_text(text)
     trial.screenshot(path=OUT / f"{origin}-trial.png")
     button(trial, "关闭试跑").click()
     button(panel, "关闭智能体中心").click()
@@ -88,7 +86,8 @@ def editor(page, api, service, shared):
     expect(chosen).to_have_count(0)
     entry.get_by_role("button").click()
     chosen.locator("summary").click()
-    expect(chosen).to_contain_text("允许技能或工具 · stock")
+    for text in ("允许技能或工具 · stock", "按仓库查询", "text/plain", "image/png"):
+        expect(chosen).to_contain_text(text)
     assert service.token not in panel.inner_text()
     panel.screenshot(path=OUT / f"{origin}-selected.png")
     button(panel, "团队约束").click()
@@ -105,7 +104,7 @@ def editor(page, api, service, shared):
     assert created.value.status == 201, (base, created.value.status)
     path = base + "/" + created.value.json()["id"]
     expect(panel.get_by_text("已保存草稿", exact=True)).to_be_visible()
-    verify_step(request(api, path + "/draft")["content"], candidate)
+    verify_step(request(api, path + "/draft")["content"], candidate, "乙仓盘点")
 
     page.reload()
     panel = center(page, shared)
@@ -117,6 +116,9 @@ def editor(page, api, service, shared):
     expect(step.get_by_label("继承专家授权")).not_to_be_checked()
     expect(step.get_by_label("必需输入")).to_have_value("date")
     expect(step.get_by_label("必需输出")).to_have_value("quantity")
+    step.get_by_label("步骤名称").fill("乙仓按日盘点")
+    step.get_by_label("步骤名称").blur()
+    expect(panel.get_by_text("已自动保存", exact=True)).to_be_visible()
     step.scroll_into_view_if_needed()
     panel.screenshot(path=OUT / f"{origin}-step.png")
     button(panel, "版本").click()
@@ -129,7 +131,7 @@ def editor(page, api, service, shared):
     expect(panel.get_by_text("已发布版本", exact=True)).to_be_visible()
     item, = request(api, path + "/releases")["releases"]
     assert item["available"] and item["version"] == 1
-    verify_step(item["content"], candidate)
+    verify_step(item["content"], candidate, "乙仓按日盘点")
     assert service.token not in str(item)
     panel.screenshot(path=OUT / f"{origin}-published.png")
     button(panel, "关闭智能体中心").click()
@@ -139,7 +141,8 @@ def editor(page, api, service, shared):
     assert delegated["candidate"] == candidate and delegated["protocol"] == "A2A"
     assert delegated["fields"] == ["date"] and delegated["skill"] == "stock"
     record("editor", origin=origin, supervisor=name, worker=candidate, version=item["version"],
-           allowed=["stock"], fields=delegated["fields"], reopened=True, selected_again=True)
+           allowed=["stock"], fields=delegated["fields"], reopened=True, selected_again=True,
+           edited=True, purpose=worker["purpose"], modes=worker["modalities"])
     worker_preview(page, worker, origin)
 
 
