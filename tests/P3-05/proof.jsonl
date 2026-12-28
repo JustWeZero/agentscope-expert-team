@@ -1,0 +1,5 @@
+{"case": "schema", "utc": "2026-12-28T07:26:33.005522+00:00", "last": "0056_supervisor_clock.sql", "count": 56}
+{"case": "barriers", "utc": "2026-12-28T07:26:41.883066+00:00", "cycle_children": 0, "before_release": ["waiting", "waiting", "waiting", "ready"], "early_writes": 0}
+{"case": "unblocked", "utc": "2026-12-28T07:26:44.412399+00:00", "children": 3, "prepared_model_replays": 0, "status": "PASS"}
+{"status": "PASS", "migration": 53, "scan_claim_start_ms": [118.953, 108.573, 111.273, 111.214, 110.251], "median_ms": 111.214, "eligible_to_claim_ms": [107.609, 93.003, 97.888, 111.977, 101.339], "eligible_median_ms": 101.339}
+{"status": "PASS", "migration": 56, "scan_claim_start_ms": [153.22, 155.374, 124.647, 124.998, 85.722], "median_ms": 124.998, "eligible_to_claim_ms": [133.924, 140.653, 106.636, 116.195, 79.418], "eligible_median_ms": 116.195}
