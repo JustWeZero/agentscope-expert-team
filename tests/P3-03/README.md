@@ -1,6 +1,6 @@
 # X26 独立目标、目标修订与只读来源
 
-[正式浏览器记录](web/proof.jsonl)使用 Chromium 161、生产构建、临时 PostgreSQL、RustFS 和回环 HTTP 模型。服务端执行原调度队列、任务租约、AgentScope、对象读取和回复封存。待答项由 P1-23 夹具产生，真实长期挂起在 P3-04 验证。部分终态夹具只替换收尾时的状态判定，真实部分交付和补做按 X28-01 留待 P3-10。没有启动 Qwen。
+[正式浏览器记录](web/proof.jsonl)使用 Chromium 161、生产构建、临时 PostgreSQL、RustFS 和回环 HTTP 模型。服务端执行原调度队列、任务租约、AgentScope、对象读取和回复封存。待答项由 P1-23 夹具产生，真实长期挂起在 P3-04 验证。部分终态夹具只替换收尾时的状态判定，真实部分交付和补做见 [X28-01](../P3-10/inherit/README.md)。没有启动 Qwen。
 
 ## 现场操作
 
