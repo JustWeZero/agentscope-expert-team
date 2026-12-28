@@ -1,0 +1,8 @@
+{"case": "rustfs", "utc": "2026-12-28T07:27:32.137352+00:00", "requested": "rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c", "image": "rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c", "config": "sha256:4e6d414b92e62aa96a4a1b7bbe7e2f147f661ea23ffc11b3faef7e2c69a97b2e", "actual": "sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c", "arch": "amd64"}
+{"case": "append", "held_while_answer_committed": true, "generation": 2, "previous_kept": true, "correction_full": true, "sync_below_70": 0, "stale_version": false}
+{"case": "stale_source", "changed_message": true, "invalid_summary_reused": false, "failure_preserved": true}
+{"case": "erase", "cross_member_hits": 0, "late_write": false, "remaining_digests": 0}
+{"case": "file_segments", "bytes": 5632, "version": 1, "paired_reads": 2, "model_requests": 4, "summary_before_continuation": true, "internal_hits": 0, "sync_above_70": 1}
+{"case": "isolation", "draft_hits": 0, "trial_hits": 0, "revoked_status": 403}
+{"case": "cleanup", "utc": "2026-12-28T07:27:48.377019+00:00", "containers": "", "volumes": []}
+{"case": "summary", "status": "PASS"}
