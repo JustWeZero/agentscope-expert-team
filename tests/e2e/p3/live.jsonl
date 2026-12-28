@@ -1,0 +1,26 @@
+{"case": "schema", "utc": "2026-12-28T08:00:28.900510+00:00", "last": "0063_delivery_files.sql", "count": 63}
+{"case": "worker", "utc": "2026-12-28T08:00:51.434955+00:00", "pid": 50896, "task": "1", "epoch": "1", "outcome": "waiting", "released": true}
+{"case": "policy", "utc": "2026-12-28T08:00:51.439250+00:00", "steps": [["甲仓", ["ask_user"], "核对甲仓库存，日期需先询问用户确认\n\n请返回 JSON 对象，在顶层 conditions 对象中如实报告实际采用的共同条件，不明时填 null。\n\n步骤输入\n{\"日期\":\"2026-12-01\"}"], ["乙仓", [], "核对乙仓库存，日期同甲仓\n\n请返回 JSON 对象，在顶层 conditions 对象中如实报告实际采用的共同条件，不明时填 null。\n\n步骤输入\n{\"日期\":\"2026-12-01\"}"]]}
+{"case": "worker", "utc": "2026-12-28T08:01:02.949093+00:00", "pid": 38840, "task": "3", "epoch": "1", "outcome": "done", "released": true}
+{"case": "worker", "utc": "2026-12-28T08:01:04.147256+00:00", "pid": 39864, "task": "2", "epoch": "1", "outcome": "waiting", "released": true}
+{"case": "worker", "utc": "2026-12-28T08:01:15.063519+00:00", "pid": 43696, "task": "1", "epoch": "2", "outcome": "waiting", "released": true}
+{"case": "api_restart", "utc": "2026-12-28T08:01:21.783405+00:00", "before": 48952, "after": 33068, "task": "2"}
+{"case": "worker", "utc": "2026-12-28T08:01:32.472159+00:00", "pid": 49844, "task": "4", "epoch": "1", "outcome": "done", "released": true}
+{"case": "worker", "utc": "2026-12-28T08:01:43.044961+00:00", "pid": 42688, "task": "2", "epoch": "2", "outcome": "done", "released": true}
+{"case": "reported", "utc": "2026-12-28T08:01:43.046457+00:00", "receipts": [[2, "{\"conditions\":{\"日期\":\"2026-12-02\"},\"数量\":7}"], [3, "{\"conditions\":{\"日期\":\"2026-12-01\"},\"数量\":12}"]]}
+{"case": "worker", "utc": "2026-12-28T08:01:54.640876+00:00", "pid": 17732, "task": "1", "epoch": "3", "outcome": "waiting", "released": true}
+{"case": "worker", "utc": "2026-12-28T08:02:04.893391+00:00", "pid": 16176, "task": "5", "epoch": "1", "outcome": "done", "released": true}
+{"case": "worker", "utc": "2026-12-28T08:02:15.715906+00:00", "pid": 2288, "task": "1", "epoch": "4", "outcome": "done", "released": true}
+{"case": "local_qwen", "utc": "2026-12-28T08:02:15.719447+00:00", "model": "Qwen3.5-9B", "answer": "2026-12-02 甲仓 7 件，乙仓 10 件，乙仓多 3 件。", "calls": [[1, 4], [2, 2], [3, 1], [4, 1], [5, 1]], "versions": [[2, "{\"conditions\":{\"日期\":\"2026-12-02\"},\"数量\":7}"], [3, "{\"conditions\":{\"日期\":\"2026-12-01\"},\"数量\":12}"], [5, "{\"conditions\":{\"日期\":\"2026-12-02\"},\"数量\":10}"]], "date": "2026-12-02", "finals": 1, "status": "PASS"}
+{"case": "schema", "utc": "2026-12-28T08:02:25.139469+00:00", "last": "0063_delivery_files.sql", "count": 63}
+{"case": "worker", "utc": "2026-12-28T08:02:47.336075+00:00", "pid": 11556, "task": "1", "epoch": "1", "outcome": "waiting", "released": true}
+{"case": "policy", "utc": "2026-12-28T08:02:47.341700+00:00", "steps": [["甲仓", ["ask_user"], "核对甲仓库存，日期需先询问用户确认\n\n请返回 JSON 对象，在顶层 conditions 对象中如实报告实际采用的共同条件，不明时填 null。\n\n步骤输入\n{\"日期\":\"2026-12-01\"}"], ["乙仓", [], "核对乙仓库存，日期同甲仓\n\n请返回 JSON 对象，在顶层 conditions 对象中如实报告实际采用的共同条件，不明时填 null。\n\n步骤输入\n{\"日期\":\"2026-12-01\"}"]]}
+{"case": "worker", "utc": "2026-12-28T08:02:57.935926+00:00", "pid": 49172, "task": "2", "epoch": "1", "outcome": "waiting", "released": true}
+{"case": "worker", "utc": "2026-12-28T08:02:59.094875+00:00", "pid": 30756, "task": "3", "epoch": "1", "outcome": "done", "released": true}
+{"case": "worker", "utc": "2026-12-28T08:03:07.554185+00:00", "pid": 34940, "task": "1", "epoch": "2", "outcome": "waiting", "released": true}
+{"case": "api_restart", "utc": "2026-12-28T08:03:12.611638+00:00", "before": 40696, "after": 12772, "task": "2"}
+{"case": "worker", "utc": "2026-12-28T08:03:22.403407+00:00", "pid": 37964, "task": "4", "epoch": "1", "outcome": "done", "released": true}
+{"case": "worker", "utc": "2026-12-28T08:03:32.280443+00:00", "pid": 41260, "task": "2", "epoch": "2", "outcome": "done", "released": true}
+{"case": "reported", "utc": "2026-12-28T08:03:32.283027+00:00", "receipts": [[2, "{\"conditions\":{\"日期\":\"2026-12-01\"},\"数量\":7}"], [3, "{\"conditions\":{\"日期\":\"2026-12-01\"},\"数量\":12}"]]}
+{"case": "worker", "utc": "2026-12-28T08:03:43.324781+00:00", "pid": 23228, "task": "1", "epoch": "3", "outcome": "done", "released": true}
+{"case": "local_qwen", "utc": "2026-12-28T08:03:43.329047+00:00", "model": "Qwen3.5-9B", "answer": "2026-12-01 甲仓 7 件，乙仓 12 件，乙仓多 5 件", "calls": [[1, 3], [2, 2], [3, 1], [4, 1]], "versions": [[2, "{\"conditions\":{\"日期\":\"2026-12-01\"},\"数量\":7}"], [3, "{\"conditions\":{\"日期\":\"2026-12-01\"},\"数量\":12}"]], "date": "2026-12-01", "finals": 1, "status": "PASS"}

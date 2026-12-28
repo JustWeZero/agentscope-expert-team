@@ -1,0 +1,7 @@
+{"case": "schema", "utc": "2026-12-28T08:03:22.009173+00:00", "last": "0064_delivery_access.sql", "count": 64}
+{"case": "disposition", "utc": "2026-12-28T08:03:35.381891+00:00", "variant": "same", "state": "done", "sources": 2, "final": true, "gaps": 0}
+{"case": "disposition", "utc": "2026-12-28T08:03:44.345788+00:00", "variant": "conflict", "state": "partial", "sources": 2, "final": true, "gaps": 1}
+{"case": "disposition", "utc": "2026-12-28T08:03:52.337359+00:00", "variant": "missing", "state": "partial", "sources": 2, "final": true, "gaps": 1}
+{"case": "disposition", "utc": "2026-12-28T08:03:54.127054+00:00", "variant": "empty", "state": "failed", "sources": 0, "final": false, "gaps": 2}
+{"case": "withdrawn", "utc": "2026-12-28T08:03:55.298477+00:00", "readable_composites": 0}
+{"case": "PASS", "utc": "2026-12-28T08:03:56.541401+00:00"}

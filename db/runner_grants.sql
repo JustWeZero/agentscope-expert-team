@@ -95,3 +95,4 @@ GRANT SELECT,INSERT ON team_delivery TO aet_runner;
 GRANT SELECT ON work_deliveries,pending_writes TO aet_runner;
 GRANT SELECT(scope_id,conversation_id,trial_id,entry_mode) ON conversation TO aet_runner;
 GRANT SELECT ON result_files TO aet_runner;
+GRANT EXECUTE ON FUNCTION current_team_sources(bigint,bigint) TO aet_runner;

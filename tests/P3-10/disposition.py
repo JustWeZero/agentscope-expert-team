@@ -19,6 +19,7 @@ def exercise(state):
     )
     target = supervisor(state, ref, team=team)
     date = {"日期": "2026-12-01"}
+    complete = None
     for mode in ("same", "conflict", "missing", "empty"):
         root, _ = submit(state, target)
         path = "tasks/" + root
@@ -71,6 +72,8 @@ def exercise(state):
                     and item["version"] == pin["version"]
                     for item in request(state.user, path + "/results")["items"]
                 )
+        if mode == "same":
+            complete = (path, view["final_result_ref"]["ref"])
         emit(
             "disposition",
             variant=mode,
@@ -79,6 +82,18 @@ def exercise(state):
             final=view["final_result_ref"] is not None,
             gaps=len(view["unmet_requirements"]),
         )
+
+    from scopes import write
+
+    write(state.user, f"agents/{state.aid}/releases/1/disable", {})
+    path, event = complete
+    old = request(state.user, path)
+    assert old["answer"] is None and not old["final_result_ref"] and not old["sources"]
+    assert all(
+        item["artifact_id"] != event
+        for item in request(state.user, path + "/results")["items"]
+    )
+    emit("withdrawn", readable_composites=0)
 
 
 if __name__ == "__main__":

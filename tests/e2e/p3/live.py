@@ -199,8 +199,19 @@ def exercise(state, date):
         "SELECT task_id,count(*) FROM model_call GROUP BY task_id ORDER BY task_id"
     ).fetchall()
     assert dict(counts)[tasks["乙仓"]] == 1
+    view = request(user, "tasks/" + root)
+    assert view["state"] == "done" and view["answer"] == answer[0]
+    assert {int(s["task_id"]) for s in view["sources"]} == {
+        tasks["甲仓"],
+        versions[-1][0],
+    }
+    assert view["final_result_ref"]["task_id"] == str(rows(state, root)[0][0])
+    assert not view["unmet_requirements"]
     emit(
         "local_qwen",
+        sources=[
+            (x["key"], x["task_id"], x["ref"], x["version"]) for x in view["sources"]
+        ],
         model="Qwen3.5-9B",
         answer=answer[0],
         calls=counts,
