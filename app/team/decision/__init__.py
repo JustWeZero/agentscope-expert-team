@@ -1,7 +1,7 @@
 """Rebuild a supervisor's choices from the accepted versions and current grants."""
 
-from dataclasses import dataclass
 import json
+from dataclasses import dataclass
 
 from app.identity import Rejected
 from contracts.agents import AgentContent, AgentOptions, Option, ResourceRef
@@ -101,12 +101,12 @@ def prepare(turn, prompt):
         {"name": o.label, "candidate": o.ref.model_dump()} for o in options.candidates
     ]
     delivered = [
-        dict(key=k, task_id=tid, attempt_no=n, state=state, answer=text)
+        {"key": k, "task_id": tid, "attempt_no": n, "state": state, "answer": text}
         for _, k, tid, n, state, text, _ in receipts
         if state != "superseded"
     ]
     open_steps = [
-        dict(key=k, task_id=str(tid), state=state)
+        {"key": k, "task_id": str(tid), "state": state}
         for k, tid, state in turn.db.execute(
             """SELECT d.step_key,t.task_id,t.state FROM delegated_tools d JOIN task t
              ON (t.scope_id,t.task_id)=(d.scope_id,d.target_id)
@@ -116,12 +116,18 @@ def prepare(turn, prompt):
     ]
     if not choices:
         return prompt
+    from app.team.delivery.inherited import sources
+
+    reused = sources(turn) if turn.has_sources else []
+    chosen = {r["key"] for r in reused}
+    remaining = [spec for spec in doc.team.steps if spec.key not in chosen]
     packet = json.dumps(
         dict(
             candidates=choices,
             policy=doc.team.model_dump(exclude_defaults=True),
             pending=open_steps,
             receipts=delivered,
+            **({"inherited": reused} if reused else {}),
             feedback=feedback,
         ),
         ensure_ascii=False,
@@ -129,23 +135,23 @@ def prepare(turn, prompt):
     )
     example = {
         "action": "delegate",
-        "key": doc.team.steps[0].key if doc.team.steps else "步骤名称",
-        "candidate": doc.team.steps[0].candidate.model_dump()
-        if doc.team.steps
+        "key": remaining[0].key if remaining else "步骤名称",
+        "candidate": remaining[0].candidate.model_dump()
+        if remaining
         else choices[0]["candidate"],
         "instruction": "给该专家的具体任务",
         "inputs": {},
     }
-    if len(doc.team.steps) != 1:
+    if len(remaining) != 1:
         example["additional_steps"] = [
-            dict(
-                key=doc.team.steps[1].key if doc.team.steps else "另一步骤",
-                candidate=doc.team.steps[1].candidate.model_dump()
-                if doc.team.steps
+            {
+                "key": remaining[1].key if remaining else "另一步骤",
+                "candidate": remaining[1].candidate.model_dump()
+                if remaining
                 else choices[-1]["candidate"],
-                instruction="另一项任务",
-                inputs={},
-            )
+                "instruction": "另一项任务",
+                "inputs": {},
+            }
         ]
     delegation = (
         "你是本目标的主管。按团队约束决定下一步。委派时仅输出一个 JSON 对象，包含 action 值 delegate、"
@@ -157,13 +163,15 @@ def prepare(turn, prompt):
         "引用已完成回执时，inputs 中相应字段使用对象，包含 task_id、attempt_no、JSON Pointer 路径 pointer 和"
         "类型 type（string、integer、number、boolean）。引用或调整指令时用 reason 说明原因。每步最多 32 项、32000 编码字节。"
     )
-    assigned = {x["key"] for x in open_steps + delivered}
+    assigned = chosen | {x["key"] for x in open_steps + delivered}
     if (
         doc.team.steps
         and all(spec.key in assigned for spec in doc.team.steps)
         and not any(x["state"] == "failed" for x in delivered)
     ):
         delegation = "你是本目标的主管，所有预设步骤均已分派。不要重复委派。"
+    if reused:
+        delegation += "inherited 列出的成果已按用户指定的版本作为只读输入。不要重复委派这些步骤。只处理缺项。"
     if doc.team.common_conditions and delivered and not open_steps:
         delegation += (
             "实际共同条件以各回执 conditions 为准。有差异且有对齐依据时，输出 "
