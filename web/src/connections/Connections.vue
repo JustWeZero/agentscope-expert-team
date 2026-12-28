@@ -2,9 +2,12 @@
 import { computed, ref } from 'vue'
 import { Cable, Plus, RefreshCw, X } from 'lucide-vue-next'
 
-const props = defineProps({ request: Function, disabled: Boolean })
+const props = defineProps({ request: Function, disabled: Boolean, shared: Boolean })
 const emit = defineEmits(['expired', 'changed'])
-const base = 'agent-connections'
+const base = props.shared ? 'workspace/agent-connections' : 'agent-connections'
+const title = props.shared ? '智能体接入中心' : '个人连接'
+const formId = props.shared ? 'shared-connection' : 'personal-connection'
+const states = { published: '已发布', draft: '草稿', disabled: '已停用' }
 const dialog = ref()
 const items = ref([])
 const saved = ref()
@@ -131,7 +134,7 @@ function apply(suffix, body, message, method = 'POST') {
     notice.value = message
     if (suffix === '/copy' || suffix === '') search.value = ''
     if (suffix !== '/detect') await list()
-    if (suffix === '/publish' || suffix.endsWith('/disable')) emit('changed')
+    if (suffix === '/publish') emit('changed')
   })
 }
 
@@ -155,9 +158,25 @@ function remove() {
     apply('', null, '已删除连接。', 'DELETE')
 }
 
+function impactText(impact) {
+  const names = impact.definitions.length ? '（' + impact.definitions.join('、') + '）' : ''
+  return '空间定义 ' + impact.shared + ' 个' + names + '，个人引用 ' + impact.personal + ' 个'
+}
+
+async function refreshImpact(v) {
+  v.impact = await props.request(current.value + '/versions/' + v.version + '/impact')
+}
+
 function disable(v) {
-  if (confirm('停用版本 ' + v + ' 将阻止所有依赖该版本的新调用。已发操作仍按原号核实。'))
-    apply('/versions/' + v + '/disable', {}, '已停用此版本。')
+  run(async () => {
+    if (props.shared) await refreshImpact(v)
+    const impact = v.impact ? impactText(v.impact) + '。' : ''
+    if (!confirm(impact + '停用版本 ' + v.version + ' 将阻止所有依赖该版本的新调用。已发操作仍按原号核实。')) return
+    setDraft(await send('/versions/' + v.version + '/disable', {}, 'POST'))
+    notice.value = '已停用此版本。'
+    await list()
+    emit('changed')
+  })
 }
 
 function close() {
@@ -166,21 +185,21 @@ function close() {
 </script>
 
 <template>
-  <button class="trigger" :disabled="disabled" @click="open"><Cable />个人连接</button>
+  <button class="trigger" :disabled="disabled" @click="open"><Cable />{{ title }}</button>
   <Teleport to="body">
-    <dialog ref="dialog" aria-label="个人连接" @close="setDraft()" @cancel.prevent="!pending && close()">
+    <dialog ref="dialog" :aria-label="title" @close="setDraft()" @cancel.prevent="!pending && close()">
       <header>
-        <h2><Cable />个人连接</h2>
+        <h2><Cable />{{ title }}</h2>
         <span role="alert" v-if="error">{{ error }}</span>
         <span role="status" v-else>{{ pending ? '正在处理…' : notice }}</span>
-        <button class="quiet" aria-label="关闭个人连接" :disabled="pending" @click="close"><X /></button>
+        <button class="quiet" :aria-label="'关闭' + title" :disabled="pending" @click="close"><X /></button>
       </header>
       <div class="layout">
         <div class="directory">
           <button class="primary" :disabled="pending" @click="select()"><Plus />新建连接</button>
           <input v-model="search" type="search" aria-label="搜索连接" placeholder="搜索连接" />
           <button v-for="item in filtered" :key="item.id" :disabled="pending" :aria-pressed="saved?.id === item.id" @click="select(item.id)">
-            <strong>{{ item.name }}</strong><small>{{ item.published ? '已发布' : '草稿' }}</small>
+            <strong>{{ item.name }}</strong><small>{{ states[item.status] }}</small>
           </button>
           <small v-if="!filtered.length && !pending">{{ items.length ? '没有匹配的连接' : '尚未保存连接' }}</small>
         </div>
@@ -189,16 +208,17 @@ function close() {
             <h3>{{ saved ? saved.name : '新建 MCP 连接' }}</h3>
             <small v-if="saved">草稿 {{ saved.revision }} · {{ dirty ? '未保存' : saved.verified ? '检测通过' : '待检测' }}</small>
           </div>
-          <p>检测只读取服务身份与工具清单。发布后，可在外部专家定义中绑定版本和能力。</p>
-          <form class="config" id="connection-editor" @submit.prevent="save">
+          <p v-if="shared">在本空间发布 MCP 连接后，成员可绑定已发布的能力。只有发布外部专家后才能点名。不会开放入站访问。</p>
+          <p v-else>检测只读取服务身份与工具清单。发布后，可在外部专家定义中绑定版本和能力。</p>
+          <form class="config" :id="formId" @submit.prevent="save">
             <label>连接名称<input v-model.trim="form.name" maxlength="80" required /></label>
             <label>超时（秒）<input v-model.number="form.timeout" type="number" required min="1" max="60" /></label>
             <label class="full">MCP 地址<input type="url" v-model.trim="form.endpoint" required maxlength="1024" placeholder="完整服务地址" /></label>
             <label class="full">服务凭据
-              <input v-model="form.token" aria-label="服务凭据" aria-describedby="connection-token-rule" type="password" autocomplete="new-password" maxlength="4096"
+              <input v-model="form.token" aria-label="服务凭据" :aria-describedby="formId + '-token-rule'" type="password" autocomplete="new-password" maxlength="4096"
                 :required="!saved?.draft.credential_version || form.endpoint !== saved.draft.endpoint"
                 :placeholder="saved?.draft.credential_version ? '已绑定' : '输入凭据'" />
-              <small id="connection-token-rule">{{ saved?.draft.credential_version ? '留空沿用原凭据。更换地址或证书须重新输入。' : '仅用于此连接，不会回显。' }}</small>
+              <small :id="formId + '-token-rule'">{{ saved?.draft.credential_version ? '留空沿用原凭据。更换地址或证书须重新输入。' : '仅用于此连接，不会回显。' }}</small>
             </label>
             <div class="row full">
               <button class="primary" :disabled="!dirty">保存草稿</button>
@@ -249,7 +269,7 @@ function close() {
                 <button>只读试跑</button>
               </form>
               <pre v-if="result && ready">{{ JSON.stringify(result.result, null, 2) }}</pre>
-              <div class="row" v-if="dirty"><button class="primary" form="connection-editor">保存能力配置</button></div>
+              <div class="row" v-if="dirty"><button class="primary" :form="formId">保存能力配置</button></div>
             </template>
             <h3>发布版本</h3>
             <form class="row" @submit.prevent="apply('/publish', {name: releaseName}, '连接版本已发布。')">
@@ -260,7 +280,9 @@ function close() {
               <button @click="run(async () => version = await request(current + '/versions/' + v.version))">版本 {{ v.version }} · {{ v.name }}</button>
               <small v-if="v.disabled">已停用</small>
               <button :disabled="dirty" @click="apply('/versions/' + v.version + '/restore', {}, '已恢复为草稿，请重新检测。')">恢复为草稿</button>
-              <button v-if="!v.disabled" :disabled="dirty" @click="disable(v.version)">停用</button>
+              <button v-if="shared" @click="run(() => refreshImpact(v))">影响预览</button>
+              <button v-if="!v.disabled" :disabled="dirty" @click="disable(v)">停用</button>
+              <p v-if="v.impact" class="impact">{{ impactText(v.impact) }}。{{ v.disabled ? '此版本已阻止新调用。' : '发布新版本不会自动替换已有绑定。' }}</p>
             </div>
             <pre v-if="version">{{ JSON.stringify(version, null, 2) }}</pre>
             <form class="row copy" @submit.prevent="apply('/copy', {name: copyName}, '已复制，请为副本设置凭据。')">
@@ -324,6 +346,7 @@ button.quiet { margin-left: auto; border-color: transparent; }
 summary { cursor: pointer; color: #096455; }
 .warning { background: #fff6e2; color: #845416; border-radius: 8px; padding: 8px 10px; }
 pre { font: 13px/1.5 monospace; white-space: pre-wrap; overflow-wrap: anywhere; background: #f3f7f6; padding: 10px; border-radius: 8px; max-height: 260px; overflow: auto; }
+.impact { flex-basis: 100%; padding: 8px 10px; background: #edf6f3; border-radius: 8px; color: #205d51; }
 .copy { border-top: 1px solid #dbe6e4; padding-top: 14px; }
 @media (max-width: 660px) {
   .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }

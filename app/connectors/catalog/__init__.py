@@ -27,7 +27,8 @@ def validate_binding(db, scope, draft, report, *, shared=False):
 
 def resolve(db, scope, ref: ConnectionRef, *, for_shared=False) -> tuple[dict, dict]:
     """Lock the exact published binding inside the caller's short scoped transaction."""
-    if not isinstance(ref, ConnectionRef) or (for_shared and ref.origin != "shared"):
+    if (not isinstance(ref, ConnectionRef) or ref.origin not in ("personal", "shared")
+            or (for_shared and ref.origin != "shared")):
         raise Rejected(404, "not_found", "找不到此连接版本。")
     row = db.execute(
         """SELECT draft,report FROM mcp_publication
