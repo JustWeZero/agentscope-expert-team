@@ -1,0 +1,4 @@
+{"test": "tests/P2-14/web/management.py", "head": "271e1252e106272288ec82eaed5fbd97d27d8cde", "utc": "2026-12-28T09:43:42.838153+00:00", "exit": 0, "elapsed_s": 22.515, "schemas": ["0077_space_experts.sql"]}
+{"test": "tests/P2-14/server/scopes.py", "head": "271e1252e106272288ec82eaed5fbd97d27d8cde", "utc": "2026-12-28T09:43:42.838153+00:00", "exit": 0, "elapsed_s": 28.89, "schemas": ["0077_space_experts.sql"]}
+{"test": "tests/P2-14/server/lifecycle.py", "head": "271e1252e106272288ec82eaed5fbd97d27d8cde", "utc": "2026-12-28T09:44:05.354772+00:00", "exit": 0, "elapsed_s": 28.203, "schemas": ["0077_space_experts.sql"]}
+{"test": "tests/P2-01/options.py", "head": "271e1252e106272288ec82eaed5fbd97d27d8cde", "utc": "2026-12-28T09:44:11.725337+00:00", "exit": 0, "elapsed_s": 12.0, "schemas": ["0077_space_experts.sql"]}

@@ -1,0 +1,2 @@
+{"test": "docs/verification/p4/space.py", "head": "f752a26a39c44c2e462b914d1f33389d6779a484", "utc": "2026-12-28T09:46:38.285274+00:00", "exit": 0, "elapsed_s": 23.203, "schemas": ["0078_mcp_lookup.sql"]}
+{"test": "docs/verification/p4/space_ui.py", "head": "f752a26a39c44c2e462b914d1f33389d6779a484", "utc": "2026-12-28T09:46:38.285274+00:00", "exit": 0, "elapsed_s": 30.047, "schemas": ["0078_mcp_lookup.sql"]}
