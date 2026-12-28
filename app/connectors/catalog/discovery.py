@@ -107,6 +107,11 @@ def problems(draft, report):
             errors.append(f"{name} 不在实测清单内。")
             continue
         schema = tools[name]["parameters"]
+        if not tools[name]["read_only"] and (
+            "operation_id" not in schema.get("required", [])
+            or schema.get("properties", {}).get("operation_id", {}).get("type") != "string"
+        ):
+            errors.append(f"{name} 可能写入，必须支持平台传入的字符串操作号。")
         fields = set(item["fields"])
         allowed = set(schema.get("properties", {})) - {"operation_id"}
         if (len(fields) != len(item["fields"]) or not fields <= allowed

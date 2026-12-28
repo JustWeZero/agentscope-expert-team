@@ -1,6 +1,7 @@
 import json
 from contextlib import contextmanager
 from hashlib import sha256
+from typing import Literal
 
 from fastapi import APIRouter, Query, Request, Response
 from psycopg.errors import UniqueViolation
@@ -9,6 +10,7 @@ from psycopg.types.json import Jsonb
 from app.access import audit
 from app.api.agents import CommandKey, ReleaseVersion, expected
 from app.catalog.agents import draft_etag
+from app.catalog.shared import require as require_workspace
 from app.connectors import security
 from app.identity import Rejected
 from contracts.tasks import Id, Wire
@@ -51,17 +53,20 @@ def tagged(response, result):
     return result
 
 
-def routes(connect, authenticate):
-    router = APIRouter(prefix="/api/v1/agent-connections")
+def routes(connect, authenticate, *, shared=False):
+    router = APIRouter(prefix="/api/v1/" + ("workspace/" if shared else "") + "agent-connections")
 
     @contextmanager
-    def session(request, scope=None):
+    def session(request, scope=None, *, manage=True):
         try:
             with connect() as db, db.transaction():
                 user = authenticate(db, request)
                 if scope and user.scope != scope:
                     raise Rejected(403, "forbidden", "当前账号或工作空间已变更。")
-                db.execute("SELECT set_config('app.scope_id',%s,true)", (str(user.scope.scope_id),))
+                if shared:
+                    require_workspace(db, user, manage)
+                else:
+                    db.execute("SELECT set_config('app.scope_id',%s,true)", (str(user.scope.scope_id),))
                 yield db, user
         except UniqueViolation:
             raise Rejected(409, "name_conflict", "连接名称已存在，请换一个名称。") from None
@@ -74,11 +79,12 @@ def routes(connect, authenticate):
             if cached:
                 return cached
             if op == "create":
-                result_id = editor.insert(db, scope, body.name, editor.configure(db, scope, body))
+                config = editor.configure(db, scope, body, shared=shared)
+                result_id = editor.insert(db, scope, body.name, config, shared=shared)
             else:
-                row = editor.load(db, scope, cid, expected(request))
+                row = editor.load(db, scope, cid, expected(request), shared=shared)
                 result_id = editor.change(db, scope, row, op, body, version, snapshot)
-            result = editor.view(db, scope, result_id) if result_id else {"deleted": True}
+            result = editor.view(db, scope, result_id, shared=shared) if result_id else {"deleted": True}
             remember(db, scope.scope_id, nonce, digest, result)
             audit(db, user, "api", "mcp." + op, True, int(result_id or cid),
                   result["versions"][0]["version"] if op == "publish" else version or result.get("revision"))
@@ -93,14 +99,14 @@ def routes(connect, authenticate):
             cached = replay(db, sid, nonce, digest)
             if cached:
                 return cached
-            row = editor.load(db, scope, cid, tag)
+            row = editor.load(db, scope, cid, tag, shared=shared)
             draft, report = row["draft"], row["report"]
             if not draft["credential_id"]:
                 raise Rejected(409, "binding_required", "请先为副本设置凭据。")
             if op != "detect":
                 if not report or not report["current"] or problems(draft, report["snapshot"]):
                     raise Rejected(409, "mcp_changed", "请先检测当前配置并修正能力声明。")
-                validate_binding(db, scope, draft, report["snapshot"])
+                validate_binding(db, scope, draft, report["snapshot"], shared=shared)
             if op == "trial":
                 tool = trial_tool(report["snapshot"], draft, body)
 
@@ -108,8 +114,8 @@ def routes(connect, authenticate):
             with session(request, scope) as (db, user):
                 if replay(db, sid, nonce, digest):
                     raise Rejected(409, "trial_finished", "试跑已完成，请查看原结果。")
-                editor.load(db, scope, cid, tag)
-                validate_binding(db, scope, draft, snapshot)
+                editor.load(db, scope, cid, tag, shared=shared)
+                validate_binding(db, scope, draft, snapshot, shared=shared)
                 remember(db, sid, nonce, digest, {"pending": True})
                 db.execute("UPDATE mcp_connection SET tried=true WHERE id=%s", (int(cid),))
                 audit(db, user, "api", "mcp.trial", True, int(cid), row["revision"])
@@ -118,7 +124,7 @@ def routes(connect, authenticate):
             with connect() as db:
                 async with security.session(
                     db, scope, draft["endpoint"], draft["credential_id"], draft["credential_version"],
-                    timeout=draft["timeout"],
+                    timeout=draft["timeout"], shared=shared,
                 ) as peer:
                     snapshot = await inspect_peer(peer)
                     if op != "detect" and snapshot != report["snapshot"]:
@@ -145,9 +151,13 @@ def routes(connect, authenticate):
         return mutate(request, key, op, cid, body, scope=scope, snapshot=snapshot)
 
     @router.get("")
-    def listing(request: Request, q: str = Query("", max_length=80)):
-        with session(request) as (db, user):
-            return editor.catalog(db, user.scope, q)
+    def listing(request: Request, q: str = Query("", max_length=80),
+                kind: Literal["mcp"] | None = None,
+                status: Literal["draft", "published", "disabled"] | None = None):
+        with session(request, manage=False) as (db, user):
+            if shared and not user.spaces[user.scope.workspace_id].is_admin:
+                return editor.published(db, user.scope, q, status)
+            return editor.catalog(db, user.scope, q, status, shared=shared)
 
     @router.post("", status_code=201)
     def create(request: Request, response: Response, key: CommandKey, body: Configuration):
@@ -156,7 +166,7 @@ def routes(connect, authenticate):
     @router.get("/{cid}/draft")
     def draft(request: Request, response: Response, cid: Id):
         with session(request) as (db, user):
-            return tagged(response, editor.view(db, user.scope, cid))
+            return tagged(response, editor.view(db, user.scope, cid, shared=shared))
 
     @router.put("/{cid}/draft")
     def save(request: Request, response: Response, key: CommandKey, cid: Id, body: Configuration):
@@ -180,8 +190,16 @@ def routes(connect, authenticate):
 
     @router.get("/{cid}/versions/{version}")
     def detail(request: Request, cid: Id, version: ReleaseVersion):
+        with session(request, manage=False) as (db, user):
+            if shared and not user.spaces[user.scope.workspace_id].is_admin:
+                return editor.member_view(editor.version_row(db, cid, version, shared=True))
+            return editor.detail(db, cid, version, shared=shared)
+
+    @router.get("/{cid}/versions/{version}/impact")
+    def impact(request: Request, cid: Id, version: ReleaseVersion):
         with session(request) as (db, _):
-            return editor.detail(db, cid, version)
+            editor.version_row(db, cid, version, shared=shared)
+            return editor.impact(db, cid, version, shared=shared)
 
     @router.post("/{cid}/versions/{version}/restore")
     def restore(request: Request, response: Response, key: CommandKey, cid: Id, version: ReleaseVersion, body: Wire):
