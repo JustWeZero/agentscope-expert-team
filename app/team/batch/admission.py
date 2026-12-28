@@ -167,7 +167,16 @@ def _emit(db, sid, root, rev, epoch, prior, ids, tid, step):
     )
 
 
-def accept(db, sid: int, root_id: int, parent_task_id: int, proposal: Batch, resolve):
+def accept(
+    db,
+    sid: int,
+    root_id: int,
+    parent_task_id: int,
+    proposal: Batch,
+    resolve,
+    *,
+    recomputing=frozenset(),
+):
     """Called by the platform while the issuing parent still owns its lease."""
     from app.team.budget import validate_delegations
 
@@ -204,7 +213,12 @@ def accept(db, sid: int, root_id: int, parent_task_id: int, proposal: Batch, res
             [proposal, *proposal.additional_steps],
         )
         steps = resolve_steps(
-            proposal, authority, prior, read_only=read_only, delivered=results
+            proposal,
+            authority,
+            prior,
+            read_only=read_only,
+            delivered=results,
+            recomputing=recomputing,
         )
         validate_delegations(
             db,
