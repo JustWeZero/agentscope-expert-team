@@ -1,0 +1,18 @@
+{"run": "branches", "case": "branches", "recent": 100, "newest": 126, "attempt": 1, "branch": 2, "all_remaining": 1, "stale": 409, "other": 404, "peer_active": true, "hidden_after_revoke": 3, "graph_ms": [191.63, 188.42, 211.19, 195.28, 179.88], "median_ms": 191.63, "status": "PASS"}
+{"run": "controls07", "case": "supervisor_stop", "utc": "2026-12-28T07:38:23.802361+00:00", "child": "done", "root": "cancelled"}
+{"run": "controls07", "case": "guide", "utc": "2026-12-28T07:38:32.654556+00:00", "waiting": true, "applied": 1, "child_model_calls": 1, "concurrent_replies": [200, 409]}
+{"run": "controls07", "case": "follow", "utc": "2026-12-28T07:38:36.145603+00:00", "kept_waiting": true, "late_reply": 409}
+{"run": "controls07", "case": "late_model", "utc": "2026-12-28T07:38:40.669558+00:00", "started_tools": 0, "late_finals": 0, "leases": 0}
+{"run": "controls07", "case": "uncertain", "utc": "2026-12-28T07:38:42.444957+00:00", "retained": true, "lookups": 1, "root": "cancelled"}
+{"run": "controls07", "case": "summary", "utc": "2026-12-28T07:38:43.874017+00:00", "status": "PASS"}
+{"run": "browser07", "case": "reverse_restart", "utc": "2026-12-28T07:39:00.841326+00:00", "browser": "161.0.8219.4", "new_api_process": true, "other_space_count": 0, "reply_ms": [451.97, 446.83], "order": ["乙仓", "甲仓"], "resumptions": [1, 1], "guidance_isolated": true}
+{"run": "browser07", "case": "summary", "utc": "2026-12-28T07:39:02.457041+00:00", "status": "PASS"}
+{"run": "graph07", "case": "graph", "utc": "2026-12-28T07:39:48.241599+00:00", "external_dependency": "failed", "sibling": "done", "discarded_guides": 1, "click_to_revoked_ms": [226.53, 275.06, 197.54]}
+{"run": "graph07", "case": "summary", "utc": "2026-12-28T07:39:49.659648+00:00", "status": "PASS"}
+{"run": "scope07", "case": "locate", "utc": "2026-12-28T07:44:08.176220+00:00", "build": "base", "browser": "161.0.8219.4", "ms": [444.3, 540.3, 506.5, 465.8, 474.9], "p50": 474.9}
+{"run": "scope07", "case": "locate", "utc": "2026-12-28T07:44:08.181778+00:00", "build": "candidate", "browser": "161.0.8219.4", "ms": [411.4, 512, 491.2, 513.4, 532.5], "p50": 512}
+{"run": "scope07", "case": "expired", "utc": "2026-12-28T07:44:08.689545+00:00", "change": "cancel", "visible": 0, "inbox_status": 200}
+{"run": "scope07", "case": "expired", "utc": "2026-12-28T07:44:11.828594+00:00", "change": "revise", "visible": 0, "inbox_status": 200}
+{"run": "scope07", "case": "expired", "utc": "2026-12-28T07:44:14.187999+00:00", "change": "delete", "visible": 0, "inbox_status": 200}
+{"run": "scope07", "case": "expired", "utc": "2026-12-28T07:44:16.368615+00:00", "change": "revoke", "visible": 0, "inbox_status": 200}
+{"run": "scope07", "case": "summary", "utc": "2026-12-28T07:44:17.982252+00:00", "status": "PASS"}
