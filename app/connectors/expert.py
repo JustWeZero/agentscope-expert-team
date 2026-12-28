@@ -5,7 +5,7 @@ from hashlib import sha256
 from uuid import uuid4
 
 from app.connectors import capabilities
-from app.gateway.policy import effective
+from app.gateway.policy import current_plan, effective
 from app.identity import Rejected
 from contracts.agents import ConnectionRef
 from contracts.tasks import FileRef
@@ -54,7 +54,7 @@ def _inputs(turn):
 
 def _check(turn, scope, ref):
     policy = effective(turn.db, turn.msg)
-    if policy.delegated or not policy.permits(ref.tool):
+    if not current_plan(turn) or policy.delegated or not policy.permits(ref.tool):
         raise capabilities.CapabilityDenied()
     if not turn.db.execute(
         """SELECT available FROM preset_release
@@ -62,7 +62,7 @@ def _check(turn, scope, ref):
         (scope.scope_id, int(turn.msg.resource_id), turn.msg.version),
     ).fetchone():
         raise capabilities.CapabilityDenied()
-    return capabilities.resolve(turn.db, scope, ref, read_only=policy.read_only)
+    return capabilities.resolve(turn.db, scope, ref, read_only=policy.read_only and not binding(turn)[1])
 
 
 def _seal(turn, request_id, result):
@@ -83,20 +83,88 @@ def _seal(turn, request_id, result):
     turn.close("done")
 
 
+def _arguments(turn, scope, cap):
+    args, files = _inputs(turn)
+    sources = {name: "attachment" if name == "files" else "message" for name in args}
+    key = (scope.scope_id, int(turn.msg.root_id), turn.msg.revision_no, *turn.key[1:])
+    answers = turn.db.execute(
+        """SELECT question_id,answer FROM question
+           WHERE (scope_id,root_id,revision_no,task_id,attempt_no)=(%s,%s,%s,%s,%s)
+             AND recipient_id=%s AND answer IS NOT NULL ORDER BY question_id""",
+        (*key, scope.principal_id),
+    ).fetchall()
+    for qid, text in answers:
+        extra = json.loads(text)
+        if not isinstance(extra, dict) or not extra or extra.keys() & (args.keys() | {"files", "operation_id"}):
+            raise capabilities.CapabilityDenied()
+        required = set(cap.parameters.get("required", ()))
+        if extra.keys() - required:
+            raise capabilities.CapabilityDenied()
+        sources.update({k: f"question:{qid}" for k in extra})
+        args.update(extra)
+    return args, files, sources
+
+
+def _ask(turn, scope, fields):
+    turn.close("waiting")
+    turn.db.execute(
+        """INSERT INTO question(scope_id,root_id,revision_no,task_id,attempt_no,recipient_id,text,wait_version)
+           VALUES(%s,%s,%s,%s,%s,%s,%s,1)""",
+        (scope.scope_id, int(turn.msg.root_id), turn.msg.revision_no, *turn.key[1:],
+         scope.principal_id, "请用 JSON 对象补充以下必填字段，当前尚未提交。 " + "、".join(fields)),
+    )
+
+
+def _intent(turn, scope, digest, sources):
+    from psycopg.types.json import Jsonb
+
+    oid, = turn.db.execute(
+        "SELECT issue_mcp_intent(%s,%s,%s,%s)", (*turn.key[:2], digest, Jsonb(sources))
+    ).fetchone()
+    key, = turn.db.execute(
+        "SELECT business_key FROM intent WHERE (scope_id,task_id,operation_id)=(%s,%s,%s)",
+        (*turn.key[:2], oid),
+    ).fetchone()
+    turn.db.execute(
+        """INSERT INTO step(scope_id,task_id,attempt_no,call_path,step_no,input_hash)
+           VALUES(%s,%s,%s,'root',1,%s) ON CONFLICT DO NOTHING""",
+        (*turn.key, digest),
+    )
+    return key
+
+
 async def execute(turn, frozen):
+    from app import operations as ledger
+
     ref = ConnectionRef.model_validate(frozen[0])
     simulated = frozen[1]
     request_id = uuid4()
+    op = key = None
+    sent = False
     try:
         with turn.authorized() as scope:
             cap = _check(turn, scope, ref)
-            args, files = _inputs(turn)
-            cap.prepare(args, files=files)
-        digest = sha256(json.dumps(args, sort_keys=True).encode()).digest()
+            args, files, sources = _arguments(turn, scope, cap)
+            try:
+                cap.prepare(args, operation_id=None if cap.read_only else "1", files=files)
+            except capabilities.MissingFields as exc:
+                _ask(turn, scope, exc.fields)
+                return "waiting"
+            request = json.dumps(args, sort_keys=True, allow_nan=False).encode()
+            digest = sha256(request).digest()
+            if not simulated and not cap.read_only:
+                key = _intent(turn, scope, digest, sources)
+
+        if key:
+            record = ledger.prepare(turn.db, turn.holder, turn.ticket, key, 1)
+            if record.observation != "prepared":
+                return "tool_unknown"
+            op = record.operation
 
         def authorize():
+            nonlocal sent
             with turn.authorized() as active:
-                if _check(turn, active, ref) != cap or _inputs(turn) != (args, files):
+                if _check(turn, active, ref) != cap or _arguments(turn, active, cap) != (args, files, sources):
                     raise capabilities.CapabilityDenied()
                 if not turn.db.execute(
                     """INSERT INTO mcp_invocation(scope_id,task_id,attempt_no,lease_epoch,request_id,request_hash)
@@ -104,19 +172,37 @@ async def execute(turn, frozen):
                     (*turn.key, turn.epoch, request_id, digest),
                 ).rowcount:
                     raise capabilities.ResultUnknown()
+                if op and ledger.mark_sending(turn.db, active, turn.msg, op, 1, request):
+                    raise capabilities.ResultUnknown()
+            sent = True
 
         if simulated:
             authorize()
             result = {"simulated": True, "validated_fields": sorted(args)}
         else:
             result = await capabilities.invoke(
-                turn.db, scope, ref, args, authorize=authorize, files=files
+                turn.db, scope, ref, args, authorize=authorize, files=files,
+                operation_id=str(op.operation_id) if op else None,
             )
+        if op:
+            state = result.get("state", "succeeded")
+            if state not in ("succeeded", "failed", "accepted", "remote_cancelled"):
+                raise capabilities.ResultUnknown()
+            receipt = None if state == "accepted" else request_id
+            ledger.observe(turn.db, op, ledger.Evidence(op, state, receipt))
+            if state in ("failed", "remote_cancelled"):
+                return "tool_denied"
         with turn.authorized() as active:
             _check(turn, active, ref)
             _seal(turn, request_id, result)
         return "done"
     except capabilities.ResultUnknown:
+        if op and sent:
+            ledger.observe(turn.db, op, ledger.Evidence(op, "unknown"))
         return "tool_unknown"
-    except (ValueError, capabilities.CapabilityDenied, capabilities.ToolFailed):
+    except capabilities.ToolFailed:
+        if op and sent:
+            ledger.observe(turn.db, op, ledger.Evidence(op, "failed", request_id))
+        return "tool_denied"
+    except (ValueError, capabilities.CapabilityDenied):
         return "tool_denied"

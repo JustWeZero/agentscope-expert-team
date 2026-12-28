@@ -196,6 +196,25 @@ def prepare(
         return _locked(db, op)
 
 
+def mark_sending(db, scope, msg, operation, step, request, path="root"):
+    """Must run inside execution(). Only a committed transition grants one send."""
+    op = _pin(db, scope, int(msg.task_id), operation.business_key)
+    if op != operation or op.request_hash != sha256(request).digest():
+        raise PermissionError("wrong operation or payload")
+    _step(db, op, msg.attempt_no, path, step)
+    record = _locked(db, op)
+    if record.observation != "prepared" or record.tracking != "active":
+        return record
+    changed = db.execute(
+        """UPDATE operation SET observation='sending'
+        WHERE operation_id=%s AND observation='prepared' AND tracking='active'""",
+        (op.operation_id,),
+    ).rowcount
+    if changed != 1:
+        raise PermissionError("lost send grant")
+    return None
+
+
 def send(
     db: Connection,
     holder: UUID,
@@ -213,20 +232,10 @@ def send(
         raise TypeError("immutable request required")
     msg = ticket.offer.message
     with execution(db, holder, ticket) as scope:
-        op = _pin(db, scope, int(msg.task_id), operation.business_key)
-        if op != operation or op.request_hash != sha256(request).digest():
-            raise PermissionError("wrong operation or payload")
-        _step(db, op, msg.attempt_no, path, step)
-        record = _locked(db, op)
-        if record.observation != "prepared" or record.tracking != "active":
+        record = mark_sending(db, scope, msg, operation, step, request, path)
+        if record is not None:
             return record
-        changed = db.execute(
-            """UPDATE operation SET observation='sending'
-            WHERE operation_id=%s AND observation='prepared' AND tracking='active'""",
-            (op.operation_id,),
-        ).rowcount
-        if changed != 1:
-            raise PermissionError("lost send grant")
+    op = operation
     try:
         result = submit(op, request)
     except OSError:
