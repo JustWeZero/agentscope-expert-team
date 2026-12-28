@@ -247,14 +247,9 @@ async def execute(
             budget.active_ms = min(budget.active_ms, expert.timeout_seconds * 1000)
         message = prompt.message
         store.client.head_bucket(Bucket=store.bucket)
-        if turn.delegated and turn.epoch > 1:
-            from app.team.decision.resume import submit_sealed
-
-            if submit_sealed(turn, checkpoint):
-                return "done"
-        resume = final_guidance.restore(turn, checkpoint, prompt, budget)
+        resume = restore(turn, checkpoint, expert, prompt, budget, lookup)
         if resume is None:
-            resume = restore(turn, checkpoint, expert, prompt, budget, lookup)
+            return "done"
         prompt, saved, sealed = resume.prompt, resume.snapshot, resume.summaries
         previous = saved.state if saved and saved.state.pending else None
         handle, _ = pool.call("open", ticket=wire)

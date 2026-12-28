@@ -33,10 +33,19 @@ class Operation:
 
 
 @dataclass(frozen=True)
+class Verification:
+    """Minimal retained identity for independent post-deletion verification."""
+
+    scope_id: int
+    operation_id: int
+    binding: Binding
+
+
+@dataclass(frozen=True)
 class Evidence:
     """The adapter must authenticate the peer and verify response fields against the original request."""
 
-    operation: Operation
+    operation: Operation | Verification
     observation: Literal[
         "succeeded", "failed", "remote_cancelled", "accepted", "unknown"
     ]
@@ -196,7 +205,9 @@ def send(
     request: bytes,
     submit: Callable[[Operation, bytes], Evidence],
     path: str = "root",
-) -> Record:
+    *,
+    verifier: Connection | None = None,
+) -> Record | None:
     """Only this committed transition authorizes the adapter. Never retry adapter calls."""
     if type(request) is not bytes:
         raise TypeError("immutable request required")
@@ -220,13 +231,33 @@ def send(
         result = submit(op, request)
     except OSError:
         result = Evidence(op, "unknown")
-    return observe(db, op, result)
+    return observe(db, op, result, verifier=verifier)
 
 
-def observe(db: Connection, operation: Operation, evidence: Evidence) -> Record:
-    """Trusted inbound evidence only. Even a delayed response cannot finish the local task."""
+def observe(
+    db: Connection,
+    operation: Operation,
+    evidence: Evidence,
+    *,
+    verifier: Connection | None = None,
+) -> Record | None:
+    """Return no task record when deletion won the race with a final receipt."""
     if evidence.operation != operation:
         raise PermissionError("response mismatch")
+    try:
+        return _observe_active(db, operation, evidence)
+    except PermissionError:
+        if verifier is None or not evidence.receipt_ref:
+            raise
+        original = Verification(
+            operation.scope.scope_id, operation.operation_id, operation.binding
+        )
+        if not clear_deleted(verifier, original, evidence.receipt_ref):
+            raise
+        return None
+
+
+def _observe_active(db, operation, evidence):
     with scoped(db, operation.scope):
         record = _locked(db, operation)
         if record.observation == "prepared":
@@ -250,8 +281,12 @@ def observe(db: Connection, operation: Operation, evidence: Evidence) -> Record:
 
 
 def verify(
-    db: Connection, operation: Operation, lookup: Callable[[Operation], Evidence]
-) -> Record:
+    db: Connection,
+    operation: Operation,
+    lookup: Callable[[Operation], Evidence],
+    *,
+    verifier: Connection | None = None,
+) -> Record | None:
     """Only an authorized read adapter, using the original query grant. No fallback to submit."""
     with scoped(db, operation.scope):
         record = _locked(db, operation)
@@ -272,7 +307,7 @@ def verify(
         result = lookup(operation) if pin.query_ref else Evidence(operation, "unknown")
     except OSError:
         result = Evidence(operation, "unknown")
-    return observe(db, operation, result)
+    return observe(db, operation, result, verifier=verifier)
 
 
 def stop_tracking(db: Connection, operation: Operation) -> Record:
@@ -285,15 +320,6 @@ def stop_tracking(db: Connection, operation: Operation) -> Record:
         return _locked(db, operation)
 
 
-@dataclass(frozen=True)
-class Verification:
-    """Minimal retained identity for independent post-deletion verification."""
-
-    scope_id: int
-    operation_id: int
-    binding: Binding
-
-
 def unresolved(db: Connection, operation_id: int) -> Verification | None:
     row = db.execute(
         """SELECT scope_id,connection_id,connection_version,remote_identity_version,credential_version,query_ref
@@ -301,6 +327,24 @@ def unresolved(db: Connection, operation_id: int) -> Verification | None:
         (operation_id,),
     ).fetchone()
     return Verification(row[0], operation_id, Binding(*row[1:])) if row else None
+
+
+def verify_deleted(
+    db: Connection, operation_id: int, lookup: Callable[[Verification], Evidence]
+) -> bool:
+    """Read the original number with the pinned identity. Never reconstruct a task or request."""
+    original = unresolved(db, operation_id)
+    if not original or not original.binding.query_ref:
+        return False
+    try:
+        evidence = lookup(original)
+    except OSError:
+        return False
+    if evidence.operation != original:
+        raise PermissionError("response mismatch")
+    if not evidence.receipt_ref:
+        return False
+    return clear_deleted(db, original, evidence.receipt_ref)
 
 
 def clear_deleted(
