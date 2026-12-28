@@ -1,0 +1,1 @@
+{"case": "retained_wait_smoke", "archive": "wait-2ed8d24c59a3", "waiting_at": "2026-12-27T20:45:40.369572+00:00", "resumed_at": "2026-12-28T07:24:52.998621+00:00", "real_wait_seconds": 38352.629, "active_ms_before": 10572, "active_ms_at_restore": 10572, "waiting_slots": 0, "attempt": 1, "lease_epoch": 2, "additional_model_calls": 1, "status": "SMOKE_PASS"}
