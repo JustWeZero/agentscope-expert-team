@@ -583,6 +583,8 @@ onBeforeUnmount(() => {
         @select="emit('select', $event)" @expired="clearAccess" />
       <KeyManager :space="space" :request="request" :disabled="!!pending" @expired="clearAccess" />
       <VariableManager :user="user" :request="request" :disabled="!!pending" @expired="clearAccess" />
+      <Connections v-if="space.kind !== 'personal' && user.managed_workspace_ids.includes(space.workspace_id)"
+        :key="'shared-' + space.workspace_id" shared :request="request" :disabled="!!locked" @expired="clearAccess" @changed="modelChanged" />
       <Connections :key="space.workspace_id" :request="request" :disabled="!!locked" @expired="clearAccess" @changed="modelChanged" />
       <CapabilityManager :request="request" :disabled="!!pending" @expired="clearAccess" />
       <RegistrationManager v-if="['owner', 'admin'].includes(user.role)" :request="request"

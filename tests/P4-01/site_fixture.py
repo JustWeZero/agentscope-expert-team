@@ -68,7 +68,7 @@ class Handler(BaseHTTPRequestHandler):
         elif method == "notifications/initialized":
             status = 202
         elif method == "tools/list":
-            data = {"tools": [{"name": "lookup", "inputSchema": {"type": "object"}}]}
+            data = {"tools": [{"name": "lookup", "annotations": {"readOnlyHint": True, "destructiveHint": False}, "inputSchema": {"type": "object"}}]}
         elif method == "tools/call" and request["params"]["name"] == "lookup":
             data = {"content": [], "structuredContent": {"quantity": len(site.events)}}
         else:
