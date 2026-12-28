@@ -56,6 +56,7 @@ dependencies = [
     { name = "pillow" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
+    { name = "pyyaml" },
     { name = "uvicorn" },
     { name = "websockets" },
 ]
@@ -77,6 +78,7 @@ requires-dist = [
     { name = "pillow", specifier = "==12.3.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
     { name = "pydantic", specifier = "==2.14.4" },
+    { name = "pyyaml", specifier = "==6.0.5" },
     { name = "uvicorn", specifier = "==0.58.0" },
     { name = "websockets", specifier = ">=15,<17" },
 ]

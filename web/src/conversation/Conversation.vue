@@ -586,7 +586,7 @@ onBeforeUnmount(() => {
       <Connections v-if="space.kind !== 'personal' && user.managed_workspace_ids.includes(space.workspace_id)"
         :key="'shared-' + space.workspace_id" shared :request="request" :disabled="!!locked" @expired="clearAccess" @changed="modelChanged" />
       <Connections :key="space.workspace_id" :request="request" :disabled="!!locked" @expired="clearAccess" @changed="modelChanged" />
-      <CapabilityManager :request="request" :disabled="!!pending" @expired="clearAccess" />
+      <CapabilityManager :space="space" :request="request" :disabled="!!pending" @expired="clearAccess" />
       <RegistrationManager v-if="['owner', 'admin'].includes(user.role)" :request="request"
         :disabled="!!pending" @expired="clearAccess" />
       <Workspace :user="user" :pending="pending" @select="emit('select', $event)" @logout="emit('logout')" />
@@ -727,7 +727,7 @@ onBeforeUnmount(() => {
           <ChatTools :target="expert" :mode="mode" :items="targets" :files="files" :unfinished="paused"
             :ongoing="!!task" :disabled="!!(locked || pendingReceipt)" :blocked="blocked" :uploading="uploading"
             @choose="choose" @upload="chat.upload" @remove="chat.remove" />
-          <label v-if="expert && !paused" class="effort" title="仅开放读取和计算，不会改写文件、记忆或创建待答问题">
+          <label v-if="expert && !paused" class="read-only" title="仅开放读取和计算，不会改写文件、记忆或创建待答问题">
             <input v-model="readOnly" type="checkbox" :disabled="!!(locked || pendingReceipt)" />本次只读
           </label>
           <InstanceChoice v-if="!goal && expert && expert.kind !== 'external' && (!unfinished || (task.instance_id && !single))"

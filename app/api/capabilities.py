@@ -1,4 +1,4 @@
-"""Personal capability package previews, publication and lifecycle."""
+"""Workspace capability previews, publication and owner-managed lifecycle."""
 
 from contextlib import contextmanager
 from hashlib import sha256
@@ -6,21 +6,14 @@ from hashlib import sha256
 from fastapi import APIRouter, Request
 from pydantic import Field, ValidationError
 
+from app.api import skill_imports
 from app.gateway.mcp.transport import MCPUnavailable, session, tools
 from app.identity import Rejected
-from app.skills.packages import PACK_BYTES, Load, Manifest, Tool, load_package
+from app.skills.packages import PACK_BYTES, Load, Manifest, Tool
 from app.tools import capabilities
 from contracts.tasks import Id, Version, Wire
 from contracts.tools import Key
 from contracts.tools.mcp import Fingerprint, payload
-
-
-class Bundle(Wire):
-    content: str = Field(max_length=(PACK_BYTES + 2) // 3 * 4, repr=False)
-
-
-class ImportBundle(Bundle):
-    fingerprint: Fingerprint
 
 
 class Remote(Wire):
@@ -46,13 +39,6 @@ class Revision(Wire):
 
 class Toggle(Revision):
     enabled: bool
-
-
-def _bundle(body: Bundle) -> tuple[Manifest, str]:
-    try:
-        return load_package(body.content)
-    except (ValueError, ValidationError, RecursionError):
-        raise Rejected(422, "invalid_package", "无法验证离线能力包。") from None
 
 
 async def _remote(body: Remote):
@@ -98,26 +84,12 @@ def routes(connect, authenticate) -> APIRouter:
         with account(request) as (db, scope):
             return {"packages": capabilities.inventory(db, scope)}
 
-    @router.post("/preview/bundle")
-    def preview_bundle(body: Bundle, request: Request):
-        with account(request):
-            manifest, checksum = _bundle(body)
-            return manifest.metadata() | {"fingerprint": checksum}
-
     @router.post("/preview/remote")
     async def preview_remote(body: Remote, request: Request):
         with account(request):
             pass
         known, checksum = await _remote(body)
         return {"tools": [spec.model_dump() for spec in known.values()], "fingerprint": checksum}
-
-    @router.post("/bundle", status_code=201)
-    def install_bundle(body: ImportBundle, request: Request):
-        with account(request) as (db, scope):
-            manifest, checksum = _bundle(body)
-            if checksum != body.fingerprint:
-                raise Rejected(409, "source_changed", "离线包已变化，请重新预览。")
-            return capabilities.install(db, scope, manifest)
 
     @router.post("/remote", status_code=201)
     async def install_remote(body: ImportRemote, request: Request):
@@ -126,14 +98,6 @@ def routes(connect, authenticate) -> APIRouter:
         manifest = await _manifest(body)
         with account(request) as (db, scope):
             return capabilities.install(db, scope, manifest)
-
-    @router.put("/{package_id}/bundle")
-    def refresh_bundle(package_id: Id, revision: int, body: ImportBundle, request: Request):
-        with account(request) as (db, scope):
-            manifest, checksum = _bundle(body)
-            if checksum != body.fingerprint:
-                raise Rejected(409, "source_changed", "离线包已变化，请重新预览。")
-            return capabilities.refresh(db, scope, int(package_id), revision, manifest)
 
     @router.put("/{package_id}/remote")
     async def refresh_remote(package_id: Id, revision: int, body: ImportRemote, request: Request):
@@ -158,4 +122,5 @@ def routes(connect, authenticate) -> APIRouter:
         with account(request) as (db, scope):
             capabilities.remove(db, scope, int(package_id), revision)
 
+    router.include_router(skill_imports.routes(account))
     return router

@@ -1,5 +1,7 @@
 # 个人 MCP 连接验收
 
+合并新版能力包界面后，复跑 [preview.py](preview.py) 时先点“返回修改”再重复预览，计时到工具复选框可操作且已选中。下方是旧界面记录。
+
 ## 主线已有交互
 
 [原始样本](baseline.jsonl)对应主线 `5bb2047336cc419e4317441ebc3baae6374d3cff`。在 Windows 上用 Python 3.12.10、PostgreSQL 15.20、迁移 0066 和 Chromium 161.0.8219.4 运行。测试账号、数据库和 MCP 服务均为本次临时创建。Vite 使用生产构建。

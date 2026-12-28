@@ -37,6 +37,7 @@ GRANT SELECT, INSERT(scope_id,root_id,revision_no,task_id,attempt_no,wait_versio
     ON question TO aet_runner;
 
 -- P1-22 runner can verify sources, record drift and seal a single dispatch result.
+GRANT SELECT ON skill_archive TO aet_runner;
 GRANT SELECT ON capability_package, capability_release, capability_tool_source, capability_expert_pin TO aet_runner;
 GRANT UPDATE (drifted) ON capability_release TO aet_runner;
 GRANT SELECT, INSERT, UPDATE (result) ON capability_dispatch TO aet_runner;

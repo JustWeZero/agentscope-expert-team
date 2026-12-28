@@ -2,21 +2,23 @@
 
 import asyncio
 import base64
+import json
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
-import json
 from pathlib import Path
-import sys
-from uuid import uuid4
 from unittest.mock import patch
-from playwright.sync_api import sync_playwright, expect
+from uuid import uuid4
+
+from playwright.sync_api import expect, sync_playwright
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "P2-14/web"))
-from management import session, click
-from app.sandbox import Handle, _owner
-from scopes import lab, request, queue, emit
+from management import click, session
+from scopes import emit, lab, queue, request
 from versions import environment
+
+from app.sandbox import Handle, _owner
 
 NAME = "归档校对"
 NOTE = "Private fixture instructions"
@@ -34,18 +36,18 @@ def post(page, suffix, button):
 def packages(page):
     click(page, "个人能力包")
     dialog = page.get_by_role("dialog", name="个人能力包")
+    click(dialog, "从 ZIP 安装")
     dialog.get_by_label("ZIP 文件").set_input_files(
-        dict(
-            name="notes.zip",
-            mimeType="application/zip",
-            buffer=base64.b64decode(lab.integration.bundle("preload")["content"]),
-        )
+        {
+            "name": "notes.zip",
+            "mimeType": "application/zip",
+            "buffer": base64.b64decode(lab.integration.skill_zip()["content"]),
+        }
     )
-    click(dialog, "预览")
-    expect(dialog.get_by_text("note · Read note", exact=True)).to_be_visible()
-    click(dialog, "安装能力包")
-    item = dialog.get_by_role("listitem").filter(has_text="notes")
-    click(item, "发布")
+    click(dialog, "预览 Skill")
+    dialog.get_by_label("加载方式").select_option("preload")
+    click(dialog, "安装 Skill")
+    item = dialog.get_by_role("listitem").filter(has_text="note")
     expect(item).to_contain_text("版本 1")
     click(dialog, "关闭能力包")
     click(page, "智能体中心")
@@ -144,9 +146,9 @@ def execute(state, holder, trial):
                 if name == "recall"
                 else {}
             )
-            call = dict(
-                name=name, arguments=json.dumps(args), call_id=f"{identity}_{n}"
-            )
+            call = {
+                "name": name, "arguments": json.dumps(args), "call_id": f"{identity}_{n}"
+            }
         lab.original_chat(
             self, generation, "完成归档" if call is None else "正在核对。", call, stream
         )
@@ -191,7 +193,7 @@ def flow(state, page, out):
     picker.get_by_role("button", name=NAME).click()
     click(picker, "确定")
     page.get_by_label("选择附件").set_input_files(
-        dict(name="核对.txt", mimeType="text/plain", buffer=b"monthly report")
+        {"name": "核对.txt", "mimeType": "text/plain", "buffer": b"monthly report"}
     )
     expect(page.get_by_role("button", name="移除 核对.txt")).to_be_enabled()
     page.get_by_test_id("message").fill("核对文件和个人记忆。")

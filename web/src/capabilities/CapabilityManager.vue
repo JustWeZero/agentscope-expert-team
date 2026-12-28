@@ -1,26 +1,54 @@
 <script setup>
-import { Package, RefreshCw, X } from 'lucide-vue-next'
-import { ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
+import { BookOpen, FileJson, Download, Github, Package, RefreshCw, Search, Server, Upload, X } from 'lucide-vue-next'
+import McpConfig from './McpConfig.vue'
+import { endpointError } from './mcpConfig'
+import ToolPicker from './ToolPicker.vue'
+import SkillImport from './SkillImport.vue'
 
-const props = defineProps({ request: Function, disabled: Boolean })
+const props = defineProps({ space: Object, request: Function, disabled: Boolean })
 const emit = defineEmits(['expired'])
 const base = 'settings/capabilities'
 const dialog = ref()
 const packages = ref(null)
-const method = ref('bundle')
-const file = ref(null)
+const shared = computed(() => props.space?.kind === 'public')
+const owned = computed(() => packages.value?.filter(item => item.can_manage !== false) || [])
+const query = ref('')
+const view = ref('installed')
+const refreshing = ref(null)
 const endpoint = ref('')
 const label = ref('')
-const credential = ref('')
+const origin = computed(() => endpointError(endpoint.value) ? '' : new URL(endpoint.value).origin)
+const credentialNames = ref({})
 const preview = ref(null)
-const refreshing = ref(null)
-const selected = ref([])
 const pending = ref(false)
 const error = ref('')
 const notice = ref('')
+const visible = computed(() => {
+  const term = query.value.trim().toLowerCase()
+  if (!term) return packages.value
+  const matches = value => value?.toLowerCase().includes(term)
+  return packages.value.filter(item =>
+    [item.name, item.endpoint, item.owner_id, item.skill_source?.repository].some(matches) ||
+    [...item.tools, ...item.skills].some(entry => matches(entry.name) || matches(entry.description)))
+})
+const duplicate = computed(() => !refreshing.value && owned.value.some(item =>
+  item.name === label.value.trim()))
+const included = computed(() => preview.value?.tools.filter(tool => tool.include) || [])
 
 async function load() {
   packages.value = (await props.request(base)).packages
+}
+
+function reset(next, item = null) {
+  view.value = next
+  refreshing.value = item
+  endpoint.value = item?.endpoint || ''
+  label.value = item?.name || ''
+  credentialNames.value = item?.credential_variable ? { [origin.value]: item.credential_variable } : {}
+  preview.value = null
+  query.value = error.value = notice.value = ''
+  dialog.value?.scrollTo(0, 0)
 }
 
 async function run(work) {
@@ -35,90 +63,107 @@ async function run(work) {
       emit('expired')
       return
     }
-    if (['package_changed', 'not_found', 'source_changed'].includes(e.code)) preview.value = null
-    error.value = e.message || '暂时无法处理能力包。'
+    if (['package_changed', 'not_found'].includes(e.code)) {
+      reset('installed')
+      packages.value = null
+    }
+    if (e.code === 'source_changed') preview.value = null
+    error.value = e.name === 'TimeoutError' ? '请求超时，请重新加载列表确认安装状态。' : e.message || '暂时无法处理能力包。'
+    await nextTick()
+    dialog.value?.scrollTo(0, 0)
   } finally {
     pending.value = false
   }
 }
 
-function resetForm(item = null) {
-  refreshing.value = item
-  method.value = item?.endpoint ? 'remote' : 'bundle'
-  endpoint.value = item?.endpoint || ''
-  label.value = item?.name || ''
-  credential.value = item?.credential_variable || ''
-  preview.value = file.value = null
-  selected.value = []
-}
-
 function open() {
   packages.value = null
-  resetForm()
+  reset('installed')
   dialog.value.showModal()
   run(load)
 }
 
-function choose(next) {
-  method.value = next
-  preview.value = file.value = null
+function choose(server) {
+  reset('remote')
+  label.value = server.name
+  endpoint.value = server.endpoint
 }
 
-async function content() {
-  if (!file.value || file.value.size > 256 * 1024) throw new Error('请选择不超过 256 KiB 的离线能力包。')
-  const bytes = new Uint8Array(await file.value.arrayBuffer())
-  let raw = ''
-  for (let offset = 0; offset < bytes.length; offset += 8192) {
-    raw += String.fromCharCode(...bytes.subarray(offset, offset + 8192))
-  }
-  return btoa(raw)
+function switchSource(next) {
+  if (next !== view.value) reset(next, refreshing.value)
+}
+
+function download(item, archive) {
+  run(async () => {
+    const path = base + '/skills/' + item.package_id + '/archive?digest=' + archive.digest
+    const blob = await props.request(path, null, null, 'GET', { as: 'blob' })
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(blob)
+    link.download = item.name + '.zip'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+  })
+}
+
+async function skillInstalled(items) {
+  reset('installed')
+  packages.value = null
+  await load()
+  notice.value = items.length === 1
+    ? '已安装并发布 Skill “' + items[0].name + '”。可在智能体中心选用。'
+    : '已安装并发布 ' + items.length + ' 个 Skill。可在智能体中心选用。'
 }
 
 function inspectSource() {
   preview.value = null
   run(async () => {
-    const body = method.value === 'bundle' ? { content: await content() } : { endpoint: endpoint.value.trim() }
-    preview.value = await props.request(base + '/preview/' + method.value, body)
-    if (method.value === 'remote') {
-      const prior = refreshing.value?.tools || []
-      selected.value = preview.value.tools.map(tool => {
+    const address = endpoint.value.trim()
+    const problem = endpointError(address)
+    if (problem) throw new Error(problem)
+    const result = await props.request(base + '/preview/remote', { endpoint: address })
+    const prior = refreshing.value?.tools || []
+    preview.value = {
+      fingerprint: result.fingerprint,
+      tools: result.tools.map(tool => {
         const current = prior.find(item => item.name === tool.name)
         return {
-          name: tool.name, description: tool.description, include: !prior.length || !!current,
+          ...tool, include: prior.length ? !!current : result.tools.length <= 32,
           fields: current?.fields.join(', ') || '', load: current?.load || 'lazy',
         }
-      })
+      }),
     }
   })
+}
+
+function selection(tool) {
+  const fields = tool.fields.split(/[,，]/).map(value => value.trim()).filter(Boolean)
+  if (fields.length > 16 || fields.some(name => !/^[A-Za-z0-9_-]{1,64}$/.test(name)) || new Set(fields).size !== fields.length) {
+    throw new Error(tool.name + ' 最多允许 16 个不同的字段，每个字段限 1 至 64 个字母、数字、下划线或短横线。')
+  }
+  return { name: tool.name, load: tool.load, fields }
 }
 
 function install() {
   run(async () => {
     const { fingerprint } = preview.value
-    const body = method.value === 'bundle'
-      ? { content: await content(), fingerprint }
-      : {
-        name: label.value.trim(), endpoint: endpoint.value.trim(), fingerprint,
-        credential_variable: credential.value.trim() || null,
-        selected: selected.value.filter(tool => tool.include).map(tool => ({
-          name: tool.name, load: tool.load,
-          fields: tool.fields.split(',').map(value => value.trim()).filter(Boolean),
-        })),
-      }
-    if (refreshing.value) {
-      await props.request(
-        base + '/' + refreshing.value.package_id + '/' + method.value + '?revision=' + refreshing.value.revision,
-        body, null, 'PUT',
-      )
-      resetForm()
-      await load()
-      notice.value = '已刷新。请发布版本后使用。'
-    } else {
-      await props.request(base + '/' + method.value, body)
-      resetForm()
-      await load()
-      notice.value = '已安装能力包。'
+    const body = {
+      name: label.value.trim(), endpoint: endpoint.value.trim(), fingerprint,
+      credential_variable: credentialNames.value[origin.value]?.trim() || null,
+      selected: included.value.map(selection),
     }
+    const item = refreshing.value
+    if (item) {
+      const updated = await props.request(
+        base + '/' + item.package_id + '/' + view.value + '?revision=' + item.revision, body, null, 'PUT',
+      )
+      reset('installed')
+      notice.value = updated.revision === item.revision ? '能力包内容没有变化。' : '已刷新。请发布新版本后使用。'
+    } else {
+      await props.request(base + '/' + view.value, body)
+      reset('installed')
+      notice.value = '已安装能力包。发布后即可在智能体中选用。'
+    }
+    await load()
   })
 }
 
@@ -151,101 +196,239 @@ function remove(item) {
 </script>
 
 <template>
-  <div>
-    <button type="button" class="trigger" :disabled="disabled" @click="open"><Package />个人能力包</button>
-    <dialog ref="dialog" aria-labelledby="packages-title" @close="resetForm()" @cancel="pending && $event.preventDefault()">
+  <button type="button" class="space" :disabled="disabled" @click="open"><Package />个人能力包</button>
+  <Teleport to="body">
+    <dialog ref="dialog" aria-labelledby="packages-title" @close="reset('installed')" @cancel="pending && $event.preventDefault()">
       <header>
         <h2 id="packages-title">个人能力包</h2>
         <button type="button" aria-label="关闭能力包" :disabled="pending" @click="dialog.close()"><X /></button>
       </header>
+      <p class="scope">{{ shared ? '公共空间 · 发布的 Skill 和 MCP 服务可供本空间所有成员使用。'
+        : (space?.kind === 'personal' ? '个人空间' : '当前空间') + ' · 仅自己可用。' }}</p>
       <p v-if="error" role="alert" class="error">{{ error }}</p>
-      <p v-if="notice" role="status">{{ notice }}</p>
-      <p v-if="!packages && pending" role="status">正在加载能力包…</p>
-      <section v-if="packages" aria-label="已安装能力包">
-        <p v-if="!packages.length">尚未安装能力包。</p>
-        <ul v-else class="packages">
-          <li v-for="item in packages" :key="item.package_id">
-            <div class="row">
-              <strong>{{ item.name }}</strong>
-              <span>{{ item.enabled ? (item.active_version ? '版本 ' + item.active_version : '待发布') : '已停用' }}</span>
-            </div>
-            <div class="row mcp-actions">
-              <button type="button" :disabled="pending || !item.enabled" @click="publish(item)">发布</button>
-              <button type="button" :disabled="pending" @click="toggle(item)">{{ item.enabled ? '停用' : '启用' }}</button>
-              <button type="button" :disabled="pending" @click="resetForm(item)"><RefreshCw />刷新</button>
-              <button type="button" :disabled="pending" @click="remove(item)">移除</button>
-            </div>
-          </li>
-        </ul>
-      </section>
-      <section aria-label="导入能力包">
-        <header>
-          <h3>{{ refreshing ? '刷新 ' + refreshing.name : '导入能力包' }}</h3>
-          <button v-if="refreshing" type="button" :disabled="pending" @click="resetForm()">取消刷新</button>
-        </header>
-        <nav aria-label="导入来源">
-          <button type="button" :aria-pressed="method === 'bundle'" :disabled="pending" @click="choose('bundle')">离线包</button>
-          <button type="button" :aria-pressed="method === 'remote'" :disabled="pending" @click="choose('remote')">MCP 服务</button>
+      <p v-if="notice" role="status" class="success">{{ notice }}</p>
+      <template v-if="!packages">
+        <p v-if="pending" role="status" class="empty">正在加载能力包…</p>
+        <button v-else @click="run(load)">重新加载</button>
+      </template>
+      <template v-else>
+        <div v-if="refreshing" class="refresh">
+          <strong>刷新 {{ refreshing.name }}</strong>
+          <button :disabled="pending" @click="reset('installed')">取消刷新</button>
+        </div>
+        <nav aria-label="能力包管理">
+          <template v-if="!refreshing">
+            <button :aria-pressed="view === 'installed'" :disabled="pending" @click="switchSource('installed')">
+              <Package />已安装 {{ packages.length }}
+            </button>
+            <button :aria-pressed="view === 'repository'" :disabled="pending" @click="switchSource('repository')">
+              <Github />仓库
+            </button>
+            <button :aria-pressed="view === 'zip'" :disabled="pending" @click="switchSource('zip')">
+              <Upload />从 ZIP 安装
+            </button>
+          </template>
+          <button :aria-pressed="view === 'remote' || view === 'json'" :disabled="pending"
+            @click="switchSource('remote')"><Server />MCP 服务</button>
         </nav>
-        <form @submit.prevent="inspectSource">
-          <label v-if="method === 'bundle'">ZIP 文件
-            <input type="file" accept=".zip,application/zip" required :disabled="pending" @change="file = $event.target.files[0]; preview = null" />
-          </label>
-          <label v-else>已登记的 MCP 地址
-            <input v-model="endpoint" type="url" placeholder="http://127.0.0.1:8765/mcp" required :disabled="pending" @input="preview = null" />
-          </label>
-          <button type="submit" :disabled="pending">预览</button>
-        </form>
-        <form v-if="preview" @submit.prevent="install">
-          <template v-if="method === 'bundle'">
-            <strong>{{ preview.name }}</strong>
-            <p v-for="tool in preview.tools" :key="'tool ' + tool.name">{{ tool.name }} · {{ tool.description }}</p>
-            <p v-for="skill in preview.skills" :key="'skill ' + skill.name">{{ skill.name }} · {{ skill.description }}</p>
-          </template>
+        <p v-if="!packages.length && view === 'installed'" class="empty">
+          还没有可用的 Skill 或 MCP 服务。可从 GitHub 仓库或 ZIP 文件安装 Skill。
+        </p>
+        <section v-if="view === 'installed'" aria-label="已安装能力包">
+          <div v-if="packages.length" class="search">
+            <Search /><input v-model="query" type="search" aria-label="搜索能力包" placeholder="搜索 Skill、说明、MCP 工具或安装者" />
+          </div>
+          <p v-if="packages.length && !visible.length" class="empty">未找到匹配的能力包。</p>
+          <ul v-else>
+            <li v-for="item in visible" :key="item.package_id">
+              <div class="heading">
+                <component :is="item.endpoint ? Server : BookOpen" />
+                <strong>{{ item.name }}</strong>
+                <span class="badge" :class="{ off: !item.enabled, draft: item.enabled && !item.active_version }">
+                  {{ item.enabled ? (item.active_version ? '版本 ' + item.active_version : '待发布') : '已停用' }}
+                </span>
+              </div>
+              <p class="sub">
+                {{ item.can_manage === false ? '成员 #' + item.owner_id + ' 发布' : '我安装的' }}
+                <span v-if="item.shared" class="shared"> · 空间共享</span>
+                <span v-if="item.endpoint"> · {{ item.endpoint }}</span>
+                <span v-else-if="item.skill_source === 'zip'"> · Skill ZIP</span>
+                <span v-else-if="item.skill_source" :title="item.skill_source.path">
+                  · GitHub · {{ item.skill_source.repository }} @ {{ item.skill_source.commit.slice(0, 8) }}
+                </span>
+                <span v-else> · 历史能力包</span>
+              </p>
+              <div v-for="skill in item.skills" :key="skill.fingerprint" class="skill">
+                <strong v-if="!item.skill_source">{{ skill.name }}</strong>
+                <span>Skill · {{ skill.load === 'lazy' ? '按需' : '预加载' }}</span>
+                <p>{{ skill.description }}</p>
+                <div v-if="skill.archive" class="files">
+                  <span>{{ skill.archive.files }} 个文件 · {{ Math.ceil(skill.archive.size / 1024) }} KiB</span>
+                  <button v-if="item.active_version" :disabled="pending" @click="download(item, skill.archive)">
+                    <Download />下载 Skill ZIP
+                  </button>
+                </div>
+              </div>
+              <details v-if="item.tools.length">
+                <summary>{{ item.tools.length }} 个 MCP 工具</summary>
+                <p v-for="entry in item.tools" :key="entry.fingerprint">
+                  <strong>{{ entry.name }}</strong> · {{ entry.load === 'lazy' ? '按需' : '预加载' }}
+                  <span v-if="entry.fields"> · 返回字段 {{ entry.fields.join('、') || '无' }}</span>
+                  <span class="sub">{{ entry.description }}</span>
+                </p>
+              </details>
+              <div v-if="item.can_manage !== false" class="actions">
+                <button v-if="item.enabled && !item.active_version" class="solid" :disabled="pending" @click="publish(item)">发布</button>
+                <button :disabled="pending" @click="toggle(item)">{{ item.enabled ? '停用' : '启用' }}</button>
+                <button v-if="item.endpoint && !item.skills.length" :disabled="pending" @click="reset('remote', item)">
+                  <RefreshCw />刷新
+                </button>
+                <button class="danger" :disabled="pending" @click="remove(item)">移除</button>
+              </div>
+              <template v-else>
+                <p class="sub">可在智能体中心选用，由安装者管理。</p>
+                <p v-if="item.requires_credential" class="sub">使用前请向发布者确认变量名，并配置自己的主机授权。</p>
+              </template>
+            </li>
+          </ul>
+        </section>
+        <SkillImport v-else-if="view === 'repository' || view === 'zip'" :key="view" :zip="view === 'zip'"
+          :request="request" :run="run" :after-install="skillInstalled" :disabled="pending"
+          :packages="owned" :shared="shared" @edit="error = ''" />
+        <section v-else aria-label="导入能力包">
+          <div class="method">
+            <strong>{{ view === 'json' ? '从配置导入' : 'Streamable HTTP' }}</strong>
+            <button v-if="!refreshing" :disabled="pending" @click="reset(view === 'json' ? 'remote' : 'json')">
+              <FileJson />{{ view === 'json' ? '手动填写' : '导入 JSON' }}
+            </button>
+          </div>
+          <McpConfig v-if="view === 'json'" :packages="owned" :disabled="pending" @choose="choose" />
           <template v-else>
-            <label>包名称<input v-model="label" required maxlength="60" :disabled="!!refreshing || pending" /></label>
-            <label>凭据变量名称（可选）<input v-model="credential" pattern="[A-Z_][A-Z0-9_]{0,63}" maxlength="64" :disabled="pending" /></label>
-            <fieldset v-for="tool in selected" :key="tool.name" :disabled="pending">
-              <legend><label class="row"><input v-model="tool.include" type="checkbox" />{{ tool.name }}</label></legend>
-              <p>{{ tool.description }}</p>
-              <label>加载方式
-                <select v-model="tool.load" :disabled="!tool.include">
-                  <option value="lazy">按需</option><option value="preload">预加载</option>
-                </select>
+            <form @submit.prevent="preview ? install() : inspectSource()">
+              <label>已登记的 MCP 地址
+                <input v-model="endpoint" type="url" placeholder="https://tools.example.com/mcp" required
+                  maxlength="1024" :disabled="pending" @input="preview = null; error = ''" />
               </label>
-              <label>允许返回的字段
-                <input v-model="tool.fields" :disabled="!tool.include" placeholder="status, number" />
-              </label>
-            </fieldset>
+              <p class="sub">请使用管理员已登记的地址。预览只读取工具定义，不执行工具。</p>
+              <div class="pair">
+                <label>包名称<input v-model="label" :required="!!preview" maxlength="60" placeholder="例如，订单查询" :disabled="!!refreshing || pending" /></label>
+                <label>凭据变量名称（可选）
+                  <input v-model="credentialNames[origin]" pattern="[A-Z_][A-Z0-9_]{0,63}" maxlength="64"
+                    :disabled="pending || !origin" placeholder="SERVICE_TOKEN" autocomplete="off" />
+                </label>
+              </div>
+              <p class="sub">需要鉴权时，填写已授权给该主机的运行变量名。请勿粘贴密钥。</p>
+              <footer v-if="!preview">
+                <button class="solid" :disabled="pending">{{ pending ? '正在预览…' : '预览' }}</button>
+              </footer>
+              <ToolPicker v-else :tools="preview.tools" :disabled="pending" :count="included.length" />
+              <p v-if="duplicate" role="alert" class="error">
+                已有同名能力包，请更改包名称，或在已安装列表中刷新。
+              </p>
+              <footer v-if="preview">
+                <button type="button" :disabled="pending" @click="preview = null; error = ''">返回修改</button>
+                <button class="solid" :disabled="pending || duplicate ||
+                  (view === 'remote' && (!label.trim() || !included.length || included.length > 32))">
+                  {{ refreshing ? '保存刷新' : '安装能力包' }}
+                </button>
+              </footer>
+            </form>
           </template>
-          <button type="submit" class="primary" :disabled="pending || (method === 'remote' && !selected.some(tool => tool.include))">
-            {{ refreshing ? '保存刷新' : '安装能力包' }}
-          </button>
-        </form>
-      </section>
+        </section>
+      </template>
     </dialog>
-  </div>
+  </Teleport>
 </template>
 
 <style scoped>
-.trigger, .row, header { display: flex; align-items: center; gap: 8px; }
-.trigger { justify-content: flex-start; width: 100%; }
-svg { width: 17px; height: 17px; }
-dialog { width: min(620px, calc(100vw - 28px)); max-height: calc(100dvh - 32px); padding: 20px; color: #15343b; border: 1px solid #c7d9da; border-radius: 14px; box-shadow: 0 22px 60px #15343b38; }
+dialog {
+  width: min(680px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 24px;
+  border: 0;
+  border-radius: 18px;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  box-shadow: 0 16px 68px #082f3045;
+}
 dialog::backdrop { background: #0b282d61; }
-header { justify-content: space-between; }
-dialog header h2 { margin: 0; font-size: 1.2rem; font-weight: 650; color: #15343b; }
-h3 { margin: 8px 0; font-size: 1rem; }
-section { margin-top: 12px; }
-nav { display: flex; gap: 6px; border-bottom: 1px solid #d7e4e4; padding-bottom: 6px; margin-bottom: 8px; }
-nav button[aria-pressed="true"], .primary { background: #17605f; color: #fff; border-color: #17605f; }
-.packages { padding: 0; list-style: none; }
-.packages li, fieldset { border: 1px solid #d7e4e4; border-radius: 8px; padding: 8px; margin: 6px 0; }
-.packages strong { flex: 1; overflow-wrap: anywhere; }
-.mcp-actions { flex-wrap: wrap; margin-top: 4px; }
-form { display: grid; gap: 6px; }
-form + form { margin-top: 10px; }
-label { display: grid; gap: 4px; }
-input:not([type="checkbox"]), select { width: 100%; min-width: 0; padding: 5px; border: 1px solid #c7d9da; border-radius: 6px; font: inherit; }
-.error { color: #a0222d; }
+header, nav, .method, .refresh, .heading, .actions, footer { display: flex; align-items: center; gap: 8px; }
+header, .method, .refresh { justify-content: space-between; }
+h2 { margin: 0; font-size: 20px; }
+dialog button { flex: none; gap: 6px; min-height: 36px; padding: 6px 12px; border-radius: 8px; }
+dialog svg { width: 16px; height: 16px; }
+header button { width: 36px; padding: 0; }
+button:enabled:hover { background: #edf5f2; color: var(--accent); }
+button:disabled { cursor: default; opacity: .55; }
+.solid { color: white; background: var(--accent); font-weight: 600; }
+.solid:enabled:hover { color: white; background: #005c50; }
+.danger { color: #a63227; margin-left: auto; }
+.danger:enabled:hover { color: #902619; background: #fff1ed; }
+.success { margin-top: 10px; color: var(--accent); }
+.scope { font-size: 13px; color: var(--secondary); margin-top: 4px; }
+.shared { color: var(--accent); }
+.skill { margin-top: 10px; padding: 10px 12px; background: #f4f8f7; border-radius: 8px; }
+.skill span { color: var(--accent); font-size: 13px; }
+.skill strong { margin-right: 8px; }
+.skill p { margin-top: 3px; white-space: pre-line; }
+nav, .refresh { margin: 16px 0; }
+nav { background: #edf5f2; padding: 4px; border-radius: 10px; gap: 4px; }
+nav button { flex: 1 0 auto; min-height: 32px; padding-inline: 8px; color: var(--secondary); white-space: nowrap; }
+nav button[aria-pressed=true] { color: var(--accent); background: white; font-weight: 600; box-shadow: 0 1px 4px #15343b1a; }
+section { max-width: none; }
+.empty { text-align: center; padding: 12px 0 20px; color: var(--secondary); }
+.search { position: relative; color: var(--secondary); }
+.search svg { position: absolute; left: 12px; top: 11px; }
+.search input { padding-left: 36px; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { padding: 14px; border: 1px solid #dfe8e6; border-radius: 12px; }
+li { margin-top: 12px; }
+.heading strong { flex: 1; font-size: 15px; }
+.heading svg, .method button, .refresh button { color: var(--accent); }
+.badge { border-radius: 6px; padding: 3px 8px; background: #e3f5ee; color: #01644f; font-size: 12px; }
+.off { background: #f0f3f3; color: var(--secondary); }
+.draft { background: #fff3df; color: #91510b; }
+.sub { display: block; margin-top: 5px; font-size: 13px; color: var(--secondary); }
+details, details p { margin-top: 8px; }
+summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+.actions { flex-wrap: wrap; padding-top: 10px; margin-top: 12px; border-top: 1px solid #edf2f1; }
+.actions button { min-height: 32px; padding: 5px 10px; }
+.method { margin-bottom: 12px; }
+.method button { border: 1px solid var(--border); }
+form { margin: 0; }
+.pair, footer { margin-top: 16px; }
+footer { justify-content: flex-end; }
+footer .solid { padding-inline: 20px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+label { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); margin: 0; gap: 6px; font-size: 14px; }
+input {
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 400;
+  color: #142b30;
+}
+input::placeholder { font-size: 14px; }
+input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px #06756418; }
+input:disabled { color: var(--secondary); background: #f3f7f6; }
+.files { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: 6px; }
+.files button { color: var(--accent); min-height: 30px; font-size: 13px; padding: 3px 6px; }
+@media (max-width: 620px) {
+  nav { flex-wrap: wrap; }
+  nav button { flex-basis: 40%; }
+}
+@media (max-width: 480px) {
+  dialog { padding: 16px; }
+  nav button { padding-inline: 3px; font-size: 13px; }
+  nav svg, .actions svg { display: none; }
+  .pair { grid-template-columns: minmax(0, 1fr); }
+  .actions { gap: 2px; }
+  .actions button { padding-inline: 6px; }
+  .method button { padding-inline: 6px; }
+}
 </style>

@@ -16,12 +16,7 @@ from contracts.tools.native import SPECS
 
 def verify(state):
     user = state.user
-    offline = integration.bundle()
-    preview = post(user, BASE + "/preview/bundle", offline)
-    package = post(
-        user, BASE + "/bundle", offline | {"fingerprint": preview["fingerprint"]}, 201
-    )
-    post(user, BASE + "/" + package["package_id"] + "/publish", {"revision": 1})
+    integration.install_skill(user)
 
     def choices():
         response = user.get("agents")
@@ -47,7 +42,7 @@ def verify(state):
     external = post(
         user,
         "agents",
-        dict(kind="external", name="查询员", connection=connection.ref.model_dump()),
+        {"kind": "external", "name": "查询员", "connection": connection.ref.model_dump()},
         201,
         headers={"Idempotency-Key": uuid4().hex},
     )
@@ -59,13 +54,13 @@ def verify(state):
     (remote,) = [t for t in result.tools if isinstance(t.ref, ToolRef)]
     assert len(result.skills) == 1 and isinstance(result.skills[0].ref, SkillRef)
     (writer,) = [item for item in result.tools if item.ref.name == "file_edit"]
-    body = dict(
-        kind="native",
-        name="资料核验",
-        model=result.models[0].ref.model_dump(),
-        tools=[writer.ref.model_dump(), remote.ref.model_dump()],
-        skills=[result.skills[0].ref.model_dump()],
-    )
+    body = {
+        "kind": "native",
+        "name": "资料核验",
+        "model": result.models[0].ref.model_dump(),
+        "tools": [writer.ref.model_dump(), remote.ref.model_dump()],
+        "skills": [result.skills[0].ref.model_dump()],
+    }
     made = post(user, "agents", body, 201, headers={"Idempotency-Key": uuid4().hex})
     path = "agents/" + made["id"] + "/draft"
     summary = user.get(path).json()["permissions"]

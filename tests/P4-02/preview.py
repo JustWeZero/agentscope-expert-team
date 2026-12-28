@@ -45,7 +45,7 @@ def measure(page, button, methods, calls):
             const dialog = button.closest('dialog')
             const observer = new MutationObserver(() => {
                 const checkbox = dialog.querySelector('input[type=checkbox]')
-                if (!button.disabled && checkbox?.checked && checkbox.getClientRects().length) {
+                if (checkbox?.checked && !checkbox.matches(":disabled") && checkbox.getClientRects().length) {
                     window.measurement = performance.now() - start
                     observer.disconnect()
                 }
@@ -94,7 +94,11 @@ def run():
         dialog.get_by_role("button", name="MCP 服务", exact=True).click()
         dialog.get_by_label("已登记的 MCP 地址").fill(remote)
         button = dialog.get_by_role("button", name="预览", exact=True)
-        cold, *warm = [measure(page, button, methods, calls) for _ in range(6)]
+        cold = measure(page, button, methods, calls)
+        warm = []
+        for _ in range(5):
+            dialog.get_by_role("button", name="返回修改", exact=True).click()
+            warm.append(measure(page, button, methods, calls))
         browser.close()
         record("summary", first_ms=round(cold, 2), repeat_count=len(warm),
                median_ms=round(median(warm), 2), range_ms=[round(min(warm), 2), round(max(warm), 2)],

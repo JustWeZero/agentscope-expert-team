@@ -1,4 +1,4 @@
-"""Personal capability packages, immutable releases and expert pins."""
+"""Workspace capability packages, immutable releases and expert pins."""
 
 from dataclasses import dataclass, replace
 
@@ -53,15 +53,51 @@ _COLUMNS = "package_id,revision,enabled,active_version,draft"
 
 
 def inventory(db: Connection, scope: Scope) -> list[dict]:
+    db.execute("SELECT sync_public_capabilities()")
     rows = db.execute(
-        f"""SELECT {_COLUMNS} FROM capability_package
-            WHERE scope_id=%s AND removed_at IS NULL ORDER BY name,package_id""",
+        """SELECT p.package_id,p.revision,p.enabled,p.active_version,
+                  CASE WHEN p.publisher_scope_id IS NULL THEN p.draft ELSE r.manifest END,
+                  p.publisher_scope_id IS NULL, m.principal_id,
+                  w.kind='public' AND r.version IS NOT NULL AND NOT r.drifted
+           FROM capability_package p
+           JOIN identity_membership m ON m.scope_id=coalesce(p.publisher_scope_id,p.scope_id)
+           JOIN workspace w USING(org_id,workspace_id)
+           LEFT JOIN capability_release r
+             ON (r.scope_id,r.package_id,r.version)=(p.scope_id,p.package_id,p.active_version)
+           WHERE p.scope_id=%s AND p.removed_at IS NULL AND NOT p.space_pin
+             AND (p.publisher_scope_id IS NULL OR
+                  (p.enabled AND m.enabled AND w.kind='public' AND NOT r.drifted))
+           ORDER BY p.name,p.package_id""",
         (scope.scope_id,),
     ).fetchall()
-    return [_metadata(row) for row in rows]
+    items = []
+    for *row, own, owner, shared in rows:
+        item = _metadata(row)
+        if not own:
+            item["requires_credential"] = bool(item["credential_variable"])
+            item["credential_variable"] = None
+        items.append(dict(item, can_manage=own, owner_id=str(owner), shared=shared))
+    return items
 
 
-def install(db: Connection, scope: Scope, manifest: Manifest) -> dict:
+def archive(db: Connection, scope: Scope, package_id: int, digest: str) -> bytes:
+    row = db.execute(
+        """SELECT a.content FROM skill_archive a
+           JOIN capability_package p ON (coalesce(p.publisher_scope_id,p.scope_id),p.package_id)
+               =(a.scope_id,a.package_id)
+           JOIN capability_release r
+             ON (r.scope_id,r.package_id,r.version)=(p.scope_id,p.package_id,p.active_version)
+           WHERE (p.scope_id,p.package_id,a.digest)=(%s,%s,%s)
+             AND p.enabled AND p.removed_at IS NULL AND NOT r.drifted
+             AND r.manifest #>> '{skills,0,archive,digest}'=%s""",
+        (scope.scope_id, package_id, bytes.fromhex(digest), digest),
+    ).fetchone()
+    if not row:
+        raise CapabilityDenied("skill archive unavailable")
+    return row[0]
+
+
+def install(db: Connection, scope: Scope, manifest: Manifest, content: bytes | None = None) -> dict:
     try:
         row = db.execute(
             f"""INSERT INTO capability_package(scope_id,name,draft)
@@ -70,13 +106,20 @@ def install(db: Connection, scope: Scope, manifest: Manifest) -> dict:
         ).fetchone()
     except errors.UniqueViolation:
         raise Rejected(409, "duplicate_package", "当前工作空间已有同名个人包。") from None
+    if content is not None:
+        db.execute(
+            """INSERT INTO skill_archive(scope_id,package_id,digest,content)
+               VALUES (%s,%s,%s,%s)""",
+            (scope.scope_id, row[0], bytes.fromhex(manifest.skills[0].archive.digest), content),
+        )
     return _metadata(row)
 
 
 def _lock(db: Connection, scope: Scope, package_id: int, revision: int):
     row = db.execute(
         f"""SELECT {_COLUMNS} FROM capability_package
-            WHERE scope_id=%s AND package_id=%s AND removed_at IS NULL FOR UPDATE""",
+            WHERE scope_id=%s AND package_id=%s AND publisher_scope_id IS NULL
+              AND removed_at IS NULL FOR UPDATE""",
         (scope.scope_id, package_id),
     ).fetchone()
     if not row:
@@ -256,6 +299,8 @@ def catalog(db: Connection, scope: Scope, tool_refs: tuple[ToolRef, ...], skill_
         except CapabilityDenied:
             continue
         item = {"ref": ref.model_dump(), "description": entry.description, "load": entry.load}
+        if entry.archive and entry.archive.files > 1:
+            item["has_files"] = True
         if entry.load == "preload":
             item["text"] = entry.text
         skills.append(item)
