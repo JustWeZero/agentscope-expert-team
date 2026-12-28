@@ -16,6 +16,7 @@ GRANT UPDATE (title) ON conversation TO aet_tasks;
 GRANT EXECUTE ON FUNCTION erase_conversation(bigint,bigint) TO aet_tasks;
 
 GRANT SELECT ON context_capacity, context_calls TO aet_tasks;
+GRANT SELECT ON visible_exchange TO aet_tasks;
 
 -- 0015
 GRANT SELECT ON tool_activity TO aet_tasks;

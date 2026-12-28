@@ -10,7 +10,7 @@ const fmt = n => n == null ? '未知' : n.toLocaleString('en-US')
 
 <template>
   <div data-testid="context" class="meter" :class="{ full: percent >= 70 }"
-    title="占用按最近一次成功答复的输入与输出计算。累计为供应商已报告的用量，含摘要生成。续问时达到窗口 70% 自动压缩历史，保留原文。">
+    title="占用按最近一次成功答复的输入与输出计算。累计为供应商已报告的用量。输入达到 40% 后后台整理历史，60% 优先处理，70% 可在推理前压缩。原文保留。">
     <span class="window">
       <svg aria-hidden="true" viewBox="0 0 20 20">
         <circle cx="10" cy="10" r="8" stroke="#dfeae6" />

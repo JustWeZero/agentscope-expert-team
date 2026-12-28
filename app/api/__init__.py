@@ -24,7 +24,7 @@ from pydantic import (
 from starlette.exceptions import HTTPException
 
 from app import events as subscription
-from app import identity, members, preferences
+from app import identity, members, preferences, search
 from app.api import models
 from app.goals import api as goals_api
 from app.identity import Rejected, registration, tokens
@@ -503,6 +503,12 @@ def task_session(request: Request, *allowed_query: str):
 def conversations(request: Request):
     with task_session(request) as (db, s):
         return queries.conversations(db, s)
+
+
+@app.post("/api/v1/search")
+def personal_search(request: Request, body: search.Query):
+    with task_session(request) as (db, scope):
+        return search.find(db, scope, body)
 
 
 @app.get("/api/v1/conversations/{conversation_id}/instances")

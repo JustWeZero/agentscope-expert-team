@@ -159,12 +159,16 @@ async def generate(
     track_guidance = turn.instance_id is not None and prompt.final_draft is None
     if track_guidance:
         prompt = refresh_guidance(prompt)
-    prompt, cut = await prepare(prompt, turn.limit, measure, summarize)
+    prompt, cut = await prepare(
+        prompt, turn.limit, measure, summarize, background=turn.compact_later
+    )
     remember_summary(prompt, cut)
     if cut and track_guidance:
         refreshed = refresh_guidance(prompt)
         if refreshed.guides != prompt.guides:
-            prompt, cut = await prepare(refreshed, turn.limit, measure, summarize)
+            prompt, cut = await prepare(
+                refreshed, turn.limit, measure, summarize, background=turn.compact_later
+            )
             remember_summary(prompt, cut)
     if len(summaries) < len(sealed):
         raise Blocked("ledger_conflict")
