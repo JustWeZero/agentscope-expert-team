@@ -1,4 +1,4 @@
-"""Personal capability package previews, publication and lifecycle."""
+"""Workspace capability previews, publication and owner-managed lifecycle."""
 
 from contextlib import contextmanager
 from hashlib import sha256
@@ -6,6 +6,7 @@ from hashlib import sha256
 from fastapi import APIRouter, Request
 from pydantic import Field, ValidationError
 
+from app.api import skill_imports
 from app.gateway.mcp.transport import MCPUnavailable, session, tools
 from app.identity import Rejected
 from app.skills.packages import PACK_BYTES, Load, Manifest, Tool, load_package
@@ -158,4 +159,5 @@ def routes(connect, authenticate) -> APIRouter:
         with account(request) as (db, scope):
             capabilities.remove(db, scope, int(package_id), revision)
 
+    router.include_router(skill_imports.routes(account))
     return router

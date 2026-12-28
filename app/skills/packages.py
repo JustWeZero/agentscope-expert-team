@@ -59,8 +59,15 @@ class PackageHeader(Wire, frozen=True):
         return self
 
 
+class RepositorySource(Wire, frozen=True):
+    repository: str
+    commit: str
+    path: str
+
+
 class Manifest(PackageHeader):
     skills: tuple[Skill, ...] = Field(default=(), strict=False, max_length=32)
+    skill_source: Literal["zip"] | RepositorySource | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def usable(self):
@@ -72,6 +79,7 @@ class Manifest(PackageHeader):
 
     def metadata(self) -> dict:
         return {
+            **self.model_dump(include={"skill_source"}),
             "name": self.name,
             "endpoint": self.endpoint,
             "credential_variable": self.credential_variable,
