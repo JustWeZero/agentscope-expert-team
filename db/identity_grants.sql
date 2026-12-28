@@ -90,3 +90,4 @@ GRANT SELECT,INSERT,UPDATE(name,revision,draft,report,tried),DELETE ON mcp_conne
 GRANT SELECT,INSERT,UPDATE(disabled_at) ON mcp_publication TO aet_identity;
 GRANT SELECT,INSERT,UPDATE(response) ON mcp_receipt TO aet_identity;
 GRANT EXECUTE ON FUNCTION lock_mcp_publication(bigint,integer) TO aet_identity;
+GRANT EXECUTE ON FUNCTION bind_mcp_expert(bigint,bigint,integer,bigint) TO aet_identity;

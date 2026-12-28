@@ -27,7 +27,7 @@ export function reference(ref) {
   if (!ref.package_id && !ref.origin) return 'native:' + ref.name
   return JSON.stringify(ref.package_id
     ? [ref.package_id, ref.version, ref.name, ref.fingerprint]
-    : [ref.origin, ref.id, ref.version])
+    : ref.tool ? [ref.origin, ref.id, ref.version, ref.tool, ref.fingerprint] : [ref.origin, ref.id, ref.version])
 }
 
 export function findOption(options, ref) {

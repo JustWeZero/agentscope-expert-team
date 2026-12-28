@@ -1,0 +1,6 @@
+{"case": "G05-entry", "utc": "2026-12-28T09:21:13.696969+00:00", "mode": "simulate", "root": "1", "fields": [], "admission_ms": 226.988, "run_ms": 350.186, "cumulative_calls": 0, "model_posts": 0}
+{"case": "G05-entry", "utc": "2026-12-28T09:21:14.264267+00:00", "mode": "live", "root": "2", "fields": ["date"], "admission_ms": 213.291, "run_ms": 352.985, "cumulative_calls": 1, "model_posts": 0}
+{"case": "G05-entry", "utc": "2026-12-28T09:21:14.914244+00:00", "mode": "mention", "root": "3", "fields": ["date"], "admission_ms": 359.337, "run_ms": 290.684, "cumulative_calls": 2, "model_posts": 0}
+{"case": "G05-query", "utc": "2026-12-28T09:21:15.835511+00:00", "status": "PASS", "result": "stock-B-2026-12-01", "calls": 2, "other": 404, "deleted": 404}
+{"case": "G05-browser", "utc": "2026-12-28T09:20:50.035515+00:00", "first": 234.31, "repeat": [231.59, 229.58, 237.72, 236.6, 235.37], "median": 235.37, "business": 0}
+{"case": "G05-browser-result", "utc": "2026-12-28T09:20:52.197810+00:00", "root": "1", "continuation": false, "remote_cancel": false, "calls": 1}

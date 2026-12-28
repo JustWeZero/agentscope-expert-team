@@ -69,7 +69,7 @@ function pinGoal(value) {
   instance.value = undefined
   nextTick(() => input.value?.focus())
 }
-const single = computed(() => task.value?.mode === 'once')
+const single = computed(() => task.value?.mode === 'once' || (task.value && expert.value?.kind === 'external'))
 const draft = ref('')
 const settings = ref()
 const inbox = ref()
@@ -90,6 +90,7 @@ const parallel = computed(() => !!(unfinished.value && !single.value && task.val
 const paused = computed(() => unfinished.value && (!task.value.instance_id || single.value))
 const placeholder = computed(() => {
   if (loading.value) return '正在读取对话…'
+  if (expert.value?.kind === 'external') return '请用 JSON 对象填写本次工具参数…'
   if (!task.value) return '输入你的问题…'
   if (!expert.value) return '专家不可用，请新建对话'
   if (goal.value) return '输入新目标，可附上补充材料…'
@@ -727,7 +728,7 @@ onBeforeUnmount(() => {
           <label v-if="expert && !paused" class="effort" title="仅开放读取和计算，不会改写文件、记忆或创建待答问题">
             <input v-model="readOnly" type="checkbox" :disabled="!!(locked || pendingReceipt)" />本次只读
           </label>
-          <InstanceChoice v-if="!goal && expert && (!unfinished || (task.instance_id && !single))"
+          <InstanceChoice v-if="!goal && expert && expert.kind !== 'external' && (!unfinished || (task.instance_id && !single))"
             v-model="instance" :key="instanceContext" :running="unfinished"
             :conversation="task?.conversation_id" :current="task?.instance_id" :target="expert" :request="request"
             :disabled="!!(locked || pendingReceipt)" @expired="clearAccess" />
@@ -736,6 +737,7 @@ onBeforeUnmount(() => {
           <button type="button" class="insert" v-if="goal" :disabled="!!(locked || pendingReceipt)"
             @click="goal = undefined">另开目标 · 引用 {{ goal.sources.length }} 份成果 · 取消引用</button>
         </div>
+        <small v-if="expert?.capability && !paused">请用 JSON 对象填写参数 · {{ expert.capability.fields.join('、') }} · 仅执行一次</small>
         <textarea ref="input" aria-label="消息" data-testid="message" rows="2" v-model="draft" :readonly="!!locked"
           maxlength="32000" :placeholder="placeholder" @keydown="keydown" />
         <div class="controls">

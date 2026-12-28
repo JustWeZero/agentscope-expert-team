@@ -94,6 +94,12 @@ def targets(auth, user, selected=None):
                 "permissions": summary.model_dump(mode="json"),
             }
         )
+        if kind == "external":
+            from app.connectors.expert import preview as capability_preview
+
+            items[-1]["capability"] = capability_preview(
+                auth, user.scope, content.connection, bool(selected and selected.read_only)
+            )
         if selected is not None:
             items[-1]["has_tools"] = has_tools
         if (
@@ -127,6 +133,10 @@ def preview(db, auth, user, body):
     if (selected.mode == "supervisor") != (target["kind"] == "supervisor"):
         raise Rejected(409, "target_mismatch", "请按入口选择主管或专家。")
     sid = user.scope.scope_id
+    if target["kind"] == "external" and (
+        selected.conversation_id or selected.instance or selected.mode not in ("once", "mention")
+    ):
+        raise Rejected(409, "unsupported_action", "此工具只支持单次调用，请新建任务。")
     if selected.conversation_id:
         existing = db.execute(
             """SELECT c.entry_mode,t.resource_id,t.version FROM conversation c
@@ -149,7 +159,12 @@ def preview(db, auth, user, body):
         files.check(db, sid, selected, target["images"])
     permissions = target["permissions"]
     fields = []
-    if permissions["external_targets"]:
+    capability = target.get("capability")
+    if capability:
+        fields = capability["fields"]
+        if selected.attachments and "files" not in fields:
+            raise Rejected(409, "unsupported_attachment", "此工具不接收文件，请移除附件。")
+    elif permissions["external_targets"]:
         fields.extend(("instructions", "message"))
         if selected.conversation_id:
             fields.append("conversation_history")
@@ -166,6 +181,7 @@ def preview(db, auth, user, body):
         "recipients": permissions["recipients"],
         "writable": permissions["writable_objects"],
         "external_fields": fields,
+        **({"capability": capability} if capability else {}),
     }
 
 

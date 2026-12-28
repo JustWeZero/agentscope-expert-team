@@ -18,3 +18,5 @@ GRANT SELECT (scope_id, resource_id, version) ON model_binding TO aet_scheduler;
 GRANT SELECT (scope_id, task_id) ON step TO aet_scheduler;
 GRANT EXECUTE ON FUNCTION team_clock_status(bigint,bigint),team_expire(bigint,bigint) TO aet_scheduler;
 GRANT SELECT ON team_expiry_candidates TO aet_scheduler;
+GRANT SELECT ON execution_binding TO aet_scheduler;
+GRANT SELECT(scope_id,resource_id,version) ON mcp_expert TO aet_scheduler;

@@ -9,6 +9,7 @@ export function same(a, b) {
 }
 
 export function supports(mode, target) {
+  if (target.kind === 'external') return mode === 'once' || mode === 'mention'
   return (mode === 'supervisor') === (target.kind === 'supervisor')
 }
 

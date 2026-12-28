@@ -252,7 +252,7 @@ function release({ type, name, version }) {
             <span v-if="shared">空间草稿 · 仅管理员可见</span><span v-else-if="draft">仅本人可见</span><span v-else-if="item">{{ origins[item.origin] }} · 只读</span>
           </div>
         </div>
-        <TrialPanel :shared="shared" v-if="draft?.id && draft.kind === 'native'" :key="draft.id" :request="request"
+        <TrialPanel :shared="shared" v-if="draft?.id && draft.kind !== 'supervisor'" :key="draft.id" :request="request"
           :draft="draft" :disabled="!!pending || dirty || conflict" @expired="emit('expired')" />
         <Distribution v-if="!draft && !item && !shared" :request="request" :disabled="!!pending || !catalog"
           :space="space" @expired="emit('expired')" @changed="emit('changed'); perform('load', load)" />

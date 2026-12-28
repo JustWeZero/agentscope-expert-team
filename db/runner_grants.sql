@@ -101,3 +101,5 @@ GRANT EXECUTE ON FUNCTION mcp_access(bigint,bigint,bigint,boolean) TO aet_runner
 GRANT SELECT ON mcp_credential TO aet_runner;
 GRANT SELECT ON mcp_publication TO aet_runner;
 GRANT EXECUTE ON FUNCTION lock_mcp_publication(bigint,integer) TO aet_runner;
+GRANT SELECT ON mcp_expert,execution_binding TO aet_runner;
+GRANT SELECT,INSERT,UPDATE(response_hash) ON mcp_invocation TO aet_runner;

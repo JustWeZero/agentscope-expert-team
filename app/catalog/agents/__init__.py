@@ -92,7 +92,7 @@ def candidate_option(
         ref=ref,
         label=name,
         kind=kind,
-        tool_names=[tool.name for tool in content.tools],
+        tool_names=[content.connection.tool] if hasattr(content.connection, 'tool') else [tool.name for tool in content.tools],
         capabilities=list(dict.fromkeys(option.label for option in visible)),
         modalities=summary.modalities,
         writable_objects=summary.writable_objects,

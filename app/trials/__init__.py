@@ -49,6 +49,7 @@ class Approval:
     permissions: PermissionSummary
     fields: tuple[str, ...]
     fingerprint: bytes
+    capability: dict | None = None
 
 
 def _hash(value) -> bytes:
@@ -78,6 +79,18 @@ def _authorize(
         kind, head, content = agents._load(auth, user.scope.scope_id, agent)
     if head != revision:
         raise Rejected(409, "trial_stale", "草稿已变化，请按新版本另开试跑。")
+    if kind == "external":
+        from app.connectors.expert import preview
+
+        cap = preview(auth, user.scope, content.connection, read_only and mode == "live", workspace)
+        summary = PermissionSummary(modalities=["文本"])
+        fields = ()
+        if mode == "live":
+            summary.external_targets = [cap["endpoint"]]
+            summary.recipients = [cap["subject"]]
+            summary.writable_objects = [] if cap["read_only"] else [cap["tool"]]
+            fields = tuple(cap["fields"])
+        return Approval(content, None, {}, summary, fields, _hash([cap, mode, read_only]), cap)
     if kind != "native":
         raise Rejected(
             409, "trial_kind_unavailable", "当前只支持原生专家的模拟和真实试跑。"
@@ -226,6 +239,8 @@ def plan(db, auth, user, body: Plan):
                 409, "trial_stale", "试跑必须沿用原草稿版本、执行方式和只读限制。"
             )
     approval = _authorize(db, auth, user, agent, body.revision, body.mode, read_only)
+    if existing and approval.capability:
+        raise Rejected(409, "unsupported_action", "单项工具不支持续聊，请另开试跑。")
     plan_id, expires = db.execute(
         """INSERT INTO agent_trial_plan(scope_id,trial_id,agent_id,draft_revision,mode,input_hash,approval_hash,read_only)
            VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING plan_id,expires_at""",
@@ -249,6 +264,7 @@ def plan(db, auth, user, body: Plan):
         "expires_at": expires,
         "permissions": approval.permissions,
         "external_fields": approval.fields,
+        **({"capability": approval.capability} if approval.capability else {}),
     }
 
 
@@ -268,17 +284,22 @@ def _start_new(
     ).fetchone()
     _bind_context(db, trial_id)
     try:
-        frozen = db.execute(
-            "SELECT expert_id FROM freeze_trial_binding(%s,%s,%s,%s,%s,%s)",
-            (
-                scope_id,
-                agent,
-                trial_id,
-                Jsonb(approval.content.model_dump(mode="json")),
-                approval.signature,
-                Jsonb(approval.builtins),
-            ),
-        ).fetchone()
+        if approval.capability:
+            frozen = db.execute(
+                "SELECT bind_mcp_expert(%s,%s,1,%s)", (scope_id, agent, trial_id)
+            ).fetchone()
+        else:
+            frozen = db.execute(
+                "SELECT expert_id FROM freeze_trial_binding(%s,%s,%s,%s,%s,%s)",
+                (
+                    scope_id,
+                    agent,
+                    trial_id,
+                    Jsonb(approval.content.model_dump(mode="json")),
+                    approval.signature,
+                    Jsonb(approval.builtins),
+                ),
+            ).fetchone()
     except NoDataFound:
         frozen = None
     if not frozen:

@@ -234,10 +234,16 @@ async def execute(
     wire = ticket.model_dump(mode="json")
     handle = None
     try:
+        from app.connectors import expert as external
+
         with turn.authorized() as scope:
-            gateway = for_execution(db, scope, turn.msg, gateway)
-            turn.broker = gateway.broker
-            team_limit = active_limit(db, scope.scope_id, int(turn.msg.root_id))
+            binding = external.binding(turn)
+            if not binding:
+                gateway = for_execution(db, scope, turn.msg, gateway)
+                turn.broker = gateway.broker
+                team_limit = active_limit(db, scope.scope_id, int(turn.msg.root_id))
+        if binding:
+            return await external.execute(turn, binding)
         expert, prompt = turn.read()
         step_limits = dict(limits or {})
         if team_limit is not None:

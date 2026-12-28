@@ -5,7 +5,7 @@ from app.catalog.agents.options import list_options
 from app.catalog.releases import bindings
 from app.identity import Rejected
 from app.team import policy
-from contracts.agents import AgentContent, DraftView, Name, PermissionSummary
+from contracts.agents import AgentContent, ConnectionRef, DraftView, Name, PermissionSummary
 from contracts.tasks import Wire
 
 
@@ -65,7 +65,14 @@ def publish(db, user, agent_id, expected, body):
         (sid, agent_id),
     ).fetchone()[0]
     rid = None
-    if kind != "external":
+    if isinstance(content.connection, ConnectionRef):
+        from app.connectors.catalog import resolve
+
+        resolve(db, user.scope, content.connection)
+        rid = db.execute(
+            "SELECT bind_mcp_expert(%s,%s,%s,NULL)", (sid, agent_id, version)
+        ).fetchone()[0]
+    elif kind != "external":
         rid = bindings.freeze(db, user.scope, agent_id, version, content).resource_id
     db.execute(
         """INSERT INTO agent_publication(scope_id,agent_id,version,source_revision,name,resource_id)

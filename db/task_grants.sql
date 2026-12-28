@@ -83,3 +83,4 @@ GRANT EXECUTE ON FUNCTION stop_operation_tracking(bigint,bigint,bigint) TO aet_t
 GRANT SELECT ON team_delivery TO aet_tasks;
 GRANT SELECT ON result_files TO aet_tasks;
 GRANT EXECUTE ON FUNCTION current_team_sources(bigint,bigint) TO aet_tasks;
+GRANT EXECUTE ON FUNCTION bind_mcp_expert(bigint,bigint,integer,bigint) TO aet_tasks;

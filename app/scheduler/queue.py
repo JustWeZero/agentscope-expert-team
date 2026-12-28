@@ -49,7 +49,7 @@ def _lock_slot(db: Connection, scope: Scope, holder: UUID, task: int) -> None:
            WHERE x.holder=%s AND p.org_id=%s AND p.workspace_id=%s
              AND executor_compatible(x,p) AND x.expires_at>clock_timestamp()
              AND x.agent_ready=EXISTS (
-                 SELECT FROM task JOIN model_binding USING(scope_id,resource_id,version)
+                 SELECT FROM task JOIN execution_binding USING(scope_id,resource_id,version)
                  WHERE scope_id=%s AND task_id=%s)
            FOR UPDATE OF x""",
         (holder, scope.org_id, scope.workspace_id, scope.scope_id, task),
@@ -141,7 +141,7 @@ def _check_deadline(
            FROM executor x JOIN queue_policy p USING(isolation)
            WHERE x.holder=%s AND p.org_id=%s AND p.workspace_id=%s AND executor_compatible(x,p)
              AND x.agent_ready=EXISTS (
-                 SELECT FROM task JOIN model_binding USING(scope_id,resource_id,version)
+                 SELECT FROM task JOIN execution_binding USING(scope_id,resource_id,version)
                  WHERE scope_id=%s AND task_id=%s)""",
         (due, holder, scope.org_id, scope.workspace_id, scope.scope_id, task),
     ).fetchone()
@@ -359,7 +359,7 @@ def _fence(db: Connection, holder: UUID, ticket: Ticket, read=None):
                JOIN membership m USING(scope_id)
                JOIN queue_policy p USING(org_id,workspace_id)
                WHERE executor_compatible(x,p) AND m.enabled
-               AND x.agent_ready=EXISTS (SELECT FROM model_binding b
+               AND x.agent_ready=EXISTS (SELECT FROM execution_binding b
                    WHERE (b.scope_id,b.resource_id,b.version)=(t.scope_id,t.resource_id,t.version))
                AND e.scope_id=%s AND e.task_id=%s AND e.attempt_no=%s
                AND e.lease_epoch=%s AND e.kind='task.started'
@@ -486,7 +486,7 @@ def apply(
                 if not db.execute(
                     """UPDATE task t SET state='done', holder=NULL, claimed_at=NULL, due=NULL
                        WHERE t.scope_id=%s AND t.task_id=%s AND t.due>clock_timestamp()
-                       AND NOT EXISTS (SELECT FROM model_binding b
+                       AND NOT EXISTS (SELECT FROM execution_binding b
                          WHERE (b.scope_id,b.resource_id,b.version)=(t.scope_id,t.resource_id,t.version))
                        AND NOT EXISTS (SELECT FROM step s
                          WHERE (s.scope_id,s.task_id)=(t.scope_id,t.task_id))""",
