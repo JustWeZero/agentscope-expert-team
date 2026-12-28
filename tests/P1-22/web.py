@@ -1,6 +1,7 @@
 """Operate the personal package UI with Chromium and the real loopback MCP."""
 
 import base64
+import json
 import os
 import sys
 from pathlib import Path
@@ -11,8 +12,8 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests/P1-18")]
 from cross_revocation import check, credentials, environment, lab, record
-from protocol import endpoint
 from integration import bundle
+from protocol import endpoint
 
 OUT = Path(__file__).resolve().parent / ".runtime"
 
@@ -65,8 +66,67 @@ def run():
         expect(package).to_contain_text("版本 1")
         package.get_by_role("button", name="停用", exact=True).click()
         expect(package).to_contain_text("已停用")
-        assert not calls
         page.screenshot(path=str(OUT / "capabilities.png"))
+        page.set_viewport_size({"width": 375, "height": 780})
+        expect(dialog).to_be_visible()
+        dialog.get_by_role("button", name="MCP 服务", exact=True).click()
+        dialog.get_by_role("button", name="导入 JSON").click()
+        sent = []
+        page.on("request", lambda req: sent.append(req.post_data_json)
+                if "/settings/capabilities/" in req.url and req.method == "POST" else None)
+        config = json.dumps({"mcpServers": {
+            "loopback": {"type": "http", "url": remote},
+            "private": {"url": remote, "headers": {"Authorization": "fixture-secret"}},
+            "reports": {"url": remote},
+        }})
+        dialog.get_by_label("MCP 配置 JSON").fill(config)
+        dialog.get_by_role("button", name="解析配置").click()
+        expect(dialog.get_by_text("已有同名能力包", exact=False)).to_be_visible()
+        expect(dialog.get_by_role("alert")).to_contain_text("headers")
+        expect(dialog.get_by_role("radio", name="reports")).to_be_checked()
+        assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+        dialog.get_by_role("button", name="使用所选服务").click()
+        expect(dialog.get_by_label("包名称")).to_have_value("reports")
+        expect(dialog.get_by_label("已登记的 MCP 地址")).to_have_value(remote)
+        assert not sent
+        variable = dialog.get_by_label("凭据变量名称")
+        variable.fill("MCP_TOKEN")
+        dialog.get_by_role("button", name="预览", exact=True).click()
+        expect(dialog.get_by_label("lookup", exact=True)).to_be_checked()
+        assert sent == [{"endpoint": remote}]
+        dialog.get_by_label("包名称").fill("loopback")
+        install = dialog.get_by_role("button", name="安装能力包")
+        expect(install).to_be_disabled()
+        dialog.get_by_label("包名称").fill("reports")
+        dialog.get_by_label("lookup", exact=True).uncheck()
+        expect(install).to_be_disabled()
+        dialog.get_by_label("lookup", exact=True).check()
+        dialog.get_by_label("允许返回的字段").fill("status，number")
+        assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+        install.click()
+        reports = dialog.get_by_role("listitem").filter(has_text="reports")
+        expect(reports).to_contain_text("待发布")
+        assert len(sent) == 2 and "fixture-secret" not in json.dumps(sent)
+        assert sent[1]["selected"] == [{"name": "lookup", "load": "lazy", "fields": ["status", "number"]}]
+        dialog.get_by_label("搜索能力包").fill("reports")
+        expect(package).to_have_count(0)
+        reports.get_by_role("button", name="刷新").click()
+        dialog.get_by_role("button", name="预览", exact=True).click()
+        expect(dialog.get_by_label("允许返回的字段")).to_have_value("status, number")
+        address = dialog.get_by_label("已登记的 MCP 地址")
+        address.fill(remote + "-changed")
+        expect(dialog.get_by_role("button", name="保存刷新")).to_have_count(0)
+        assert variable.input_value() == "MCP_TOKEN", "same-origin edit lost the credential variable"
+        address.fill("https://other.example.com/mcp")
+        expect(variable).to_have_value("")
+        address.fill(remote)
+        expect(variable).to_have_value("MCP_TOKEN")
+        dialog.get_by_role("button", name="预览", exact=True).click()
+        with page.expect_response(lambda r: r.request.method == "PUT" and "/remote?" in r.url) as saved:
+            dialog.get_by_role("button", name="保存刷新").click()
+        assert saved.value.ok and saved.value.json()["credential_variable"] == "MCP_TOKEN"
+        assert not calls
+        record("json_import", width=375, duplicate_protected=True, downstream_calls=0)
         browser.close()
         record("browser", ordinary_member=True, offline_skill=True, remote_mcp=True, downstream_calls=0)
     record("PASS")
