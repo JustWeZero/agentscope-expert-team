@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE / "wire"), str(HERE.parent / "P4-10")]
-from peer import peer
+from a2a_wire_peer import peer
 from workspace import button, check, credentials, environment, expect, lab, login, record, sync_playwright
 
 

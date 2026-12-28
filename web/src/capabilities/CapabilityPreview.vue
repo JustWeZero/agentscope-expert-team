@@ -14,10 +14,11 @@ defineProps({
       <strong>{{ capability.package_source ? describe(capability) : capability.tool }}</strong>
       <span>
         <template v-if="!capability.package_source">连接 v{{ capability.version }} · </template>
-        MCP {{ capability.protocol_version }}
+        {{ capability.protocol || 'MCP' }} {{ capability.protocol_version }} {{ capability.binding || '' }}
       </span>
     </div>
     <dl>
+      <template v-if="capability.protocol === 'A2A'"><dt>允许技能</dt><dd>{{ capability.skill }}</dd></template>
       <dt>接收方</dt>
       <dd>{{ capability.subject }}<br>{{ capability.endpoint }}</dd>
       <dt>写入范围</dt>

@@ -6,6 +6,7 @@ const labels = { text: '文本', image: '图片', audio: '音频', video: '视�
 
 <template>
   <dl class="access-list">
+    <template v-if="summary.purpose"><dt>用途</dt><dd>{{ summary.purpose }}</dd></template>
     <template v-if="summary.capabilities">
       <dt>可用能力</dt><dd>{{ summary.capabilities.join('、') || '未配置' }}</dd>
     </template>

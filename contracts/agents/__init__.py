@@ -243,6 +243,7 @@ class Option[Ref: ResourceRef | NativeRef | ToolRef | SkillRef](Wire):
     label: str = Field(min_length=1)
     package_source: PackageSource | None = Field(default=None, exclude_if=lambda value: value is None)
     kind: AgentKind | None = None
+    purpose: str | None = Field(default=None, exclude_if=lambda v: v is None)
     protocol: Literal["A2A", "MCP"] | None = Field(default=None, exclude_if=lambda v: v is None)
     tool_names: list[str] = Field(
         default_factory=list, exclude_if=lambda names: not names

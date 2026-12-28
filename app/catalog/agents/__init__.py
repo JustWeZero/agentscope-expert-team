@@ -92,6 +92,7 @@ def candidate_option(
         ref=ref,
         label=name,
         kind=kind,
+        purpose=content.responsibilities or next((item.purpose for item in visible if item.purpose), None),
         protocol=next((item.protocol for item in visible if item.protocol), None),
         tool_names=[content.connection.tool] if hasattr(content.connection, 'tool') else [tool.name for tool in content.tools],
         capabilities=list(dict.fromkeys(

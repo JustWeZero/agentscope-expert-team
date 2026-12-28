@@ -64,10 +64,14 @@ def options(db, scope, *, for_shared=False) -> list[Option[ConnectionRef]]:
         except Rejected:
             continue
         for ref, item in zip(references(row), draft["capabilities"], strict=True):
+            card = report.get("card")
+            skill = card["skills"][report["tools"][ref.tool]["skill"]] if card else None
             choices.append(Option[ConnectionRef](
                 ref=ref, label=(f'A2A · {row["name"]} · {ref.tool} · v{ref.version}'
                                 if "card" in report else f'{row["name"]} · {ref.tool}'), kind="external", protocol="A2A" if "card" in report else "MCP", tool_names=[ref.tool],
+                modalities=list(dict.fromkeys(skill["input_modes"] + skill["output_modes"])) if skill else [],
                 capabilities=["invoke", *(op for op in ("query", "read", "stop") if item[op])],
+                purpose=skill["description"] if skill else None,
                 recipients=[report["subject"]],
                 external_targets=[report["subject"] if ref.origin == "shared" else draft["endpoint"]],
                 writable_objects=[] if report["tools"][ref.tool]["read_only"] else [ref.tool],
