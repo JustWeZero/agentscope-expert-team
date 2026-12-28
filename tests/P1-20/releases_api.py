@@ -5,7 +5,6 @@ import os
 import secrets
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import psycopg
@@ -28,7 +27,11 @@ lab.OUT = HERE / ".runtime"
 
 
 def exercise(name, service, live):
-    target = dict(id="local-vllm", label="本机验证", base=service.base)
+    target = (
+        service.target
+        if live
+        else dict(id="local-vllm", label="本机验证", base=service.base)
+    )
     verify = releases.verify
 
     async def record(gateway, route, **kwargs):
@@ -123,7 +126,8 @@ def exercise(name, service, live):
             stream=True,
         )
         call(owner, "models", dict(draft, protocol="chat", scope_id=1), 422)
-        for i, protocol in enumerate(("chat", "responses"), 1):
+        protocols = ("chat",) if target["id"] == "deepseek" else ("chat", "responses")
+        for i, protocol in enumerate(protocols, 1):
             row = call(owner, "models", dict(draft, protocol=protocol), 201)
             assert row["status"] == "draft" and row["version"] == i
             revision = {"version": i}
@@ -145,7 +149,7 @@ def exercise(name, service, live):
                 status=check["status"],
                 report=report,
             )
-            if check["status"] != "verified" and live:
+            if check["status"] != "verified" and live and target["id"] != "deepseek":
                 continue
             assert (
                 check["status"] == "verified" and len(set(report["request_ids"])) == 2
@@ -200,15 +204,9 @@ def exercise(name, service, live):
 
 if __name__ == "__main__":
     if "--live" in sys.argv:
-        exercise(
-            sys.argv[1],
-            SimpleNamespace(
-                base="http://127.0.0.1:" + os.environ["AET_TEST_VLLM_PORT"] + "/v1",
-                secret=Path(os.environ["AET_TEST_VLLM_KEY_FILE"]).read_text().strip(),
-                model="Qwen3.5-9B",
-            ),
-            True,
-        )
+        from deploy.dev.model import live_model
+
+        exercise(sys.argv[1], live_model(), True)
     else:
         with peer() as local:
             local.context_limit = 2048

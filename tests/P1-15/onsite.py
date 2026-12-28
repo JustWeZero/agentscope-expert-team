@@ -10,6 +10,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parents[1]), str(HERE.parent / "P1-14")]
 import compact
 from lab13 import emit
+from deploy.dev.model import deepseek_file
 
 
 def posts():
@@ -99,10 +100,11 @@ def reconcile(db, audit, server, follow, last):
 
 if __name__ == "__main__":
     mode = sys.argv[1]
-    if mode == "live":
+    vllm = mode == "live" and deepseek_file() is None
+    if vllm:
         before = posts()
     compact.run(mode, reconcile=reconcile)
-    if mode == "live":
+    if vllm:
         delta = posts() - before
         emit("vllm", model="Qwen3.5-9B", chat_posts=delta)
         assert delta == 4

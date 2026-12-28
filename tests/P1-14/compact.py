@@ -12,6 +12,7 @@ from browser import login
 from lab13 import emit, lab
 
 from deploy.dev.first_run import background
+from deploy.dev.model import deepseek_file
 
 
 def run(mode, *, reconcile=None):
@@ -57,7 +58,12 @@ def run(mode, *, reconcile=None):
             return row
 
         code = str(secrets.randbelow(900000) + 100000)
+        official = mode == "live" and deepseek_file() is not None
+        # Trigger the 70% threshold but leave space for the summary
+        # instructions and its 256-token reserve in one chunk.
         filler = "x" * 1290 if server else " ping" * 1410
+        if official:
+            filler = "x" * 1316
         long = (
             "我的唯一项目编号是"
             + code
@@ -67,7 +73,11 @@ def run(mode, *, reconcile=None):
         )
         one = done(send(long))
         assert not one["context"]["compressions"]
-        if not server:
+        # DeepSeek has no local tokenizer. Its admission threshold is in
+        # estimated bytes, while the UI displays actual billed tokens.
+        if official:
+            assert len(long.encode()) >= 1434
+        elif not server:
             assert one["context"]["used"] >= 1434
         if server:
             server.scenario = "drop"
@@ -117,9 +127,10 @@ def run(mode, *, reconcile=None):
         expect(test("answer")).to_have_text(two["answer"])
         three = done(send("继续，仅重复该编号。"))
         assert three["context"]["compressions"] == 1
-        assert admin.execute("SELECT count(*) FROM model_call").fetchone()[0] == (
-            5 if server else 4
-        )
+        calls = admin.execute(
+            "SELECT task_id,request_no,purpose,outcome FROM model_call ORDER BY task_id,request_no"
+        ).fetchall()
+        assert len(calls) == (5 if server else 4), calls
         if reconcile:
             reconcile(admin, requests, server, two, three)
         if server:

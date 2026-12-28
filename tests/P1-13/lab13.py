@@ -27,11 +27,12 @@ from peer import peer
 
 from app.catalog.presets import publish
 from app.checkpoints import Store
-from app.models.broker import ENDPOINT, Broker, Connection
+from app.models.broker import CHAT, Broker, Connection
 from app.models.gateway import Gateway
 from app.runner.pool import Pool
 from app.storage import Scope, migrate
 from tests.migration_checks import migration_names
+from deploy.dev.model import live_model
 
 
 def emit(case, **data):
@@ -44,42 +45,32 @@ def emit(case, **data):
 
 
 def connect_model(scope, mode, server=None, stream=True, *, deepseek_key_file=None):
-    if deepseek_key_file is not None:
-        if mode != "live":
-            raise ValueError("DeepSeek requires an explicit live run")
-        key = SecretStr(Path(deepseek_key_file).read_text("utf-8-sig").strip())
-        route = Connection(
-            scope,
-            uuid4(),
-            "deepseek",
-            "deepseek-flash",
-            mode,
-            ENDPOINT,
-            uuid4(),
-            stream,
-            stream,
-        )
-        return Broker(mode, [(route, key)]), route
+    if mode != "live" and deepseek_key_file is not None:
+        raise ValueError("DeepSeek requires an explicit live run")
     if mode == "deterministic":
         route = Connection(scope, uuid4(), "fixture", "fixed", "deterministic")
         return Broker(mode, [(route, None)]), route
     if mode == "live":
-        port = int(os.environ["AET_TEST_VLLM_PORT"])
-        key = SecretStr(
-            Path(os.environ["AET_TEST_VLLM_KEY_FILE"]).read_text("ascii").strip()
-        )
+        service = live_model(deepseek_key_file)
         route = Connection(
             scope,
             uuid4(),
-            "local-vllm",
-            "Qwen3.5-9B",
+            service.provider,
+            service.model,
             mode,
-            f"http://127.0.0.1:{port}/v1/chat/completions",
+            service.base + CHAT,
             uuid4(),
             stream,
             stream,
         )
-        return Broker(mode, [(route, key)], local_vllm_port=port), route
+        port = (
+            int(os.environ["AET_TEST_VLLM_PORT"])
+            if service.provider == "local-vllm"
+            else None
+        )
+        return Broker(
+            mode, [(route, SecretStr(service.secret))], local_vllm_port=port
+        ), route
     assert mode == "controlled"
     route = Connection(
         scope,

@@ -27,9 +27,6 @@ try {
     if (!(Test-Path -LiteralPath 'deploy/runner/offline/runner-amd64.id' -PathType Leaf)) {
         throw '请先准备本机离线执行镜像的 ID 文件。'
     }
-    if ($Mode -eq 'live' -and (!$env:AET_TEST_VLLM_PORT -or !$env:AET_TEST_VLLM_KEY_FILE)) {
-        throw '请先为已授权的本机 Qwen 设置回环端口和密钥文件路径。'
-    }
     npm --prefix web run build -- --outDir $env:AET_WEB_DIST
     if ($LASTEXITCODE) { throw '正式前端构建失败。' }
     $options = @($Mode)

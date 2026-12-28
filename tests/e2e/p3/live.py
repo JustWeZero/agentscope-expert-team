@@ -1,9 +1,8 @@
-"""Run both the supervisor and its two warehouse tasks against local vLLM."""
+"""Run both the supervisor and its two warehouse tasks against the configured live model."""
 
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from unittest.mock import patch
 
 from warehouses import (
@@ -20,6 +19,8 @@ from warehouses import (
     write,
 )
 
+from deploy.dev.model import live_model
+
 
 def publish(state, **definition):
     user = state.user
@@ -31,16 +32,16 @@ def publish(state, **definition):
     return aid, {"resource_id": release["resource_id"], "version": 1}
 
 
-def setup(state):
+def setup(state, service):
     body = {
-        "provider": "local-vllm",
-        "model": "Qwen3.5-9B",
+        "provider": service.provider,
+        "model": service.model,
         "protocol": "chat",
         "stream": True,
-        "context_limit": 2048,
+        "context_limit": 32768 if service.provider == "deepseek" else 2048,
         "temperature": 0.0,
         "max_output_tokens": 512,
-        "credential": Path(os.environ["AET_TEST_VLLM_KEY_FILE"]).read_text().strip(),
+        "credential": service.secret,
     }
     entry = request(state.owner, "space-models", body, 201)
     path = "space-models/" + entry["id"]
@@ -67,7 +68,7 @@ def setup(state):
         name="盘点主管",
         kind="supervisor",
         candidates=[ref],
-        instructions='首次必须同时派工给同一库存专员核对甲仓、乙仓。首项 key 甲仓，additional_steps 里一项 key 乙仓。两项的 inputs 都填 {"日期":"2026-12-01"}，instruction 分别写清仓名。甲仓日期须专员询问用户确认。已有进行中任务时只等待。拿到两份回执后，若实际日期不同，必须用甲仓回执为 basis 输出 recompute。日期一致后只输出日期开头的中文比较结论，含两仓各自数量和差值，用阿拉伯数字。',
+        instructions='首次必须同时派工给同一库存专员核对甲仓、乙仓。首项 key 甲仓，additional_steps 里一项 key 乙仓。两项的 inputs 都填 {"日期":"2026-12-01"}，instruction 分别写清仓名。甲仓日期须专员询问用户确认。已有进行中任务时只等待。每仓只看最新任务的成功回执，旧版已被替代。仅在平台提示共同条件不一致时用甲仓回执为 basis 输出 recompute。两仓最新实报日期一致时立即给出最终答案，禁止再次重算或等待。只输出日期开头的中文比较结论，含两仓各自数量和差值，用阿拉伯数字。',
         team={
             "common_conditions": ["日期"],
             "steps": [
@@ -85,8 +86,8 @@ def setup(state):
     return sup | {"mode": "supervisor"}, expert | {"mode": "mention"}
 
 
-def exercise(state, date):
-    sup, expert = setup(state)
+def exercise(state, date, service):
+    sup, expert = setup(state, service)
     user, db = state.user, state.admin
     root = submit(
         state,
@@ -180,7 +181,16 @@ def exercise(state, date):
     for (_, body), expected in zip(versions, [(date, 7), (DATE, 12), (date, 10)]):
         report = json.loads(body)
         assert (report["conditions"]["日期"], report["数量"]) == expected, versions
-    run(state, claim(state, root), "done")
+    try:
+        run(state, claim(state, root), "done")
+    except AssertionError:
+        emit(
+            "decision",
+            latest=db.execute(
+                "SELECT action,feedback FROM supervisor_decision ORDER BY decision_no DESC LIMIT 1"
+            ).fetchone(),
+        )
+        raise
     (answer,) = db.execute(
         "SELECT body FROM expert_output JOIN supervisor_plan USING(scope_id,task_id) WHERE final_request_id IS NOT NULL"
     ).fetchall()
@@ -206,11 +216,12 @@ def exercise(state, date):
     assert view["final_result_ref"]["task_id"] == str(rows(state, root)[0][0])
     assert not view["unmet_requirements"]
     emit(
-        "local_qwen",
+        "live_model",
+        provider=service.provider,
         sources=[
             (x["key"], x["task_id"], x["ref"], x["version"]) for x in view["sources"]
         ],
-        model="Qwen3.5-9B",
+        model=service.model,
         answer=answer[0],
         calls=counts,
         versions=versions,
@@ -221,8 +232,8 @@ def exercise(state, date):
 
 
 if __name__ == "__main__":
-    base = "http://127.0.0.1:" + os.environ["AET_TEST_VLLM_PORT"] + "/v1"
-    config = json.dumps([{"id": "local-vllm", "base": base, "label": "本地盘点模型"}])
+    service = live_model()
+    config = json.dumps([service.target])
     for date in ("2026-12-02", DATE):
         with members() as state, patch.dict(os.environ, AET_MODEL_TARGETS=config):
-            exercise(state, date)
+            exercise(state, date, service)

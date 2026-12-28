@@ -36,6 +36,7 @@ from onsite_b import (
     tools,
 )
 from lab13 import Broker, Gateway, Store, lab_env, storage
+from deploy.dev.model import deepseek_file
 
 WORK = "records/seed.txt"
 STOPS = {
@@ -61,7 +62,7 @@ def crash(pipe, pool, dsn, password, route, secret, seed, stop):
         route.mode,
         [(route, secret)],
         local_vllm_port=int(os.environ["AET_TEST_VLLM_PORT"])
-        if route.mode == "live"
+        if route.provider == "local-vllm"
         else None,
     )
     store = Store(storage["client"](), os.environ["TEST_P112_BUCKET"])
@@ -245,9 +246,12 @@ def collect(admin, store, task, case):
 def run(mode, cases, baseline=False):
     assert __debug__ and mode in ("controlled", "live")
     version = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    first = posts() if mode == "live" else 0
+    official = mode == "live" and deepseek_file() is not None
+    profile = "deepseek" if official else mode
+    first = posts() if profile == "live" else 0
+    observed = 0
     codes = {key: str(secrets.randbelow(90000000) + 10000000) for key in ("A", "B")}
-    record = {"short": codes["A"], "details": codes["B"] + " " + sample(mode)[1]}
+    record = {"short": codes["A"], "details": codes["B"] + " " + sample(profile)[1]}
     emit("revision", head=version, mode=mode, baseline=baseline, cases=cases)
     with (
         lab(mode, tools=[(TOOL, record)], lease=15) as fixture,
@@ -303,8 +307,11 @@ def run(mode, cases, baseline=False):
             conversation = None
             summary = case in ("B", "summary")
             if summary:
-                path = submit(history_question(mode))
+                path = submit(history_question(profile))
+                history_calls = []
+                gateway.audit = lambda *event: history_calls.append(event)
                 assert runner.run_once(*workers[0], gateway, store)["outcome"] == "done"
+                observed += sum(event[0] == "post" for event in history_calls)
                 conversation = view(path)["conversation_id"]
             code = codes["B" if summary else "A"]
             seed = secrets.token_bytes(256)
@@ -422,6 +429,7 @@ def run(mode, cases, baseline=False):
                 answer_matches=bool(snap["answer"] and code in snap["answer"]),
                 **{k: v for k, v in metrics.items() if k != "reply"},
             )
+            observed += post_count
             assert post_count == len(ledger)
             if case in ("sending", "completed"):
                 assert queries == 0 and len(ledger) == 1 and ledger[0][3] == case
@@ -499,6 +507,16 @@ def run(mode, cases, baseline=False):
                 (task,),
             ).fetchall() == [(ledger[-1][4],)]
         total = admin.execute("SELECT count(*) FROM model_call").fetchone()[0]
+        if official:
+            assert total == observed
+            emit(
+                "PASS",
+                cases=cases,
+                gateway_posts=observed,
+                ledger=total,
+                baseline=baseline,
+            )
+            return
         peer = len(server.book) if server else posts() - first
         assert total == peer
         emit("PASS", cases=cases, peer=peer, ledger=total, baseline=baseline)

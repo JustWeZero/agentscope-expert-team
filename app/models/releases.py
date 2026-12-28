@@ -44,7 +44,8 @@ class Draft(Discovery):
     @model_validator(mode="after")
     def validate_options(self):
         if (
-            self.model.strip() != self.model
+            (self.provider == "deepseek" and self.protocol != "chat")
+            or self.model.strip() != self.model
             or not self.model.isprintable()
             or self.credential.get_secret_value() in self.model
             or (self.max_output_tokens or 0) > self.context_limit

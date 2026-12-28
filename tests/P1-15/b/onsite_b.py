@@ -18,6 +18,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE.parents[1] / "P1-14")]
 from browser import login
 from lab13 import emit, lab
+from deploy.dev.model import deepseek_file
 from onsite import posts
 from peer import Handler
 
@@ -348,9 +349,15 @@ def run(mode):
     from contextlib import ExitStack
 
     assert mode in ("controlled", "live", "deepseek") and __debug__
+    if mode == "live" and deepseek_file() is not None:
+        mode = "deepseek"
     before = posts() if mode == "live" else 0
     a, b = [str(secrets.randbelow(90000000) + 10000000) for _ in range(2)]
-    key_file = os.environ["P111_TEST_KEY_PATH"] if mode == "deepseek" else None
+    key_file = (
+        (deepseek_file() or os.environ["P111_TEST_KEY_PATH"])
+        if mode == "deepseek"
+        else None
+    )
     _, filler = sample(mode)
     records = [
         (TOOL, {"short": a, "details": b + " " + filler}),

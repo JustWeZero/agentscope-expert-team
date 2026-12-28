@@ -7,7 +7,6 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -48,7 +47,11 @@ def runner_role(db):
 
 
 def exercise(name, service, live):
-    config = [dict(id="local-vllm", label="本地验证", base=service.base)]
+    config = [
+        service.target
+        if live
+        else dict(id="local-vllm", label="本地验证", base=service.base)
+    ]
     with (
         patch.dict(
             os.environ,
@@ -108,7 +111,9 @@ def exercise(name, service, live):
         member, one = register(first, "early")
         public = source["workspace_id"]
         assert request(owner)["manage"] and not request(first)["manage"]
-        published = publish(admin, service.model, service.secret)
+        published = publish(
+            admin, service.model, service.secret, provider=config[0]["id"]
+        )
         path = BASE + "/" + published["id"]
         version = {"version": 1}
         assert request(first, path)["capabilities"] == ["chat", "stream", "tools"]
@@ -274,7 +279,11 @@ def exercise(name, service, live):
         assert denied.status_code in (401, 403)
         queued = submit(second, bindings[1])
         assert request(second, path + "/impact") == dict(references=2, pending=1)
-        before = len(service.book)
+        before = (
+            db.execute("SELECT count(*) FROM model_call").fetchone()
+            if live
+            else len(service.book)
+        )
         disable(two, 1, lab.OUT / name)
         assert request(second, path)["status"] == "disabled"
         request(second, path + "/bind", version, 409)
@@ -292,7 +301,10 @@ def exercise(name, service, live):
                         assert exc.code == "model_disabled"
                     else:
                         raise AssertionError("disabled release still runnable")
-        assert len(service.book) == before
+        if live:
+            assert db.execute("SELECT count(*) FROM model_call").fetchone() == before
+        else:
+            assert len(service.book) == before
         assert db.execute(
             """SELECT count(*) FROM model_call JOIN task USING(scope_id,task_id)
             WHERE root_id=%s""",
@@ -315,16 +327,9 @@ def exercise(name, service, live):
 
 if __name__ == "__main__":
     if "--live" in sys.argv:
-        exercise(
-            sys.argv[1],
-            SimpleNamespace(
-                base="http://127.0.0.1:" + os.environ["AET_TEST_VLLM_PORT"] + "/v1",
-                secret=Path(os.environ["AET_TEST_VLLM_KEY_FILE"]).read_text().strip(),
-                model="Qwen3.5-9B",
-                book=[],
-            ),
-            True,
-        )
+        from deploy.dev.model import live_model
+
+        exercise(sys.argv[1], live_model(), True)
     else:
         original = Handler.chat
 

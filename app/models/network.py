@@ -20,7 +20,7 @@ from pydantic import (
 )
 
 from app.identity import Rejected
-from app.models.broker import PATHS, Broker, Connection, model_endpoint
+from app.models.broker import CHAT, ENDPOINT, PATHS, Broker, Connection, model_endpoint
 from app.models.gateway import Gateway
 from contracts.models import Blocked
 
@@ -45,13 +45,16 @@ class Target(BaseModel):
             for name in self.image_models
         ):
             raise ValueError("invalid image model")
-        if self.id == "local-vllm":
+        if self.id == "deepseek":
+            if self.base != ENDPOINT.removesuffix(CHAT) or self.networks or self.ca_file is not None:
+                raise ValueError("invalid DeepSeek endpoint")
+        elif self.id == "local-vllm":
             if not re.fullmatch(
                 r"http://127\.0\.0\.1:[1-9][0-9]{3,4}/v1", self.base
             ) or (urlsplit(self.base).port < 1024 or self.ca_file or self.networks):
                 raise ValueError("invalid local deployment")
         else:
-            if self.id == "deepseek" or not self.networks or self.base.endswith("/"):
+            if not self.networks or self.base.endswith("/"):
                 raise ValueError("an internal provider needs explicit networks")
             model_endpoint(self.base, "chat")
             for value in self.networks:
@@ -74,6 +77,10 @@ class Target(BaseModel):
             self.base + suffix for suffix in (*PATHS.values(), "/models")
         }:
             raise Blocked("configuration_changed")
+        if self.id == "deepseek":
+            if endpoint not in (ENDPOINT, self.base + "/models"):
+                raise Blocked("configuration_changed")
+            return endpoint, {}
         if self.id == "local-vllm":
             return endpoint, {}
         url = httpx.URL(endpoint)

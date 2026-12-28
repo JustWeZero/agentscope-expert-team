@@ -29,7 +29,11 @@ lab.OUT = HERE / ".runtime"
 
 
 def exercise(name, service, live):
-    config = [dict(id="local-vllm", label="本地验证", base=service.base)]
+    config = [
+        service.target
+        if live
+        else dict(id="local-vllm", label="本地验证", base=service.base)
+    ]
     with (
         patch.dict(
             os.environ,
@@ -99,7 +103,7 @@ def exercise(name, service, live):
         route = Connection(
             scope(member),
             uuid4(),
-            "local-vllm",
+            config[0]["id"],
             service.model,
             "live",
             service.base + "/chat/completions",
@@ -174,7 +178,7 @@ def exercise(name, service, live):
                 admin,
                 "space-models",
                 dict(
-                    provider="local-vllm",
+                    provider=config[0]["id"],
                     credential=service.secret,
                     model=service.model,
                     protocol="chat",
@@ -205,7 +209,11 @@ def exercise(name, service, live):
             cached = space_models.for_execution(
                 worker, active, stale.offer.message, gateway
             )
-        count = len(service.book)
+        count = (
+            db.execute("SELECT count(*) FROM model_call").fetchone()
+            if live
+            else len(service.book)
+        )
         assert (
             request(admin, first + "/disable", dict(version=1))["status"] == "disabled"
         )
@@ -222,7 +230,10 @@ def exercise(name, service, live):
             execute(SimpleNamespace(holder=replacement), worker, cached, Objects(), new)
         )
         assert result == "authorization_changed", result
-        assert len(service.book) == count
+        if live:
+            assert db.execute("SELECT count(*) FROM model_call").fetchone() == count
+        else:
+            assert len(service.book) == count
         assert db.execute("SELECT count(*) FROM model_call").fetchone() == (1,)
         assert db.execute(
             """SELECT count(*),count(*) FILTER(WHERE t.root_id=%s)
@@ -245,16 +256,9 @@ def exercise(name, service, live):
 if __name__ == "__main__":
     assert __debug__
     if "--live" in sys.argv:
-        exercise(
-            sys.argv[1],
-            SimpleNamespace(
-                base="http://127.0.0.1:" + os.environ["AET_TEST_VLLM_PORT"] + "/v1",
-                secret=Path(os.environ["AET_TEST_VLLM_KEY_FILE"]).read_text().strip(),
-                model="Qwen3.5-9B",
-                book=[],
-            ),
-            True,
-        )
+        from deploy.dev.model import live_model
+
+        exercise(sys.argv[1], live_model(), True)
     else:
         original = Handler.chat
 

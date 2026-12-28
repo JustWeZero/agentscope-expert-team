@@ -7,7 +7,6 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -45,7 +44,11 @@ def panel(page, url, fields, workspace_id):
 
 
 def exercise(name, service, live):
-    config = [dict(id="local-vllm", label="本机验证", base=service.base)]
+    config = [
+        service.target
+        if live
+        else dict(id="local-vllm", label="本机验证", base=service.base)
+    ]
     out = lab.OUT / name
     out.mkdir(parents=True, exist_ok=False)
     with (
@@ -89,7 +92,7 @@ def exercise(name, service, live):
             owner,
             "models",
             dict(
-                provider="local-vllm",
+                provider=config[0]["id"],
                 credential=service.secret,
                 model=service.model,
                 context_limit=2048,
@@ -221,15 +224,9 @@ def exercise(name, service, live):
 if __name__ == "__main__":
     assert __debug__
     if "--live" in sys.argv:
-        exercise(
-            sys.argv[1],
-            SimpleNamespace(
-                base="http://127.0.0.1:" + os.environ["AET_TEST_VLLM_PORT"] + "/v1",
-                secret=Path(os.environ["AET_TEST_VLLM_KEY_FILE"]).read_text().strip(),
-                model="Qwen3.5-9B",
-            ),
-            True,
-        )
+        from deploy.dev.model import live_model
+
+        exercise(sys.argv[1], live_model(), True)
     else:
         original = Handler.chat
 

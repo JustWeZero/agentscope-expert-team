@@ -17,6 +17,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests/P1-13")]
 from lab13 import emit, lab
 
 from app.runner import serve
+from deploy.dev.model import live_model
 
 
 @contextmanager
@@ -52,10 +53,21 @@ def background(pool, db, gateway, store):
 
 
 def validate_local_model():
+    service = live_model()
+    key = service.secret
+    if service.provider == "deepseek":
+        with httpx.Client(
+            trust_env=False, follow_redirects=False, timeout=15
+        ) as client:
+            response = client.get(
+                service.base + "/models", headers={"Authorization": "Bearer " + key}
+            )
+            if response.status_code != 200 or not any(
+                m["id"] == service.model for m in response.json()["data"]
+            ):
+                raise SystemExit("DeepSeek 官方连接未通过验证。")
+        return
     port = int(os.environ["AET_TEST_VLLM_PORT"])
-    key = Path(os.environ["AET_TEST_VLLM_KEY_FILE"]).read_text("ascii").strip()
-    if not 1024 <= port <= 65535 or not re.fullmatch(r"[!-~]{12,4096}", key):
-        raise SystemExit("本机连接配置无效。")
     with httpx.Client(
         base_url=f"http://127.0.0.1:{port}", trust_env=False, follow_redirects=False
     ) as client:

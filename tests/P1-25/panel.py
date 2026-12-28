@@ -23,11 +23,11 @@ def action(page, panel, label, name, status=200, timeout=15000):
     return result.value.json()
 
 
-def publish(page, model, key):
+def publish(page, model, key, *, provider="local-vllm"):
     panel = center(page)
     button(panel, "导入模型").click()
     form = page.get_by_role("dialog", name="导入空间模型", exact=True)
-    form.get_by_label("供应商").select_option("local-vllm")
+    form.get_by_label("供应商").select_option(provider)
     form.get_by_label("模型 ID", exact=True).fill(model)
     form.get_by_label("调用协议").select_option("chat")
     form.get_by_label("流式输出", exact=True).check()

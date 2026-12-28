@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from contextlib import contextmanager
@@ -50,11 +51,18 @@ def restart(user):
 
 def claim(state, root):
     holder = lab.dual.slot(state.admin)
-    offer = queue.scan(state.db, holder)
-    assert offer and offer.message.root_id == root, (offer, rows(state, root))
-    ticket = queue.claim(state.db, holder, offer, timedelta(seconds=120))
-    assert ticket and queue.apply(state.db, holder, ticket, "start")
-    return ticket
+    # A just-published dispatch may not yet be visible to a nonblocking scan.
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        offer = queue.scan(state.db, holder)
+        if offer:
+            assert offer.message.root_id == root, (offer, rows(state, root))
+            ticket = queue.claim(state.db, holder, offer, timedelta(seconds=120))
+            if ticket:
+                assert queue.apply(state.db, holder, ticket, "start")
+                return ticket
+        time.sleep(0.05)
+    raise AssertionError(("dispatch unavailable", rows(state, root)))
 
 
 def run(state, ticket, outcome):
