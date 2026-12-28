@@ -14,7 +14,7 @@ const fields = {
 let done
 
 function review(value) {
-  if (!value.recipients.length && !value.writable.length && !value.permissions.external_targets.length) return true
+  if (!value.verification_notice && !value.recipients.length && !value.writable.length && !value.permissions.external_targets.length) return true
   scope.value = value
   dialog.value.showModal()
   return new Promise(resolve => { done = resolve })
@@ -41,6 +41,7 @@ defineExpose({ review, finish })
         <h3>{{ target.name }} · {{ version(target) }} · {{ modes[mode] }}</h3>
         <p v-if="scope.read_only">本次只读，所有委派步骤都受此限制。</p>
         <p>发送后，目标可在以下范围内处理本次消息和附件。</p>
+        <p v-if="scope.verification_notice" class="warning" data-testid="verification-notice">{{ scope.verification_notice }}</p>
         <dl>
           <dt>可写对象</dt><dd>{{ scope.writable.join('、') || '无' }}</dd>
           <dt>可能接收方</dt><dd>{{ scope.recipients.join('、') || '无' }}</dd>
@@ -60,6 +61,7 @@ defineExpose({ review, finish })
 </template>
 
 <style scoped>
+.warning { border-left: 3px solid #b27818; background: #fff7e5; padding: 10px 14px; color: #754612; line-height: 1.6; }
 .scope { overflow: auto; min-height: 0; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 12px 20px; padding: 16px; margin: 18px 0 2px; border-radius: 12px; font-size: 14px; line-height: 1.6; background: #f2f7f5; }
 dt { color: var(--secondary); }

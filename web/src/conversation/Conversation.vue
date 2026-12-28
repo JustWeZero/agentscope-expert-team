@@ -27,6 +27,7 @@ import RunInfo from '../instances/RunInfo.vue'
 import TeamBudget from '../budget/TeamBudget.vue'
 import TaskActions from '../instances/TaskActions.vue'
 import GoalPanel from '../goals/GoalPanel.vue'
+import Verification from '../operations/Verification.vue'
 import TaskGraph from '../task-graph/TaskGraph.vue'
 import { operations } from '../instances/commands'
 import Inbox from '../questions/Inbox.vue'
@@ -634,6 +635,9 @@ onBeforeUnmount(() => {
           </template>
           <p v-else-if="turn.state === 'active' || turn.state === 'waiting'" class="activity">{{ turn.state === 'active' ? '正在处理' : '等待中' }}</p>
           <p v-else class="activity">{{ turn.state === 'cancelled' ? '已取消生成' : '未完成' }} · 未加入上下文</p>
+          <Verification v-for="item in task.pending_operations?.filter(op => op.root_id === turn.root_id)"
+            :key="turn.root_id + '/' + item.operation_id" :item="item" :root="turn.root_id" :request="request"
+            :disabled="!!(locked || pendingReceipt)" @expired="clearAccess" @changed="refresh" />
           <RunInfo :turn="turn" />
           <a class="replay-link" :href="`/?replay=${encodeURIComponent(turn.root_id)}`">回放此任务</a>
           <button v-if="turn.instance_id" type="button" class="insert"
@@ -643,6 +647,9 @@ onBeforeUnmount(() => {
         <div class="byline"><Orbit />{{ title }}</div>
         <TaskGraph :key="'graph-' + task.root_id" :task="task" :request="request"
           :disabled="!!(locked || pendingReceipt)" @expired="clearAccess" @changed="refresh" />
+        <Verification v-for="item in task.verification" :key="task.root_id + '/' + item.operation_id"
+          :item="item" :root="task.root_id" :request="request" :disabled="!!(locked || pendingReceipt)"
+          @expired="clearAccess" @changed="refresh" />
         <Reasoning v-if="task.reasoning && (running || task.state === 'done')" :key="task.root_id"
           :text="task.reasoning" :active="running && !querying && !task.progress" />
         <ToolActivity v-if="activity.length" :key="task.root_id" :turn="task" :request="request" @denied="resultDenied" />
