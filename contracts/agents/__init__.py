@@ -6,7 +6,8 @@ from typing import Annotated, Literal, Self
 from pydantic import BeforeValidator, Field, field_validator, model_validator
 
 from contracts.tasks import Id, Version, Wire
-from contracts.tools.mcp import SkillRef, ToolRef
+from contracts.tools import Key
+from contracts.tools.mcp import Fingerprint, SkillRef, ToolRef
 from contracts.tools.native import SPECS
 
 Origin = Literal["personal", "shared", "preset"]
@@ -30,6 +31,13 @@ class ResourceRef(Wire, frozen=True):
         if self.version is None and self.origin != "personal":
             raise ValueError("a draft reference must be personal")
         return self
+
+
+class ConnectionRef(ResourceRef):
+    origin: Literal["personal", "shared"]
+    version: Version
+    tool: Key
+    fingerprint: Fingerprint
 
 
 class NativeRef(Wire, frozen=True):
@@ -123,7 +131,7 @@ class AgentContent(Wire):
     input_description: str = Field(default="", max_length=4_000)
     output_description: str = Field(default="", max_length=4_000)
     model: ResourceRef | None = None
-    connection: ResourceRef | None = None
+    connection: ConnectionRef | ResourceRef | None = None
     tools: list[NativeRef | ToolRef] = Field(default_factory=list, max_length=32)
     skills: list[SkillRef] = Field(default_factory=list, max_length=32)
     candidates: list[ResourceRef] = Field(default_factory=list, max_length=32)
@@ -224,7 +232,7 @@ class Option[Ref: ResourceRef | NativeRef | ToolRef | SkillRef](Wire):
 
 class AgentOptions(Wire):
     models: list[Option[ResourceRef]] = Field(default_factory=list)
-    connections: list[Option[ResourceRef]] = Field(default_factory=list)
+    connections: list[Option[ConnectionRef] | Option[ResourceRef]] = Field(default_factory=list)
     tools: list[Option[NativeRef | ToolRef]] = Field(default_factory=list)
     skills: list[Option[SkillRef]] = Field(default_factory=list)
     candidates: list[Option[ResourceRef]] = Field(default_factory=list)

@@ -23,9 +23,15 @@ const titles = {
 }
 const recovery = '组织或账号信息不完整。请联系部署方修复数据，修复后再检查系统状态。'
 
+function requestTimeout(path) {
+  if (/^(space-)?models\/.+\/verify$/.test(path)) return 180000
+  if (/^(workspace\/)?agent-connections\/\d+\/(detect|publish|trial)$/.test(path)) return 65000
+  return 15000
+}
+
 async function request(path, body, key, method = body ? 'POST' : 'GET', user, options = {}) {
   const response = await fetch('/api/v1/' + path, {
-    signal: AbortSignal.timeout(/^(space-)?models\/.+\/verify$/.test(path) ? 180000 : 15000),
+    signal: AbortSignal.timeout(requestTimeout(path)),
     cache: 'no-store',
     headers: {
       ...(method !== 'GET' && { 'Content-Type': 'application/json', 'X-Requested-With': 'aet-web' }),

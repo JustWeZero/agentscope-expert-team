@@ -96,3 +96,8 @@ GRANT SELECT ON work_deliveries,pending_writes TO aet_runner;
 GRANT SELECT(scope_id,conversation_id,trial_id,entry_mode) ON conversation TO aet_runner;
 GRANT SELECT ON result_files TO aet_runner;
 GRANT EXECUTE ON FUNCTION current_team_sources(bigint,bigint) TO aet_runner;
+
+GRANT EXECUTE ON FUNCTION mcp_access(bigint,bigint,bigint,boolean) TO aet_runner;
+GRANT SELECT ON mcp_credential TO aet_runner;
+GRANT SELECT ON mcp_publication TO aet_runner;
+GRANT EXECUTE ON FUNCTION lock_mcp_publication(bigint,integer) TO aet_runner;
