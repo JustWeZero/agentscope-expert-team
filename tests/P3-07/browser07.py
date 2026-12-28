@@ -53,7 +53,8 @@ def api():
 
 
 def sign_in(browser, url, person):
-    page = browser.new_page(viewport={"width": 1280, "height": 1000})
+    page = browser.new_page()
+    page.set_viewport_size({"width": 1280, "height": 1000})
     page.set_default_timeout(15000)
     page.goto(url)
     for field in ("email", "password"):
