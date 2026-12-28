@@ -58,7 +58,7 @@ async function readFile(event) {
 <template>
   <fieldset class="mcp-config" :disabled="disabled || reading">
     <label for="mcp-json">MCP 配置 JSON</label>
-    <p>粘贴 CC Switch 配置，或选择文件在本地解析。请先移除密钥。</p>
+    <p>粘贴 CC Switch 配置，或选择文件在本地解析。请先移除密钥和请求头。选定服务后可配置 Bearer Token。</p>
     <textarea id="mcp-json" v-model="text" rows="4" spellcheck="false" autocomplete="off"
       placeholder='{"mcpServers":{"示例":{"type":"http","url":"https://example.com/mcp"}}}'
       @paste="checkPaste" @input="clearResults"></textarea>
