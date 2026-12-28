@@ -113,12 +113,25 @@ def _query_cap(ref, draft, report):
 
 async def _lookup(auth, scope, cap, operation_id, authorize):
     name, args = cap.prepare({}, action="query", operation_id=operation_id)
-    async with security.session(
-        auth, scope, cap.endpoint, cap.credential_id, cap.credential_version,
-        shared=cap.ref.origin == "shared", timeout=cap.timeout,
-    ) as peer:
-        cap.verify(await catalog.inspect_peer(peer))
-        reply = await peer.call_tool(name, args, authorize=authorize)
+    authorized = False
+
+    def authorize_query():
+        nonlocal authorized
+        authorize()
+        authorized = True
+
+    try:
+        async with security.session(
+            auth, scope, cap.endpoint, cap.credential_id, cap.credential_version,
+            shared=cap.ref.origin == "shared", timeout=cap.timeout,
+        ) as peer:
+            cap.verify(await catalog.inspect_peer(peer))
+            reply = await peer.call_tool(name, args, authorize=authorize_query)
+    except security.SecurityError as exc:
+        # HTTP errors can surface when the MCP session closes, after the status call.
+        if authorized and exc.code == "mcp_unavailable":
+            raise capabilities.ResultUnknown() from None
+        raise
     data = cap.response(reply, action="query", operation_id=operation_id)
     state = data.get("state")
     if data.get("operation_id") != operation_id or state not in ("accepted", "succeeded", "failed", "remote_cancelled"):

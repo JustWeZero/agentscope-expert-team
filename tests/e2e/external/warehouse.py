@@ -129,7 +129,10 @@ class Handler(BaseHTTPRequestHandler):
                     and Draft202012Validator(catalog[name]["inputSchema"]).is_valid(args)
                 ):
                     data = execute(db, subject, name, args)
-                if data is None:
+                if fault == "http404" and name == "status" and name in catalog and data is None:
+                    code = 404
+                    event["observation"] = "not_found"
+                elif data is None:
                     answer["result"] = dict(isError=True, content=[{"type": "text", "text": "rejected"}])
                     event["observation"] = "rejected"
                 else:
@@ -150,6 +153,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 answer["error"] = dict(code=-32601, message="Method not found")
                 event["observation"] = "unsupported"
+            event["http_status"] = code
             event["handling_ns"] = time.perf_counter_ns() - start
             db.execute("INSERT INTO events VALUES (?)", (json.dumps(event),))
         body = json.dumps(answer).encode() if code == 200 else b""
@@ -188,7 +192,7 @@ class Warehouse:
         self.db.execute("UPDATE config SET drift=?", (change,))
 
     def fault(self, fault):
-        assert fault in ("ok", "reject", "drop", "unknown", "mismatch")
+        assert fault in ("ok", "reject", "drop", "unknown", "mismatch", "http404")
         self.db.execute("UPDATE config SET fault=?", (fault,))
 
     def complete(self, operation_id):
