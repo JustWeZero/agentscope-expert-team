@@ -105,3 +105,5 @@ GRANT SELECT ON mcp_expert,execution_binding TO aet_runner;
 GRANT SELECT,INSERT,UPDATE(response_hash) ON mcp_invocation TO aet_runner;
 GRANT SELECT ON mcp_trace TO aet_runner;
 GRANT EXECUTE ON FUNCTION issue_mcp_intent(bigint,bigint,bytea,jsonb) TO aet_runner;
+GRANT SELECT ON mcp_package_pin,agent_mcp_operations TO aet_runner;
+GRANT EXECUTE ON FUNCTION mcp_package_variable(bigint,text,text) TO aet_runner;

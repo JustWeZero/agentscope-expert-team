@@ -58,3 +58,17 @@ def status(db, scope, root, operation, *, stop=False):
     if not row:
         raise Rejected(404, "not_found", "找不到此操作，请检查任务和当前空间。")
     return details(row)
+
+
+def task_records(db, scope, root):
+    records = pending(db, scope, root=root)
+    if not db.execute("SELECT to_regclass('mcp_trace') IS NOT NULL").fetchone()[0]:
+        return records
+    rows = db.execute(
+        """SELECT o.root_id,o.operation_id,o.observation,o.tracking,o.queryable,o.query_ref,o.marked_at,o.observed_at
+           FROM operation_status o JOIN mcp_trace h USING(scope_id,root_id,operation_id)
+           WHERE (o.scope_id,o.root_id)=(%s,%s) AND o.observation='succeeded'
+             AND mcp_action_allowed(o.scope_id,o.root_id,o.operation_id,h.revision_no,'read')""",
+        (scope, root),
+    )
+    return records + [details(row) for row in rows]

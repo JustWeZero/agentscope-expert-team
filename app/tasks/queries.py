@@ -3,7 +3,7 @@ from psycopg.rows import dict_row
 
 from app.identity import Rejected
 from app.instances import control as instance_control
-from app.operations.reconcile import pending
+from app.operations.reconcile import pending, task_records
 from app.team import budget as team_budget
 from contracts.tasks import (
     Activity,
@@ -482,7 +482,7 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
         inputs=instance_control.inputs(db, s, [root_id]).get(root_id, [])
         if instance_id
         else [],
-        verification=pending(db, s, root=root_id) if row["managed"] else [],
+        verification=task_records(db, s, root_id) if row["managed"] else [],
         questions=questions(db, s, root_id)
         if row["managed"] and row["state"] in ("active", "waiting")
         else [],
