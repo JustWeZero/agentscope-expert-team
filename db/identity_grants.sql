@@ -52,6 +52,7 @@ GRANT SELECT, INSERT (scope_id,agent_id,revision,name,content) ON agent_draft_re
 -- P1-22 personal package publication.
 GRANT SELECT, INSERT (scope_id,name,draft),
     UPDATE (draft,revision,enabled,removed_at,active_version) ON capability_package TO aet_identity;
+GRANT SELECT, INSERT ON skill_archive TO aet_identity;
 GRANT SELECT, INSERT ON capability_release TO aet_identity;
 GRANT EXECUTE ON FUNCTION publish_capability_source(bigint,bigint,integer,text,bytea) TO aet_identity;
 GRANT EXECUTE ON FUNCTION sync_public_capabilities() TO aet_identity;

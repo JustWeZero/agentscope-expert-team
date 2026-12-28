@@ -1,25 +1,25 @@
-"""Read SKILL.md documents without extracting archives or loading supporting files."""
+"""Preview standalone Skill directories and pinned GitHub documents."""
 
 import asyncio
-import base64
 import json
 import re
-import stat
-import zlib
 from dataclasses import dataclass
 from hashlib import sha256
-from io import BytesIO
 from urllib.parse import quote
-from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 
 import httpx
 import yaml
 
 from app.identity import Rejected
+from app.skills.archives import (
+    DOCUMENT_BYTES,
+    ZIP_BYTES,
+    Directory,
+    directories,
+    safe_path,
+)
 from app.skills.packages import Skill
 
-ZIP_BYTES = 4 * 1024 * 1024
-DOCUMENT_BYTES = 128 * 1024
 COMMIT = r"^[0-9a-f]{40}$"
 
 
@@ -28,9 +28,11 @@ class Document:
     path: str
     fingerprint: str
     skill: Skill
+    directory: Directory | None = None
 
     def preview(self) -> dict:
         return {
+            **({"files": self.directory.paths, "size": self.directory.info.size} if self.directory else {}),
             "path": self.path, "fingerprint": self.fingerprint,
             "name": self.skill.name, "description": self.skill.description,
         }
@@ -54,7 +56,7 @@ class _HeaderLoader(yaml.SafeLoader):
         return mapping
 
 
-def _document(path: str, raw: bytes) -> Document:
+def _document(path: str, raw: bytes, directory: Directory | None = None) -> Document:
     try:
         text = raw.decode("utf-8-sig").replace("\r\n", "\n")
         start, _, rest = text.partition("\n")
@@ -65,6 +67,7 @@ def _document(path: str, raw: bytes) -> Document:
         if not isinstance(header, dict):
             raise TypeError
         skill = Skill(
+            archive=directory.info if directory else None,
             name=header["name"], description=header["description"], text=rest[end.end():].strip(),
         )
         if len(skill.name) > 60 or not skill.description.strip() or "\0" in skill.description:
@@ -76,58 +79,20 @@ def _document(path: str, raw: bytes) -> Document:
             "请检查 SKILL.md 的 YAML 头和正文。名称限 60 个英文字母、数字、下划线或短横线，"
             "描述限 512 字，正文限 32768 字。",
         ) from None
-    return Document(path, sha256(raw).hexdigest(), skill)
-
-
-def _safe_path(path: str) -> bool:
-    return (
-        isinstance(path, str) and len(path) <= 1024 and path.isprintable()
-        and "\\" not in path and ":" not in path
-        and all(part not in {"", ".", ".."} for part in path.split("/"))
-    )
+    return Document(path, directory.info.digest if directory else sha256(raw).hexdigest(), skill, directory)
 
 
 def _skill_path(path: str) -> bool:
-    return _safe_path(path) and path.rsplit("/", 1)[-1] == "SKILL.md"
+    return safe_path(path) and path.rsplit("/", 1)[-1] == "SKILL.md"
 
 
 def archive_documents(content: str) -> list[Document]:
-    try:
-        raw = base64.b64decode(content, validate=True)
-        if len(raw) > ZIP_BYTES:
-            raise ValueError
-        with ZipFile(BytesIO(raw)) as archive:
-            entries = archive.infolist()
-            if len(entries) > 2048 or sum(e.file_size for e in entries) > 32 * 1024 * 1024:
-                raise ValueError
-            seen = set()
-            documents = []
-            for entry in entries:
-                path = entry.orig_filename.removesuffix("/")
-                if (
-                    not _safe_path(path) or path.casefold() in seen
-                    or stat.S_IFMT(entry.external_attr >> 16) not in (0, stat.S_IFREG, stat.S_IFDIR)
-                    or entry.flag_bits & 1 or entry.compress_type not in (ZIP_STORED, ZIP_DEFLATED)
-                ):
-                    raise ValueError
-                seen.add(path.casefold())
-                if not entry.is_dir() and _skill_path(path):
-                    if entry.file_size > DOCUMENT_BYTES or len(documents) >= 32:
-                        raise ValueError
-                    with archive.open(entry) as source:
-                        documents.append(_document(path, source.read(DOCUMENT_BYTES + 1)))
-            if not documents:
-                raise ValueError
-            return sorted(documents, key=lambda doc: doc.path)
-    except (ValueError, BadZipFile, RuntimeError, zlib.error, EOFError):
-        raise Rejected(
-            422, "invalid_skill_archive", "请上传含 SKILL.md 的安全 ZIP 文件，最多 4 MiB、32 个技能。",
-        ) from None
+    return [_document(item.path, item.markdown, item) for item in directories(content)]
 
 
 def repository_name(value: str) -> str:
     name = value.removeprefix("https://github.com/").removesuffix("/").removesuffix(".git")
-    if not re.fullmatch(r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100}", name) or not _safe_path(name):
+    if not re.fullmatch(r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100}", name) or not safe_path(name):
         raise ValueError("invalid GitHub repository")
     return name
 
@@ -154,7 +119,7 @@ async def _github(url: str, limit: int, accept: str = "*/*") -> bytes:
 
 async def repository_tree(repository: str, ref: str | None) -> dict:
     ref = ref or "HEAD"
-    if not _safe_path(ref) or not re.fullmatch(r"[A-Za-z0-9_./-]+", ref):
+    if not safe_path(ref) or not re.fullmatch(r"[A-Za-z0-9_./-]+", ref):
         raise Rejected(422, "invalid_ref", "请检查 GitHub 分支、标签或提交号。")
     root = f"https://api.github.com/repos/{repository}"
     try:

@@ -109,17 +109,7 @@ def publish(state, user, path, name):
 
 def skill(state):
     user = state.user
-    bundle = lab.integration.bundle("preload")
-    preview = lab.post(user, lab.BASE + "/preview/bundle", bundle)
-    package = lab.post(
-        user,
-        lab.BASE + "/bundle",
-        bundle | {"fingerprint": preview["fingerprint"]},
-        201,
-    )
-    active = lab.post(
-        user, lab.BASE + "/" + package["package_id"] + "/publish", {"revision": 1}
-    )
+    active = lab.integration.install_skill(user, "preload", with_script=False)
     return SkillRef(
         package_id=active["package_id"],
         version=1,

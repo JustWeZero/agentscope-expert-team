@@ -80,7 +80,24 @@ def inventory(db: Connection, scope: Scope) -> list[dict]:
     return items
 
 
-def install(db: Connection, scope: Scope, manifest: Manifest) -> dict:
+def archive(db: Connection, scope: Scope, package_id: int, digest: str) -> bytes:
+    row = db.execute(
+        """SELECT a.content FROM skill_archive a
+           JOIN capability_package p ON (coalesce(p.publisher_scope_id,p.scope_id),p.package_id)
+               =(a.scope_id,a.package_id)
+           JOIN capability_release r
+             ON (r.scope_id,r.package_id,r.version)=(p.scope_id,p.package_id,p.active_version)
+           WHERE (p.scope_id,p.package_id,a.digest)=(%s,%s,%s)
+             AND p.enabled AND p.removed_at IS NULL AND NOT r.drifted
+             AND r.manifest #>> '{skills,0,archive,digest}'=%s""",
+        (scope.scope_id, package_id, bytes.fromhex(digest), digest),
+    ).fetchone()
+    if not row:
+        raise CapabilityDenied("skill archive unavailable")
+    return row[0]
+
+
+def install(db: Connection, scope: Scope, manifest: Manifest, content: bytes | None = None) -> dict:
     try:
         row = db.execute(
             f"""INSERT INTO capability_package(scope_id,name,draft)
@@ -89,6 +106,12 @@ def install(db: Connection, scope: Scope, manifest: Manifest) -> dict:
         ).fetchone()
     except errors.UniqueViolation:
         raise Rejected(409, "duplicate_package", "当前工作空间已有同名个人包。") from None
+    if content is not None:
+        db.execute(
+            """INSERT INTO skill_archive(scope_id,package_id,digest,content)
+               VALUES (%s,%s,%s,%s)""",
+            (scope.scope_id, row[0], bytes.fromhex(manifest.skills[0].archive.digest), content),
+        )
     return _metadata(row)
 
 
@@ -276,6 +299,8 @@ def catalog(db: Connection, scope: Scope, tool_refs: tuple[ToolRef, ...], skill_
         except CapabilityDenied:
             continue
         item = {"ref": ref.model_dump(), "description": entry.description, "load": entry.load}
+        if entry.archive and entry.archive.files > 1:
+            item["has_files"] = True
         if entry.load == "preload":
             item["text"] = entry.text
         skills.append(item)

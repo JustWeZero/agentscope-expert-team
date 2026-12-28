@@ -1,11 +1,10 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
-import { BookOpen, FileJson, FileArchive, Github, Package, RefreshCw, Search, Server, Upload, X } from 'lucide-vue-next'
+import { BookOpen, FileJson, Download, Github, Package, RefreshCw, Search, Server, Upload, X } from 'lucide-vue-next'
 import McpConfig from './McpConfig.vue'
 import { endpointError } from './mcpConfig'
 import ToolPicker from './ToolPicker.vue'
 import SkillImport from './SkillImport.vue'
-import { zipContent } from './SkillZip.js'
 
 const props = defineProps({ space: Object, request: Function, disabled: Boolean })
 const emit = defineEmits(['expired'])
@@ -17,7 +16,6 @@ const owned = computed(() => packages.value?.filter(item => item.can_manage !== 
 const query = ref('')
 const view = ref('installed')
 const refreshing = ref(null)
-const file = ref(null)
 const endpoint = ref('')
 const label = ref('')
 const origin = computed(() => endpointError(endpoint.value) ? '' : new URL(endpoint.value).origin)
@@ -35,7 +33,7 @@ const visible = computed(() => {
     [...item.tools, ...item.skills].some(entry => matches(entry.name) || matches(entry.description)))
 })
 const duplicate = computed(() => !refreshing.value && owned.value.some(item =>
-  item.name === (view.value === 'bundle' ? preview.value?.name : label.value.trim())))
+  item.name === label.value.trim()))
 const included = computed(() => preview.value?.tools.filter(tool => tool.include) || [])
 
 async function load() {
@@ -48,7 +46,7 @@ function reset(next, item = null) {
   endpoint.value = item?.endpoint || ''
   label.value = item?.name || ''
   credentialNames.value = item?.credential_variable ? { [origin.value]: item.credential_variable } : {}
-  preview.value = file.value = null
+  preview.value = null
   query.value = error.value = notice.value = ''
   dialog.value?.scrollTo(0, 0)
 }
@@ -82,10 +80,7 @@ function open() {
   packages.value = null
   reset('installed')
   dialog.value.showModal()
-  run(async () => {
-    await load()
-    if (!packages.value.length) reset('bundle')
-  })
+  run(load)
 }
 
 function choose(server) {
@@ -98,20 +93,30 @@ function switchSource(next) {
   if (next !== view.value) reset(next, refreshing.value)
 }
 
-async function skillInstalled(item) {
+function download(item, archive) {
+  run(async () => {
+    const path = base + '/skills/' + item.package_id + '/archive?digest=' + archive.digest
+    const blob = await props.request(path, null, null, 'GET', { as: 'blob' })
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(blob)
+    link.download = item.name + '.zip'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+  })
+}
+
+async function skillInstalled(items) {
   reset('installed')
-  notice.value = '已安装并发布 Skill “' + item.name + '”。可在智能体中心选用。'
   packages.value = null
   await load()
+  notice.value = items.length === 1
+    ? '已安装并发布 Skill “' + items[0].name + '”。可在智能体中心选用。'
+    : '已安装并发布 ' + items.length + ' 个 Skill。可在智能体中心选用。'
 }
 
 function inspectSource() {
   preview.value = null
   run(async () => {
-    if (view.value === 'bundle') {
-      preview.value = await props.request(base + '/preview/bundle', { content: await zipContent(file.value, 256) })
-      return
-    }
     const address = endpoint.value.trim()
     const problem = endpointError(address)
     if (problem) throw new Error(problem)
@@ -141,13 +146,11 @@ function selection(tool) {
 function install() {
   run(async () => {
     const { fingerprint } = preview.value
-    const body = view.value === 'bundle'
-      ? { content: await zipContent(file.value, 256), fingerprint }
-      : {
-        name: label.value.trim(), endpoint: endpoint.value.trim(), fingerprint,
-        credential_variable: credentialNames.value[origin.value]?.trim() || null,
-        selected: included.value.map(selection),
-      }
+    const body = {
+      name: label.value.trim(), endpoint: endpoint.value.trim(), fingerprint,
+      credential_variable: credentialNames.value[origin.value]?.trim() || null,
+      selected: included.value.map(selection),
+    }
     const item = refreshing.value
     if (item) {
       const updated = await props.request(
@@ -227,11 +230,8 @@ function remove(item) {
           </template>
           <button :aria-pressed="view === 'remote' || view === 'json'" :disabled="pending"
             @click="switchSource('remote')"><Server />MCP 服务</button>
-          <button :aria-pressed="view === 'bundle'" :disabled="pending" @click="switchSource('bundle')">
-            <FileArchive />离线包
-          </button>
         </nav>
-        <p v-if="!packages.length && ['installed', 'bundle'].includes(view)" class="empty">
+        <p v-if="!packages.length && view === 'installed'" class="empty">
           还没有可用的 Skill 或 MCP 服务。可从 GitHub 仓库或 ZIP 文件安装 Skill。
         </p>
         <section v-if="view === 'installed'" aria-label="已安装能力包">
@@ -256,12 +256,18 @@ function remove(item) {
                 <span v-else-if="item.skill_source" :title="item.skill_source.path">
                   · GitHub · {{ item.skill_source.repository }} @ {{ item.skill_source.commit.slice(0, 8) }}
                 </span>
-                <span v-else> · 离线包</span>
+                <span v-else> · 历史能力包</span>
               </p>
               <div v-for="skill in item.skills" :key="skill.fingerprint" class="skill">
                 <strong v-if="!item.skill_source">{{ skill.name }}</strong>
                 <span>Skill · {{ skill.load === 'lazy' ? '按需' : '预加载' }}</span>
                 <p>{{ skill.description }}</p>
+                <div v-if="skill.archive" class="files">
+                  <span>{{ skill.archive.files }} 个文件 · {{ Math.ceil(skill.archive.size / 1024) }} KiB</span>
+                  <button v-if="item.active_version" :disabled="pending" @click="download(item, skill.archive)">
+                    <Download />下载 Skill ZIP
+                  </button>
+                </div>
               </div>
               <details v-if="item.tools.length">
                 <summary>{{ item.tools.length }} 个 MCP 工具</summary>
@@ -274,8 +280,7 @@ function remove(item) {
               <div v-if="item.can_manage !== false" class="actions">
                 <button v-if="item.enabled && !item.active_version" class="solid" :disabled="pending" @click="publish(item)">发布</button>
                 <button :disabled="pending" @click="toggle(item)">{{ item.enabled ? '停用' : '启用' }}</button>
-                <button v-if="!item.skill_source" :disabled="pending"
-                  @click="reset(item.endpoint && !item.skills.length ? 'remote' : 'bundle', item)">
+                <button v-if="item.endpoint && !item.skills.length" :disabled="pending" @click="reset('remote', item)">
                   <RefreshCw />刷新
                 </button>
                 <button class="danger" :disabled="pending" @click="remove(item)">移除</button>
@@ -291,51 +296,34 @@ function remove(item) {
           :request="request" :run="run" :after-install="skillInstalled" :disabled="pending"
           :packages="owned" :shared="shared" @edit="error = ''" />
         <section v-else aria-label="导入能力包">
-          <div v-if="view !== 'bundle'" class="method">
+          <div class="method">
             <strong>{{ view === 'json' ? '从配置导入' : 'Streamable HTTP' }}</strong>
             <button v-if="!refreshing" :disabled="pending" @click="reset(view === 'json' ? 'remote' : 'json')">
               <FileJson />{{ view === 'json' ? '手动填写' : '导入 JSON' }}
             </button>
           </div>
-          <p v-if="view === 'remote' && refreshing?.skills.length" class="error" role="alert">
-            使用 MCP 服务刷新会替换原包中的技能。要保留技能，请选择离线包。
-          </p>
           <McpConfig v-if="view === 'json'" :packages="owned" :disabled="pending" @choose="choose" />
           <template v-else>
             <form @submit.prevent="preview ? install() : inspectSource()">
-              <template v-if="view === 'bundle'">
-                <label>ZIP 文件
-                  <input type="file" accept=".zip,application/zip" required :disabled="pending"
-                    @change="file = $event.target.files[0]; preview = null; error = ''" />
+              <label>已登记的 MCP 地址
+                <input v-model="endpoint" type="url" placeholder="https://tools.example.com/mcp" required
+                  maxlength="1024" :disabled="pending" @input="preview = null; error = ''" />
+              </label>
+              <p class="sub">请使用管理员已登记的地址。预览只读取工具定义，不执行工具。</p>
+              <div class="pair">
+                <label>包名称<input v-model="label" :required="!!preview" maxlength="60" placeholder="例如，订单查询" :disabled="!!refreshing || pending" /></label>
+                <label>凭据变量名称（可选）
+                  <input v-model="credentialNames[origin]" pattern="[A-Z_][A-Z0-9_]{0,63}" maxlength="64"
+                    :disabled="pending || !origin" placeholder="SERVICE_TOKEN" autocomplete="off" />
                 </label>
-                <p class="sub">选择包含 manifest.json 的离线能力包，最大 256 KiB。</p>
-              </template>
-              <template v-else>
-                <label>已登记的 MCP 地址
-                  <input v-model="endpoint" type="url" placeholder="https://tools.example.com/mcp" required
-                    maxlength="1024" :disabled="pending" @input="preview = null; error = ''" />
-                </label>
-                <p class="sub">请使用管理员已登记的地址。预览只读取工具定义，不执行工具。</p>
-                <div class="pair">
-                  <label>包名称<input v-model="label" :required="!!preview" maxlength="60" placeholder="例如，订单查询" :disabled="!!refreshing || pending" /></label>
-                  <label>凭据变量名称（可选）
-                    <input v-model="credentialNames[origin]" pattern="[A-Z_][A-Z0-9_]{0,63}" maxlength="64"
-                      :disabled="pending || !origin" placeholder="SERVICE_TOKEN" autocomplete="off" />
-                  </label>
-                </div>
-                <p class="sub">需要鉴权时，填写已授权给该主机的运行变量名。请勿粘贴密钥。</p>
-              </template>
+              </div>
+              <p class="sub">需要鉴权时，填写已授权给该主机的运行变量名。请勿粘贴密钥。</p>
               <footer v-if="!preview">
                 <button class="solid" :disabled="pending">{{ pending ? '正在预览…' : '预览' }}</button>
               </footer>
-              <div v-else-if="view === 'bundle'" class="contents">
-                <strong>{{ preview.name }}</strong>
-                <p v-for="tool in preview.tools" :key="'tool ' + tool.name">{{ tool.name }} · {{ tool.description }}</p>
-                <p v-for="skill in preview.skills" :key="'skill ' + skill.name">{{ skill.name }} · {{ skill.description }}</p>
-              </div>
               <ToolPicker v-else :tools="preview.tools" :disabled="pending" :count="included.length" />
               <p v-if="duplicate" role="alert" class="error">
-                {{ view === 'bundle' ? '已有同名能力包，请在已安装列表中刷新。' : '已有同名能力包，请更改包名称，或在已安装列表中刷新。' }}
+                已有同名能力包，请更改包名称，或在已安装列表中刷新。
               </p>
               <footer v-if="preview">
                 <button type="button" :disabled="pending" @click="preview = null; error = ''">返回修改</button>
@@ -395,7 +383,7 @@ section { max-width: none; }
 .search svg { position: absolute; left: 12px; top: 11px; }
 .search input { padding-left: 36px; }
 ul { list-style: none; margin: 0; padding: 0; }
-li, .contents { padding: 14px; border: 1px solid #dfe8e6; border-radius: 12px; }
+li { padding: 14px; border: 1px solid #dfe8e6; border-radius: 12px; }
 li { margin-top: 12px; }
 .heading strong { flex: 1; font-size: 15px; }
 .heading svg, .method button, .refresh button { color: var(--accent); }
@@ -403,14 +391,14 @@ li { margin-top: 12px; }
 .off { background: #f0f3f3; color: var(--secondary); }
 .draft { background: #fff3df; color: #91510b; }
 .sub { display: block; margin-top: 5px; font-size: 13px; color: var(--secondary); }
-details, details p, .contents p { margin-top: 8px; }
+details, details p { margin-top: 8px; }
 summary { cursor: pointer; color: var(--accent); font-size: 13px; }
 .actions { flex-wrap: wrap; padding-top: 10px; margin-top: 12px; border-top: 1px solid #edf2f1; }
 .actions button { min-height: 32px; padding: 5px 10px; }
 .method { margin-bottom: 12px; }
 .method button { border: 1px solid var(--border); }
 form { margin: 0; }
-.pair, .contents, footer { margin-top: 16px; }
+.pair, footer { margin-top: 16px; }
 footer { justify-content: flex-end; }
 footer .solid { padding-inline: 20px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -428,12 +416,11 @@ input {
 input::placeholder { font-size: 14px; }
 input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px #06756418; }
 input:disabled { color: var(--secondary); background: #f3f7f6; }
-input[type=file] { height: auto; padding: 12px; border-style: dashed; background: #f7fbfa; }
-input::file-selector-button { border: 1px solid var(--border); border-radius: 7px; padding: 7px 12px; background: white; color: var(--accent); margin-right: 10px; cursor: pointer; }
+.files { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: 6px; }
+.files button { color: var(--accent); min-height: 30px; font-size: 13px; padding: 3px 6px; }
 @media (max-width: 620px) {
   nav { flex-wrap: wrap; }
-  nav button { flex-basis: 30%; }
-  nav button:nth-child(n+4) { flex-basis: 40%; }
+  nav button { flex-basis: 40%; }
 }
 @media (max-width: 480px) {
   dialog { padding: 16px; }

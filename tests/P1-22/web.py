@@ -12,7 +12,7 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests/P1-18")]
 from cross_revocation import check, credentials, environment, lab, record
-from integration import bundle
+from integration import skill_zip
 from protocol import endpoint
 
 OUT = Path(__file__).resolve().parent / ".runtime"
@@ -41,16 +41,17 @@ def run():
         page.get_by_test_id("submit").click()
         page.get_by_role("button", name="个人能力包", exact=True).click()
         dialog = page.get_by_role("dialog", name="个人能力包")
+        expect(dialog.get_by_text("离线包")).to_have_count(0)
+        dialog.get_by_role("button", name="从 ZIP 安装").click()
         dialog.get_by_label("ZIP 文件").set_input_files({
             "name": "notes.zip", "mimeType": "application/zip",
-            "buffer": base64.b64decode(bundle()["content"]),
+            "buffer": base64.b64decode(skill_zip()["content"]),
         })
-        dialog.get_by_role("button", name="预览", exact=True).click()
-        expect(dialog.get_by_text("note · Read note", exact=True)).to_be_visible()
-        dialog.get_by_role("button", name="安装能力包").click()
-        expect(dialog.get_by_role("status")).to_contain_text("已安装能力包")
-        notes = dialog.get_by_role("listitem").filter(has_text="notes")
-        notes.get_by_role("button", name="发布", exact=True).click()
+        dialog.get_by_role("button", name="预览 Skill", exact=True).click()
+        expect(dialog.get_by_text("Read note", exact=True)).to_be_visible()
+        dialog.get_by_role("button", name="安装 Skill").click()
+        expect(dialog.get_by_role("status")).to_contain_text("已安装并发布")
+        notes = dialog.get_by_role("listitem").filter(has_text="note")
         expect(notes).to_contain_text("版本 1")
 
         dialog.get_by_role("button", name="MCP 服务", exact=True).click()

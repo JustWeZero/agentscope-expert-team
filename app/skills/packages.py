@@ -1,18 +1,13 @@
 """Validate package manifests without running package content."""
 
-import base64
-import binascii
-import json
 from hashlib import sha256
-from io import BytesIO
 from typing import Literal
-from zipfile import BadZipFile, ZipFile
 
 from pydantic import Field, model_validator
 
 from contracts.tasks import Wire
 from contracts.tools import Key
-from contracts.tools.mcp import ToolSpec, payload
+from contracts.tools.mcp import Fingerprint, ToolSpec, payload
 
 PACK_BYTES = 256 * 1024
 Load = Literal["preload", "lazy"]
@@ -24,13 +19,17 @@ class Tool(Wire, frozen=True):
     fields: tuple[Key, ...] = Field(default=(), strict=False, max_length=16)
 
 
-class SkillHeader(Wire, frozen=True):
+class ArchiveInfo(Wire, frozen=True):
+    digest: Fingerprint
+    files: int
+    size: int
+
+
+class Skill(Wire, frozen=True):
     name: Key
     description: str = Field(max_length=512)
     load: Load = "lazy"
-
-
-class Skill(SkillHeader):
+    archive: ArchiveInfo | None = Field(default=None, exclude_if=lambda v: v is None)
     text: str = Field(min_length=1, max_length=32768)
 
     def fingerprint(self) -> str:
@@ -90,47 +89,6 @@ class Manifest(PackageHeader):
             "skills": [{
                 "name": item.name, "description": item.description,
                 "load": item.load, "fingerprint": item.fingerprint(),
+                **item.model_dump(include={"archive"}),
             } for item in self.skills],
         }
-
-
-class _ManifestIndex(PackageHeader):
-    skills: tuple[SkillHeader, ...] = Field(default=(), strict=False, max_length=32)
-
-
-def _unique(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("duplicate manifest field")
-        result[key] = value
-    return result
-
-
-def load_package(encoded: str) -> tuple[Manifest, str]:
-    if len(encoded) > (PACK_BYTES + 2) // 3 * 4:
-        raise ValueError("package too large")
-    try:
-        raw = base64.b64decode(encoded, validate=True)
-        if len(raw) > PACK_BYTES:
-            raise ValueError("package too large")
-        with ZipFile(BytesIO(raw)) as archive:
-            files = archive.infolist()
-            if (
-                len(files) > 33 or len({entry.filename for entry in files}) != len(files)
-                or sum(entry.file_size for entry in files) > PACK_BYTES
-            ):
-                raise ValueError("invalid package entries")
-            data = json.loads(archive.read("manifest.json"), object_pairs_hook=_unique)
-            index = _ManifestIndex.model_validate(data)
-            expected = {"manifest.json", *(f"skills/{skill.name}.md" for skill in index.skills)}
-            if set(archive.namelist()) != expected:
-                raise ValueError("package contains undeclared entries")
-            skills = [
-                dict(skill.model_dump(), text=archive.read(f"skills/{skill.name}.md").decode())
-                for skill in index.skills
-            ]
-            manifest = Manifest.model_validate(dict(index.model_dump(), skills=skills))
-    except (BadZipFile, KeyError, UnicodeError, RuntimeError, binascii.Error):
-        raise ValueError("invalid package") from None
-    return manifest, sha256(raw).hexdigest()

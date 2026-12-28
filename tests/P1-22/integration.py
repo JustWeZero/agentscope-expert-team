@@ -132,11 +132,14 @@ class Model(Gateway):
                     args = {"action": "list"}
                 elif last["operation"] == "list":
                     assert last["tools"] == [{"name": "lookup", "description": "Look up one synthetic record."}]
-                    assert last["skills"] == [{"name": "note", "description": "Read note"}]
+                    assert last["skills"] == [{"name": "note", "description": "Read note", "has_files": True}]
                     assert "record_id" not in str(last) and "Private fixture instructions" not in str(last)
                     args = {"action": "inspect", "kind": "skill", "name": "note"}
-                elif last["kind"] == "skill":
+                elif last["operation"] == "inspect" and last["kind"] == "skill":
                     assert last["definition"] == "Private fixture instructions"
+                    args = {"action": "read", "kind": "skill", "name": "note", "arguments": {"path": "scripts/note.py"}}
+                elif last["operation"] == "read":
+                    assert last["definition"]["content"] == "print('private script')"
                     args = {"action": "inspect", "kind": "tool", "name": "lookup"}
                 else:
                     assert "record_id" in last["definition"]["function"]["parameters"]["properties"]
@@ -177,14 +180,22 @@ def guarded(token, authentication):
     return wrap
 
 
-def bundle(load="lazy"):
+def skill_zip(*, with_script=True):
     data = BytesIO()
     with ZipFile(data, "w") as archive:
-        archive.writestr("manifest.json", json.dumps({
-            "name": "notes", "skills": [{"name": "note", "description": "Read note", "load": load}],
-        }))
-        archive.writestr("skills/note.md", "Private fixture instructions")
+        archive.writestr("SKILL.md", "---\nname: note\ndescription: Read note\n---\nPrivate fixture instructions")
+        if with_script:
+            archive.writestr("scripts/note.py", "print('private script')")
     return {"content": base64.b64encode(data.getvalue()).decode()}
+
+
+def install_skill(user, load="lazy", *, with_script=True):
+    offline = skill_zip(with_script=with_script)
+    preview = check(user.post(URL + "/skills/preview", json=offline), 200).json()["skills"][0]
+    assert "Private fixture instructions" not in str(preview) and "private script" not in str(preview)
+    return check(user.post(URL + "/skills/install", json=offline | {
+        "fingerprint": preview["fingerprint"], "path": preview["path"], "load": load,
+    }), 201).json()
 
 
 def agent_refs(client):
@@ -256,21 +267,12 @@ def run(*, lazy=False, drift=False):
             fingerprint=published["tools"][0]["fingerprint"],
         )
 
-        offline = bundle("lazy" if lazy else "preload")
-        skill_preview = check(member.post(URL + "/preview/bundle", json=offline), 200).json()
-        assert "Private fixture instructions" not in str(skill_preview)
-        installed = check(member.post(URL + "/bundle", json=offline | {
-            "fingerprint": skill_preview["fingerprint"],
-        }), 201).json()
-        assert [p["package_id"] for p in check(peer.get(URL), 200).json()["packages"]] == [tool.package_id]
-        independent = check(peer.post(URL + "/bundle", json=offline | {
-            "fingerprint": skill_preview["fingerprint"],
-        }), 201).json()
+        installed = skill_package = install_skill(member, "lazy" if lazy else "preload")
+        independent = install_skill(peer)
         assert independent["package_id"] != installed["package_id"]
         assert independent["name"] == installed["name"]
+        check(peer.patch(URL + "/" + independent["package_id"], json={"revision": 2, "enabled": False}), 200)
         check(peer.post(URL + f"/{installed['package_id']}/publish", json={"revision": 1}), 404)
-        skill_package = check(member.post(URL + f"/{installed['package_id']}/publish",
-                                          json={"revision": 1}), 200).json()
         skill = SkillRef(
             package_id=skill_package["package_id"], version=1, name="note",
             fingerprint=skill_package["skills"][0]["fingerprint"],
@@ -340,13 +342,13 @@ def run(*, lazy=False, drift=False):
                               (scope.scope_id, tool.package_id)).fetchone() == (True,)
             with scoped(runner, consumer), pytest.raises(capabilities.CapabilityDenied):
                 capabilities.definition(runner, consumer, tool)
-            # A lazy invocation records the local inventory and two inspections.
+            # A lazy invocation records the local inventory, two inspections and a script read.
             # None may be a dispatch to the changed remote tool.
             controls = db.execute(
                 """SELECT target_id,result->>'operation' FROM capability_dispatch
                    ORDER BY result->>'operation'"""
             ).fetchall()
-            assert controls == ([(None, "inspect"), (None, "inspect"), (None, "list")] if lazy else [])
+            assert controls == ([(None, "inspect"), (None, "inspect"), (None, "list"), (None, "read")] if lazy else [])
             authentication["changed"] = False
             with psycopg.connect(runner.info.dsn, password=runner.info.password,
                                  autocommit=True) as restarted, scoped(restarted, scope):
@@ -358,12 +360,12 @@ def run(*, lazy=False, drift=False):
             return
         assert outcome == "done", outcome
         assert calls == ["fixture"], calls
-        assert len(model.inputs) == (5 if lazy else 3)
+        assert len(model.inputs) == (6 if lazy else 3)
         if not lazy:
             assert "invalid_arguments" in model.inputs[1].exchanges[-1]["content"]
         receipt = model.inputs[-1].exchanges[-1]["content"]
         assert "X08-LOCAL" in receipt and token not in receipt and "private_detail" not in receipt
-        assert db.execute("SELECT count(*) FROM capability_dispatch").fetchone() == (4 if lazy else 1,)
+        assert db.execute("SELECT count(*) FROM capability_dispatch").fetchone() == (5 if lazy else 1,)
         record("runner", actual_mcp_calls=len(calls), corrected_input=not lazy,
                discovery=lazy, private_fields_hidden=True)
 

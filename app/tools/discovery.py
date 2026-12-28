@@ -5,17 +5,22 @@ from dataclasses import dataclass
 
 from psycopg.types.json import Jsonb
 
+from app.skills.archives import read_page
 from app.tools import capabilities
 from contracts.tools.mcp import ToolSpec
 
 NAME = "discover_capability"
 _SPEC = ToolSpec(
     name=NAME,
-    description="List available capability summaries, inspect a listed capability, then call an inspected tool.",
+    description=(
+        "List available capabilities, inspect a listed capability, then call an inspected tool. "
+        "For Skills with files, use read after inspect. Pass arguments={} to list paths, "
+        "or {path} for file content. Continue with offset=next_offset. Files are read-only."
+    ),
     parameters={
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["list", "inspect", "call"]},
+            "action": {"type": "string", "enum": ["list", "inspect", "call", "read"]},
             "kind": {"type": "string", "enum": ["tool", "skill"]},
             "name": {"type": "string", "maxLength": 64},
             "arguments": {"type": "object", "additionalProperties": True},
@@ -52,7 +57,7 @@ def bound(db, scope, expert_id, expert_version) -> Binding | None:
 
 def needs_discovery(db, scope, refs, skills) -> bool:
     entries = capabilities.catalog(db, scope, refs, skills)
-    return any(item["load"] == "lazy" for item in entries["tools"] + entries["skills"])
+    return any(item["load"] == "lazy" or item.get("has_files") for item in entries["tools"] + entries["skills"])
 
 
 def _verified(turn, scope, binding, reply_id, call):
@@ -112,9 +117,10 @@ def _inventory(db, scope, refs, skills) -> dict:
     current = capabilities.catalog(db, scope, refs, skills)
     return {
         kind: [
-            {"name": item["ref"]["name"], "description": item["description"]}
+            {"name": item["ref"]["name"], "description": item["description"],
+             **({"has_files": True} if item.get("has_files") else {})}
             for item in current[kind]
-            if item["load"] == "lazy"
+            if item["load"] == "lazy" or item.get("has_files")
         ]
         for kind in ("tools", "skills")
     }
@@ -134,10 +140,13 @@ async def invoke(turn, binding: Binding, reply_id: str, call: dict) -> dict:
     fields = {
         "list": {"action"},
         "inspect": {"action", "kind", "name"},
+        "read": {"action", "kind", "name", "arguments"},
         "call": {"action", "kind", "name", "arguments"},
     }
     if set(options) != fields[action] or (
         action == "call" and options["kind"] != "tool"
+    ) or (
+        action == "read" and options["kind"] != "skill"
     ):
         return {"error": "invalid_arguments"}
 
@@ -160,14 +169,20 @@ async def invoke(turn, binding: Binding, reply_id: str, call: dict) -> dict:
             else:
                 item = capabilities.skill(turn.db, scope, ref)
                 definition = item.text
-            if item.load != "lazy":
+            has_files = kind == "skill" and item.archive and item.archive.files > 1
+            if item.load != "lazy" and not has_files:
                 return {"error": "capability_unavailable"}
             if action == "call":
                 if not inspected(turn, ref):
                     return {"error": "inspect_first"}
                 target = ref
+            if action == "read":
+                if not has_files or not _earlier(turn, "inspect", "skill", name, ref.fingerprint):
+                    return {"error": "inspect_first"}
+                data = capabilities.archive(turn.db, scope, int(ref.package_id), item.archive.digest)
+                definition = read_page(data, options["arguments"])
             result = {
-                "operation": "inspect",
+                "operation": "read" if action == "read" else "inspect",
                 "kind": kind,
                 "name": name,
                 "fingerprint": ref.fingerprint,

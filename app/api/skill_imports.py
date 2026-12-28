@@ -2,15 +2,16 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from pydantic import AfterValidator, Field
 from starlette.concurrency import run_in_threadpool
 
 from app.identity import Rejected
 from app.skills import imports
+from app.skills.archives import MAX_SKILLS
 from app.skills.packages import Load, Manifest, RepositorySource
 from app.tools import capabilities
-from contracts.tasks import Wire
+from contracts.tasks import Id, Wire
 from contracts.tools.mcp import Fingerprint
 
 RepositoryName = Annotated[str, Field(max_length=180), AfterValidator(imports.repository_name)]
@@ -37,8 +38,16 @@ class Selection(Wire):
     load: Load = "lazy"
 
 
-class InstallArchive(Archive, Selection):
+class Pick(Selection):
     path: SkillPath
+
+
+class InstallArchive(Archive, Pick):
+    pass
+
+
+class Batch(Archive):
+    selections: list[Pick] = Field(min_length=1, max_length=MAX_SKILLS)
 
 
 class InstallGitHub(GitHubFile, Selection):
@@ -67,20 +76,42 @@ def routes(account) -> APIRouter:
         return {"skills": [doc.preview() for doc in await _documents(body)]}
 
     @router.post("/install", status_code=201)
-    async def install(body: InstallArchive | InstallGitHub, request: Request):
+    async def install(body: InstallArchive | InstallGitHub | Batch, request: Request):
         with account(request):
             pass
-        documents = await _documents(body)
-        selected = next((doc for doc in documents if doc.path == body.path), None)
-        if not selected or selected.fingerprint != body.fingerprint:
-            raise Rejected(409, "source_changed", "技能已变化，请重新预览。")
-        skill = selected.skill.model_copy(update={"load": body.load})
-        source = "zip" if isinstance(body, InstallArchive) else RepositorySource(
+        documents = {doc.path: doc for doc in await _documents(body)}
+        selections = body.selections if isinstance(body, Batch) else [body]
+        source = "zip" if isinstance(body, Archive) else RepositorySource(
             repository=body.repository, commit=body.commit, path=body.path,
         )
-        manifest = Manifest(name=skill.name, skills=(skill,), skill_source=source)
+        pending = {}
+        for pick in selections:
+            doc = documents.get(pick.path)
+            if not doc or doc.fingerprint != pick.fingerprint:
+                raise Rejected(409, "source_changed", "技能或附件已变化，请重新预览。")
+            skill = doc.skill.model_copy(update={"load": pick.load})
+            if skill.name in pending:
+                raise Rejected(409, "duplicate_package", f"同名 Skill {skill.name} 只能选择一项。")
+            manifest = Manifest(name=skill.name, skills=(skill,), skill_source=source)
+            pending[skill.name] = (manifest, doc.directory)
+        installed = []
         with account(request) as (db, scope):
-            item = capabilities.install(db, scope, manifest)
-            return capabilities.publish(db, scope, int(item["package_id"]), item["revision"])
+            for name in sorted(pending):
+                manifest, directory = pending[name]
+                item = capabilities.install(db, scope, manifest, directory.content if directory else None)
+                installed.append(capabilities.publish(db, scope, int(item["package_id"]), item["revision"]))
+        return {"packages": installed} if isinstance(body, Batch) else installed[0]
+
+    @router.get("/{package_id}/archive")
+    def download(package_id: Id, digest: Fingerprint, request: Request):
+        with account(request) as (db, scope):
+            try:
+                content = capabilities.archive(db, scope, int(package_id), digest)
+            except capabilities.CapabilityDenied:
+                raise Rejected(404, "not_found", "当前空间找不到此 Skill 或版本已停用。") from None
+        return Response(content, media_type="application/zip", headers={
+            "Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="skill-{package_id}.zip"',
+            "X-Content-Type-Options": "nosniff",
+        })
 
     return router
