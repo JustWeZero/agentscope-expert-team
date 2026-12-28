@@ -153,7 +153,7 @@ def commit(turn, request_id, answer):
         evidence = _evidence(turn, receipts, doc.team.common_conditions)
         inherited_refs = []
         if turn.db.execute(
-            "SELECT FROM goal_origin WHERE (scope_id,root_id)=(%s,%s)", (sid, root)
+            "SELECT 1 FROM goal_origin WHERE (scope_id,root_id)=(%s,%s)", (sid, root)
         ).fetchone():
             from app.team.delivery.inherited import inherited, sources
 
