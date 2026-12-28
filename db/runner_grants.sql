@@ -99,3 +99,4 @@ GRANT EXECUTE ON FUNCTION current_team_sources(bigint,bigint) TO aet_runner;
 
 GRANT EXECUTE ON FUNCTION mcp_access(bigint,bigint,bigint,boolean) TO aet_runner;
 GRANT SELECT ON mcp_credential TO aet_runner;
+GRANT SELECT ON mcp_publication TO aet_runner;
