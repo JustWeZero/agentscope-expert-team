@@ -3,13 +3,15 @@
 from contracts.models import Blocked, Prompt
 
 
-async def prepare(prompt, limit, measure, summarize):
+async def prepare(prompt, limit, measure, summarize, *, background=None):
     """Return the effective prompt and number of additional turns summarized."""
     if not limit:
         return prompt, 0
     cost = await measure(prompt)
     reserve = {"high": 448, "medium": 256, "low": 128}.get(prompt.effort, 64)
     if cost * 10 < limit * 7 and cost + reserve <= limit:
+        if background and prompt.history and cost * 10 >= limit * 4:
+            background("urgent" if cost * 10 >= limit * 6 else "normal")
         return prompt, 0
     bare = prompt.model_copy(update={"history": (), "summary": None})
     if not prompt.history:

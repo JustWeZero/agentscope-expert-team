@@ -8,6 +8,8 @@ from agentscope.state import AgentState
 
 from app.catalog.presets import load
 from app.checkpoints import State
+from app.context import background
+from app.context import history as context_history
 from app.scheduler.queue import execution
 from app.tasks.queries import prior_turns
 from contracts.models import Blocked, Prompt
@@ -103,6 +105,8 @@ class Turn:
         self.key = (int(self.msg.scope_id), int(self.msg.task_id), self.msg.attempt_no)
         self.epoch = int(ticket.offer.lease_epoch)
         self.compaction = None
+        self.history = None
+        self.priority = None
         self.instance_id = None
         self.has_sources = False
         self.decision = None
@@ -128,7 +132,8 @@ class Turn:
     def _initial(self, scope):
         row = self.db.execute(
             """SELECT message,effort,conversation_id,context_limit,to_regclass('input_draft') IS NOT NULL,
-                      to_jsonb(root_task)->>'instance_id',to_regclass('goal_origin') IS NOT NULL FROM revision
+                      to_jsonb(root_task)->>'instance_id',to_regclass('goal_origin') IS NOT NULL,
+                      to_regclass('instance_digest') IS NOT NULL FROM revision
                JOIN root_task USING(scope_id,root_id,revision_no)
                JOIN model_binding USING(scope_id)
                WHERE scope_id=%s AND root_id=%s AND revision_no=%s AND binding_ref=%s
@@ -146,8 +151,39 @@ class Turn:
             return self._delegation(), False, False
         if not row[0]:
             raise Blocked("binding_invalid")
-        message, effort, conversation_id, self.limit, inputs, instance, goals = row
+        (
+            message,
+            effort,
+            conversation_id,
+            self.limit,
+            inputs,
+            instance,
+            goals,
+            managed,
+        ) = row
         self.instance_id = int(instance) if instance else None
+        if managed and self.instance_id is not None:
+            self.scope = scope
+            self.history = context_history.read(
+                self.db,
+                scope.scope_id,
+                self.instance_id,
+                int(self.msg.resource_id),
+                self.msg.version,
+                int(self.msg.root_id),
+            )
+            delta = self.history.delta
+            self.roots = [root for root, *_ in delta]
+            prompt = Prompt(
+                step_no=1,
+                request_no=1,
+                purpose="initial",
+                message=message,
+                effort=effort,
+                history=[(q, a) for _, _, q, a in delta],
+                summary=self.history.summary,
+            )
+            return prompt, inputs, goals
         cached = self.db.execute(
             """SELECT cs.through_root,cs.body FROM context_summary cs
                JOIN root_task r USING(scope_id,root_id)
@@ -191,6 +227,15 @@ class Turn:
             summary=summary,
         )
         return prompt, inputs, goals
+
+    def compact_later(self, priority):
+        if (
+            self.history
+            and not self.compaction
+            and self.priority not in (priority, "urgent")
+        ):
+            self.priority = priority
+            background.submit(self.db, self.scope, self.history, self.limit, priority)
 
     def _delegation(self):
         if not self.db.execute("SELECT to_regclass('delegated_tools')").fetchone()[0]:
@@ -378,7 +423,10 @@ class Turn:
                 if defer(self):
                     self.deferred = True
                     return
-            if self.compaction:
+            if self.compaction and (
+                not self.history
+                or context_history.publish(self.db, self.history, *self.compaction[:2])
+            ):
                 self.db.execute(
                     """INSERT INTO context_summary(scope_id,root_id,through_root,body,request_id)
                        VALUES(%s,%s,%s,%s,%s)""",

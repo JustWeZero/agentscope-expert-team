@@ -5,6 +5,8 @@ GRANT SELECT, INSERT ON expert_output TO aet_runner;
 GRANT SELECT ON turn_stats, preset_release TO aet_runner;
 
 GRANT SELECT, INSERT ON context_summary TO aet_runner;
+GRANT SELECT ON visible_exchange TO aet_runner;
+GRANT SELECT, INSERT ON instance_digest TO aet_runner;
 
 -- 0014. No write privilege on the catalogue or the records being queried.
 GRANT SELECT,UPDATE(scope_id) ON preset_tool TO aet_runner;

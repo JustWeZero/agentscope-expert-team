@@ -33,6 +33,7 @@ import Inbox from '../questions/Inbox.vue'
 import Reply from '../questions/Reply.vue'
 import { pendingFor, questionId } from '../questions/key.js'
 import RecentActions from './RecentActions.vue'
+import PersonalSearch from '../search/PersonalSearch.vue'
 import ContextMeter from './ContextMeter.vue'
 import TurnStats from './TurnStats.vue'
 import Reasoning from './Reasoning.vue'
@@ -50,6 +51,7 @@ const selected = computed(() => ordinary.value.find(item => same(item, expert.va
 const review = ref()
 const preparing = ref(false)
 const recent = ref([])
+const search = ref()
 const task = ref(null)
 const pinned = ref(false)
 const instance = ref()
@@ -156,6 +158,7 @@ function stop() {
 
 function clearAccess() {
   stop()
+  search.value?.close()
   inbox.value?.clear()
   task.value = null
   recent.value = []
@@ -226,6 +229,7 @@ async function modelChanged(binding) {
 function changed(event, publish = true) {
   if (publish) changes?.postMessage(event)
   if (event.removed) {
+    search.value?.close()
     inbox.value?.clear()
     inbox.value?.refresh()
     recent.value = recent.value.filter(item => item.conversation_id !== event.id)
@@ -540,6 +544,8 @@ onBeforeUnmount(() => {
       <button class="start" :disabled="locked" @click="navigate(null)"><SquarePen />新对话</button>
       <button class="compact" aria-label="关闭菜单" @click="menu = false"><X /></button>
     </div>
+    <PersonalSearch ref="search" :request="request" :disabled="!!locked" @expired="clearAccess"
+      @select="navigate($event, undefined, true)" />
     <h2>最近对话</h2>
     <nav aria-label="最近对话">
       <p v-if="!recent.length" class="hint">还没有对话</p>
