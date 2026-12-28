@@ -23,8 +23,7 @@ def resolve(db, sid: int, root_id: int, parent_task_id: int, revision_no: int):
     options = AgentOptions()
     versions = {}
     rows = db.execute(
-        """SELECT resource_id,version,name,kind,origin,agent_id,tools FROM supervisor_candidates
-           WHERE (scope_id,task_id)=(%s,%s) ORDER BY resource_id,version""",
+        """SELECT resource_id,version,name,kind,origin,agent_id,tools FROM pinned_candidates(%s,%s) ORDER BY resource_id,version""",
         (sid, parent_task_id),
     )
     for resource, version, name, kind, origin, aid, tools in rows:

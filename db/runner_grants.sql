@@ -85,3 +85,4 @@ GRANT INSERT(scope_id,task_id,attempt_no,event_id,action,action_version) ON outb
 GRANT SELECT ON supervisor_plan,supervisor_candidates,supervisor_receipt,supervisor_summary TO aet_runner;
 GRANT SELECT,INSERT ON supervisor_decision TO aet_runner;
 GRANT EXECUTE ON FUNCTION read_summary(bigint,bigint) TO aet_runner;
+GRANT EXECUTE ON FUNCTION pinned_candidates(bigint,bigint) TO aet_runner;
