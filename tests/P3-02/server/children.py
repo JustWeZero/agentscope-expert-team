@@ -49,6 +49,7 @@ def issue(state, selection, *, parent=None):
         ).fetchone()[0]
         db.execute("INSERT INTO task_instance VALUES(%s,%s,%s)", (sid, child, instance))
     return SimpleNamespace(
+        issuer=SimpleNamespace(scope_id=sid, root_id=root, task_id=source),
         scope_id=sid,
         task_id=child,
         root_id=root,
@@ -134,12 +135,16 @@ def native(state):
         )
 
 
-def inherited_step(state, child, candidate):
-    grandchild = issue(state, state.selection, parent=child)
+def postpone(state, task):
     state.admin.execute(
         "UPDATE task SET ready_at=clock_timestamp()+interval '1 hour' WHERE task_id=%s",
-        (grandchild.task_id,),
+        (task.task_id,),
     )
+
+
+def inherited_step(state, child, candidate):
+    grandchild = issue(state, state.selection, parent=child)
+    postpone(state, grandchild)
     with scoped(state.db, identity(state, grandchild)) as db:
         step = TeamStep(key="复查", candidate=candidate, allowed_tools=["calculate"])
         with pytest.raises(Rejected):
@@ -147,6 +152,63 @@ def inherited_step(state, child, candidate):
     inherited = approve(state, grandchild, candidate)
     assert inherited.allowed_tools == {"remember"}
     emit("inherited", expansion=False, ceiling=sorted(inherited.allowed_tools))
+
+
+def submission_barrier(state):
+    candidate = {"origin": "personal", "id": state.aid, "version": 1}
+    for phase, tools in (
+        ("waiting", None),
+        ("ready", ["calculate", "remember"]),
+        ("blocked", ["remember"]),
+    ):
+        first = issue(state, state.selection)
+        approve(state, first, candidate, read_only=True)
+        child = issue(state, state.selection, parent=first.issuer)
+        approve(state, child, candidate, allowed_tools=tools)
+        edge = first.scope_id, first.task_id, child.task_id
+        with state.admin.transaction():
+            state.admin.execute(
+                """INSERT INTO task_edge(scope_id,source_id,target_id,root_id,revision_no,kind)
+                   VALUES (%s,%s,%s,%s,1,'depends')""",
+                (*edge, first.root_id),
+            )
+            state.admin.execute(
+                """INSERT INTO task_barrier(scope_id,source_id,target_id,source_attempt,target_attempt,phase)
+                   VALUES (%s,%s,%s,1,1,'submit_after')""",
+                edge,
+            )
+        with scoped(state.db, identity(state, child)) as db:
+            preparing = effective(db, child)
+            assert preparing.permits("calculate", native=True) == (phase != "blocked")
+            assert not preparing.permits("remember", native=True)
+            assert not preparing.permits("calculate")
+            remote = SimpleNamespace(name="calculate")
+            assert preparing.discovery([remote], ["rule"]) == ((), ())
+        before = meter(state)
+        root = str(first.root_id)
+        if phase == "waiting":
+            postpone(state, first)
+            declared = run(state, root, [remember("premature")], "tool_denied")
+            assert declared == ["calculate"]
+            assert meter(state) == before
+            emit("submit_after_waiting", tools=declared, writes=0, remote_visible=False)
+        elif phase == "ready":
+            assert run(state, root, []) == ["calculate"]
+            assert meter(state) == before
+            assert run(state, root, [remember("released")]) == tools
+            writes = dict(meter(state))["native_memory"] - dict(before).get("native_memory", 0)
+            assert writes == 1
+            emit("submit_after_ready", tools=tools, writes=writes)
+        else:
+            postpone(state, child)
+            declared = run(state, root, [remember("forbidden")], "tool_denied")
+            assert declared == ["calculate"]
+            with scoped(state.db, identity(state, child)) as db:
+                with pytest.raises(Blocked) as denied:
+                    effective(db, child)
+            assert denied.value.code == "forbidden"
+            assert meter(state) == before
+            emit("submit_after_blocked", reason=denied.value.code, writes=0)
 
 
 def remote(state):
@@ -217,5 +279,6 @@ def remote(state):
 if __name__ == "__main__":
     with members() as state:
         native(state)
+        submission_barrier(state)
         remote(state)
         emit("PASS")
