@@ -34,19 +34,21 @@ def peer():
             self.end_headers()
             try:
                 if isinstance(result, list):
-                    for frame in result:
+                    for index, frame in enumerate(result):
+                        if index in service.event_ids:
+                            self.wfile.write(f"id: {service.event_ids[index]}\r\n".encode())
                         self.wfile.write(b"data: " + json.dumps(frame).encode() + b"\r\n\r\n")
                         self.wfile.flush()
                 else:
                     self.wfile.write(json.dumps(result).encode())
-            except (ConnectionError, OSError):
+            except OSError:
                 pass
 
         do_POST = do_GET
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         base = f"http://127.0.0.1:{server.server_port}"
-        service = SimpleNamespace(endpoint=base + "/agent", card_url=base + "/card", calls=[],
+        service = SimpleNamespace(endpoint=base + "/agent", card_url=base + "/card", calls=[], event_ids={},
                                   token=token_hex(16), redirect=False)
         service.card = {
             "name": "乙仓", "description": "查询库存", "version": "1",

@@ -18,12 +18,20 @@ PATHS = {
 }
 
 
+async def _lines(response):
+    # BoundedStream emits through the last newline. httpx2.aiter_lines caps
+    # lines at 1 MiB, smaller than a legal base64-encoded attachment.
+    async for chunk in response.aiter_raw():
+        for line in chunk.splitlines():
+            yield line.decode("utf-8")
+
+
 async def _frames(response, stream, token):
     if not stream:
         yield decode(await response.aread(), token)
         return
     lines, seen, event = [], {}, ""
-    async for line in response.aiter_lines():
+    async for line in _lines(response):
         if not line:
             if lines:
                 raw = "\n".join(lines)

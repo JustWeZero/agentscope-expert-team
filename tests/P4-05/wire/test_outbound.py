@@ -1,6 +1,10 @@
 import asyncio
+import base64
+import time
+from io import BytesIO
 
 import pytest
+from PIL import Image
 
 from app.connectors import security
 from app.connectors.a2a import outbound
@@ -175,3 +179,167 @@ def test_broken_stream_then_resubscribe_without_resend(agent, binding):
     assert result.state == "completed" and result.text == "甲8\n乙9"
     assert result.first_frame_ms > 0
     check_calls(agent, binding, [STREAM, SUBSCRIBE])
+
+
+@pytest.mark.parametrize("bad", [
+    {"artifactUpdate": {**delta("a", "9")["artifactUpdate"], "contextId": "wrong"}},
+    {"statusUpdate": {**status("COMPLETED")["statusUpdate"], "taskId": "unrelated"}},
+    {"message": message("wrong")},
+    {"task": task("COMPLETED")},
+    delta("not-started", "9", append=True),
+    delta("a", "9", last=False),
+    {"artifactUpdate": {**IDS, "artifact": {"artifactId": "a", "parts": [{"url": "https://other.invalid"}]}}},
+    {"statusUpdate": {**IDS, "status": {"state": "TASK_STATE_WORKING", "message": {
+        **message("progress"), "contextId": "unrelated"}}}},
+    {"statusUpdate": {**IDS, "status": {"state": "TASK_STATE_UNKNOWN"}}},
+])
+def test_invalid_stream_never_delivers_partial_outputs(agent, bad):
+    report = bind(agent, "HTTP+JSON", [[{"task": task("WORKING")}, bad, status("COMPLETED")]])
+    with pytest.raises(outbound.WireError) as error:
+        run(outbound.send(report, agent.token, **INPUT, stream=True))
+    assert error.value.submitted
+    assert error.value.result.state == "working" and not error.value.result.text
+    check_calls(agent, "HTTP+JSON", [STREAM])
+
+
+@pytest.mark.parametrize("state", ["FAILED", "CANCELED", "REJECTED", "AUTH_REQUIRED"])
+def test_failure_states_never_publish_partial_artifacts(agent, state):
+    report = bind(agent, "HTTP+JSON", [frames()[:-1] + [status(state)]])
+    result = run(outbound.send(report, agent.token, **INPUT, stream=True))
+    assert result.state == state.lower()
+    assert not result.text and not result.attachments
+
+
+@pytest.mark.parametrize("binding", BINDINGS)
+def test_missing_credentials_or_last_moment_revocation_deny_delivery(agent, binding):
+    report = bind(agent, binding, [])
+    with pytest.raises(outbound.WireError, match="a2a_credential"):
+        run(outbound.send(report, None, **INPUT))
+    for call, args in ((outbound.send, INPUT), (outbound.cancel, TASK)):
+        with pytest.raises(outbound.WireError, match="a2a_denied") as error:
+            run(call(report, agent.token, **args, authorize=lambda: False))
+        assert not error.value.submitted
+    assert len(agent.calls) == 1
+
+
+def test_rpc_response_ids_must_match(agent):
+    report = bind(agent, "JSONRPC", [])
+    agent.respond = lambda *_: {"jsonrpc": "2.0", "id": "other", "result": {"task": task("COMPLETED")}}
+    with pytest.raises(outbound.WireError, match="a2a_rpc") as error:
+        run(outbound.send(report, agent.token, **INPUT))
+    assert error.value.submitted
+    check_calls(agent, "JSONRPC", [SEND])
+
+
+def test_timeout_does_not_retry(agent):
+    def slow(*_):
+        time.sleep(0.5)
+        return {"message": message("too late")}
+
+    report = bind(agent, "HTTP+JSON", [])
+    agent.respond = slow
+    with pytest.raises(outbound.WireError) as error:
+        run(outbound.send(report, agent.token, timeout=0.2, **INPUT))
+    assert error.value.submitted and error.value.result is None
+    check_calls(agent, "HTTP+JSON", [SEND])
+
+
+def test_secret_cannot_be_echoed_across_artifacts(agent):
+    report = bind(agent, "HTTP+JSON", [[{"task": task("WORKING")},
+                                        delta("a", agent.token[:9], last=False),
+                                        delta("a", agent.token[9:], append=True), status("COMPLETED")]])
+    with pytest.raises(outbound.WireError) as error:
+        run(outbound.send(report, agent.token, **INPUT, stream=True))
+    assert agent.token not in str(error.value)
+    assert error.value.result.state == "working" and not error.value.result.text
+
+
+def png(width, height):
+    output = BytesIO()
+    with Image.new("1", (width, height)) as image:
+        image.save(output, format="PNG")
+    return output.getvalue()
+
+
+@pytest.mark.parametrize("mime,name,content", [
+    ("text/plain", "inventory.txt", lambda: b"a" * 1024**2),
+    ("image/png", "inventory.png", lambda: png(5000, 5000)),
+])
+def test_http_exact_attachment_limits_and_interleaved_bytes(agent, mime, name, content):
+    raw = content()
+    attachment = outbound.Attachment(name, mime, raw)
+    part = {"filename": name, "mediaType": mime}
+
+    def fragment(chunk, last):
+        artifact = {"artifactId": "file", "parts": [{**part, "raw": base64.b64encode(chunk).decode()}]}
+        return {"artifactUpdate": {**IDS, "artifact": artifact, "append": last, "lastChunk": last}}
+
+    report = bind(agent, "HTTP+JSON", [[{"task": task("WORKING")},
+                                       fragment(raw[:17], False), delta("summary", "乙仓"),
+                                       fragment(raw[17:], True), status("COMPLETED")]])
+    result = run(outbound.send(report, agent.token, **INPUT, attachments=(attachment,), stream=True))
+    assert result.attachments == (attachment,) and result.text == "乙仓"
+    sent, = check_calls(agent, "HTTP+JSON", [STREAM])
+    assert sent["message"]["parts"][-1] == {**part, "raw": base64.b64encode(raw).decode()}
+
+
+@pytest.mark.parametrize("mime,raw", [
+    ("text/plain", lambda: b"a" * (1024**2 + 1)),
+    ("text/plain", lambda: b"\xff"),
+    ("image/png", lambda: png(5001, 5000)),
+    ("image/png", lambda: b"fake"),
+    ("image/jpeg", lambda: png(4, 4)),
+    ("application/pdf", lambda: b"%PDF"),
+])
+def test_http_rejects_invalid_attachments_without_silent_text_fallback(agent, mime, raw):
+    agent.card["defaultInputModes"].append("image/jpeg")
+    report = bind(agent, "HTTP+JSON", [])
+    with pytest.raises(outbound.WireError, match="a2a_attachment") as error:
+        run(outbound.send(report, agent.token, **INPUT, attachments=(outbound.Attachment("a", mime, raw()),)))
+    assert not error.value.submitted and len(agent.calls) == 1
+
+
+def test_json_rpc_only_accepts_text_both_ways(agent):
+    report = bind(agent, "JSONRPC", [{"message": {**message(""), "parts": [
+        {"mediaType": "text/plain", "filename": "a.txt", "raw": "YQ=="}]}}])
+    with pytest.raises(outbound.WireError, match="a2a_attachment"):
+        run(outbound.send(report, agent.token, **INPUT, attachments=(outbound.Attachment("a.txt", "text/plain", b"a"),)))
+    with pytest.raises(outbound.WireError, match="a2a_parts"):
+        run(outbound.send(report, agent.token, **INPUT))
+    sent, = check_calls(agent, "JSONRPC", [SEND])
+    assert sent["configuration"]["acceptedOutputModes"] == ["text/plain"]
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_stream_event_ids_deduplicate_only_exact_replays(agent, conflict):
+    stream = [{"task": task("WORKING")}, delta("a", "乙", last=False), delta("a", "仓", True, False),
+              delta("a", "错" if conflict else "仓", True, False), delta("a", "9", True), status("COMPLETED")]
+    agent.event_ids = {2: "part2", 3: "part2"}
+    report = bind(agent, "HTTP+JSON", [stream])
+    request = outbound.send(report, agent.token, **INPUT, stream=True)
+    if conflict:
+        with pytest.raises(outbound.WireError, match="a2a_conflict"):
+            run(request)
+    else:
+        assert run(request).text == "乙仓9"
+    check_calls(agent, "HTTP+JSON", [STREAM])
+
+
+@pytest.mark.parametrize("invalid", [
+    {"id": "another"},
+    {"contextId": "another"},
+    {"status": {"state": "TASK_STATE_INPUT_REQUIRED"}},
+])
+def test_reply_preflight_does_not_submit_on_invalid_question(agent, invalid):
+    report = bind(agent, "JSONRPC", [task("INPUT_REQUIRED", "日期？") | invalid])
+    with pytest.raises(outbound.WireError) as error:
+        run(outbound.send(report, agent.token, **TASK, **INPUT, question_id="m-1"))
+    assert not error.value.submitted
+    check_calls(agent, "JSONRPC", [GET])
+
+
+def test_unapproved_service_on_same_host_is_never_contacted(agent):
+    agent.card["supportedInterfaces"][0]["url"] += "/different"
+    with pytest.raises(outbound.WireError, match="a2a_destination"):
+        run(outbound.discover(agent.card_url))
+    assert len(agent.calls) == 1
