@@ -47,7 +47,7 @@ def main():
             )
         )
         current = expect(member.get(agent + "/releases"))["releases"][0]
-        target = dict(resource_id=current["resource_id"], version=1, mode="chat")
+        target = {"resource_id": current["resource_id"], "version": 1, "mode": "chat"}
         preview = BASE + "/chat/preview"
         assert (
             "请勿重复提交"

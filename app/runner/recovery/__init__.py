@@ -161,9 +161,21 @@ def _history(turn, checkpoint, prompt, summary, generation):
 
 
 def restore(turn, checkpoint, expert, prompt, budget, lookup=None):
+    """Check every recovery path before reading objects or submitting a sealed decision."""
+    if turn.epoch > 1 or turn.msg.attempt_no > 1:
+        verify_operations(turn, lookup)
     if turn.epoch == 1:
         return Resume(prompt)
-    verify_operations(turn, lookup)
+    if turn.delegated:
+        from app.team.decision.resume import submit_sealed
+
+        if submit_sealed(turn, checkpoint):
+            return None
+    from app.runner import final_guidance
+
+    guided = final_guidance.restore(turn, checkpoint, prompt, budget)
+    if guided is not None:
+        return guided
     saved = checkpoint.restore()
     with turn.authorized():
         requests = _requests(turn)
