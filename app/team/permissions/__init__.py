@@ -25,6 +25,13 @@ class _Target:
 def _available(db, scope, target):
     from app.tools import capabilities, discovery, visible
 
+    external = db.execute(
+        """SELECT ref->>'tool' FROM mcp_expert
+           WHERE (scope_id,resource_id,version)=(%s,%s,%s) AND trial_id IS NULL""",
+        (scope.scope_id, target.resource_id, target.version),
+    ).fetchone()
+    if external:
+        return {external[0]}
     names = set(visible(db, scope, target)) - {discovery.NAME}
     refs, _ = capabilities.expert_refs(db, scope, target.resource_id, target.version)
     for ref in refs:

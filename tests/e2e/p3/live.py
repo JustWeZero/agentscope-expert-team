@@ -32,7 +32,7 @@ def publish(state, **definition):
     return aid, {"resource_id": release["resource_id"], "version": 1}
 
 
-def setup(state, service):
+def publish_model(state, service):
     body = {
         "provider": service.provider,
         "model": service.model,
@@ -55,6 +55,10 @@ def setup(state, service):
     request(state.owner, path + "/publish", revision)
     state.model_ref = dict(origin="shared", id=entry["id"], **revision)
     lab.dual.slot(state.admin)
+
+
+def setup(state, service):
+    publish_model(state, service)
     aid, expert = publish(
         state,
         name="库存专员",

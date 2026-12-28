@@ -27,6 +27,38 @@ def fingerprint(selection, permissions, images):
     return sha256(encoded).hexdigest()
 
 
+def _delegated(auth, scope, content, visible, read_only):
+    from app.connectors.expert import preview as capability_preview
+    from contracts.agents import ConnectionRef
+
+    candidates = {item.ref for item in visible if item.kind == "external"}
+    if not candidates or not content.team or content.team.mode != "autonomous":
+        return []
+    rows = auth.execute(
+        """SELECT origin,agent_id,version,content->'connection' FROM chat_target
+           WHERE scope_id=%s AND kind='external'""", (scope.scope_id,)
+    )
+    refs = {(origin,str(aid),version): raw for origin, aid, version, raw in rows}
+    result = []
+    for candidate in content.candidates:
+        if candidate not in candidates:
+            continue
+        raw = refs.get((candidate.origin, candidate.id, candidate.version))
+        if not raw:
+            raise Rejected(409, "release_revoked", "候选专家已不可用。")
+        connection = ConnectionRef.model_validate(raw)
+        steps = [s for s in content.team.steps if s.candidate == candidate
+                 and (s.allowed_tools is None or connection.tool in s.allowed_tools)]
+        if content.team.steps and not steps:
+            continue
+        cap = capability_preview(auth, scope, connection, False)
+        if not cap["read_only"] and (read_only or steps and all(s.read_only for s in steps)):
+            continue
+        label = next(item.label for item in visible if item.ref == candidate)
+        result.append(cap | {"candidate": candidate.model_dump(mode="json"), "name": label})
+    return result
+
+
 def targets(auth, user, selected=None):
     from app.catalog import shared
 
@@ -60,6 +92,7 @@ def targets(auth, user, selected=None):
     ) in rows:
         summary = PermissionSummary(modalities=["文本"])
         has_tools = False
+        delegated = []
         if raw or builtins:
             content = AgentContent.model_validate(
                 raw or {"name": name, "tools": builtins}
@@ -73,9 +106,14 @@ def targets(auth, user, selected=None):
 
                 visible = preview_options(visible)
                 has_tools = any(item.ref in content.tools for item in visible)
-            summary = agents._summarize(visible, unavailable)
-            if summary.unavailable:
+            if unavailable:
                 continue
+            if selected is not None and kind == "supervisor":
+                delegated = _delegated(auth, user.scope, content, visible, selected.read_only)
+                visible = [item for item in visible if item.kind != "external" or any(
+                    entry["candidate"] == item.ref.model_dump(mode="json") for entry in delegated
+                )]
+            summary = agents._summarize(visible, unavailable)
         images = supports_images(auth, sid, rid, version)
         if images:
             summary.modalities.append("图像")
@@ -102,6 +140,8 @@ def targets(auth, user, selected=None):
             )
         if selected is not None:
             items[-1]["has_tools"] = has_tools
+            if delegated:
+                items[-1]["delegated"] = delegated
         if (
             selected is None
             and kind == "native"
@@ -170,12 +210,17 @@ def preview(db, auth, user, body):
             fields.append("conversation_history")
         if selected.attachments:
             fields.append("attachments")
+        if target.get("delegated"):
+            fields.extend(("team_policy", "step_receipts"))
         if target["has_tools"]:
             fields.extend(("permitted_tool_definitions", "tool_results"))
         if any("MCP · " in service for service in permissions["external_targets"]):
             fields.append("authorized_mcp_arguments")
+    delegated = target.get("delegated")
+    approved = dict(permissions, delegated=delegated) if delegated else permissions
     return {
-        "fingerprint": fingerprint(selected, permissions, target["images"]),
+        **({"delegated": delegated} if delegated else {}),
+        "fingerprint": fingerprint(selected, approved, target["images"]),
         "read_only": selected.read_only,
         "permissions": permissions,
         "recipients": permissions["recipients"],

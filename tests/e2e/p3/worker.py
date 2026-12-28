@@ -32,6 +32,7 @@ if __name__ == "__main__":
             ticket.offer.message.root_id,
             data["outcome"],
             claimed=ticket,
+            external=data.get("external", False),
         )
     print(
         json.dumps(

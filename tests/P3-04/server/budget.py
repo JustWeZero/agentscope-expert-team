@@ -39,7 +39,7 @@ def lease(owner, db, root):
     return ticket
 
 
-def sandbox_run(owner, db, gateway, store, root, outcome, *, claimed=None):
+def sandbox_run(owner, db, gateway, store, root, outcome, *, claimed=None, external=False):
     runtime = Runtime(
         uuid4(),
         uuid4(),
@@ -97,7 +97,7 @@ def sandbox_run(owner, db, gateway, store, root, outcome, *, claimed=None):
     try:
         measured = runner.run_once(slot, db, gateway, store)
         assert measured["outcome"] == outcome, measured
-        assert cids and not runtime._ids(None)
+        assert bool(cids) is not external and not runtime._ids(None)
     finally:
         if box:
             box.close()

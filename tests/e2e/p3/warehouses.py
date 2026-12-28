@@ -65,8 +65,8 @@ def claim(state, root):
     raise AssertionError(("dispatch unavailable", rows(state, root)))
 
 
-def run(state, ticket, outcome):
-    body = dict(dsn=state.dsn, ticket=ticket.model_dump(mode="json"), outcome=outcome)
+def run(state, ticket, outcome, *, external=False):
+    body = dict(dsn=state.dsn, ticket=ticket.model_dump(mode="json"), outcome=outcome, external=external)
     env = {
         name: os.environ[name]
         for name in (
@@ -85,6 +85,7 @@ def run(state, ticket, outcome):
             "RUSTFS_SECRET_KEY",
             "AET_MASTER_KEY",
             "AET_MODEL_TARGETS",
+            "AET_MCP_ENDPOINTS",
             "AET_FILES_ENDPOINT",
             "AET_FILES_BUCKET",
             "AET_FILES_ACCESS_KEY",

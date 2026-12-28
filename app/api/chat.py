@@ -57,6 +57,13 @@ def routes(connect, current_identity):
                 "若写入服务不支持按原操作号核实，断线后无法确认结果。请勿重复提交。"
                 if may_write and not body.read_only else None
             )
+            writes = [cap for cap in result.get("delegated", ()) if not cap["read_only"]]
+            if writes and set(result["writable"]) == {cap["tool"] for cap in writes}:
+                result["verification_notice"] = (
+                    "若写入中断，请按原操作号核实。请勿重复提交。"
+                    if all("query" in cap["actions"] for cap in writes) else
+                    "有工具不支持按原号核实。请核对下方各工具的限制，断线后请勿重复提交。"
+                )
             if result.get("capability") and may_write:
                 result["verification_notice"] = (
                     "若中断，请按原操作号核实。请勿重复提交。"

@@ -9,6 +9,7 @@ defineProps({ target: Object, files: Array, mode: String })
 const dialog = ref()
 const scope = ref()
 const fields = {
+  team_policy: '团队分工和限制', step_receipts: '子任务状态与回执',
   instructions: '提示词', message: '本次输入', conversation_history: '当前实例历史或摘要', attachments: '已选附件',
   permitted_tool_definitions: '已授权工具说明', tool_results: '工具结果', authorized_mcp_arguments: '已授权的 MCP 参数',
 }
@@ -49,11 +50,18 @@ defineExpose({ review, finish })
           <dt>可写对象</dt><dd>{{ scope.writable.join('、') || '无' }}</dd>
           <dt>可能接收方</dt><dd>{{ scope.recipients.join('、') || '无' }}</dd>
           <dt>外发范围</dt><dd>{{ scope.permissions.external_targets.join('、') || '无' }}</dd>
-          <dt>外发字段</dt><dd>{{ scope.external_fields.map(field => fields[field] || field).join('、') || '无' }}</dd>
+          <dt>{{ scope.delegated?.length ? '模型接收' : '外发字段' }}</dt><dd>{{ scope.external_fields.map(field => fields[field] || field).join('、') || '无' }}</dd>
           <template v-if="files.length">
             <dt>附件</dt><dd>{{ files.map(file => file.name + ' · ' + version(file)).join('、') }}</dd>
           </template>
         </dl>
+        <template v-if="scope.delegated?.length">
+          <p>主管可委派以下工具。仅发送对应参数，不附带对话历史或主管指令。</p>
+          <section v-for="entry in scope.delegated" :key="JSON.stringify(entry.candidate)">
+            <h4>{{ entry.name }} · {{ version(entry.candidate) }}</h4>
+            <CapabilityPreview :capability="entry" />
+          </section>
+        </template>
       </div>
       <footer>
         <button type="button" autofocus @click="finish()">返回编辑</button>

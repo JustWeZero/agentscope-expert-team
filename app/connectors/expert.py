@@ -30,9 +30,29 @@ def binding(turn):
     ).fetchone()
 
 
-def _inputs(turn):
+def _inputs(turn, fields, delegated):
     msg = turn.msg
     key = (turn.key[0], int(msg.root_id), msg.revision_no)
+    if delegated:
+        # The supervisor instruction, root message, history and files are never forwarded.
+        row = turn.db.execute(
+            """SELECT s.inputs,p.definition->'team'->'common_conditions'
+               FROM delegation_step s JOIN delegated_tools d
+                 ON (d.scope_id,d.target_id)=(s.scope_id,s.task_id)
+               JOIN supervisor_plan p ON (p.scope_id,p.task_id)=(d.scope_id,d.source_id)
+               JOIN task parent ON (parent.scope_id,parent.task_id)=(p.scope_id,p.task_id)
+               JOIN preset_release current_parent ON (current_parent.scope_id,current_parent.resource_id,current_parent.version)
+                 =(parent.scope_id,parent.resource_id,parent.version) AND current_parent.available
+               JOIN LATERAL pinned_candidates(p.scope_id,p.task_id) c
+                 ON (c.scope_id,c.task_id)=(p.scope_id,p.task_id)
+               WHERE (s.scope_id,s.root_id,s.revision_no,s.task_id)=(%s,%s,%s,%s)
+                 AND (c.resource_id,c.version,c.kind)=(%s,%s,'external')""",
+            (*key, turn.key[1], int(msg.resource_id), msg.version),
+        ).fetchone()
+        if not row:
+            raise capabilities.CapabilityDenied()
+        arguments, common = row
+        return {k: v for k, v in arguments.items() if k not in (common or ()) or k in fields}, ()
     message, = turn.db.execute(
         "SELECT message FROM revision WHERE (scope_id,root_id,revision_no)=(%s,%s,%s)",
         key,
@@ -56,7 +76,7 @@ def _inputs(turn):
 
 def _check(turn, scope, ref):
     policy = effective(turn.db, turn.msg)
-    if not current_plan(turn) or policy.delegated or not policy.permits(ref.tool):
+    if not current_plan(turn) or not policy.permits(ref.tool):
         raise capabilities.CapabilityDenied()
     if not turn.db.execute(
         """SELECT available FROM preset_release
@@ -86,8 +106,10 @@ def _seal(turn, request_id, result):
 
 
 def _arguments(turn, scope, cap):
-    args, files = _inputs(turn)
-    sources = {name: "attachment" if name == "files" else "message" for name in args}
+    delegated = effective(turn.db, turn.msg).delegated
+    args, files = _inputs(turn, cap.fields, delegated)
+    source = "delegation_step" if delegated else "message"
+    sources = {name: "attachment" if name == "files" else source for name in args}
     key = (scope.scope_id, int(turn.msg.root_id), turn.msg.revision_no, *turn.key[1:])
     answers = turn.db.execute(
         """SELECT question_id,answer FROM question
