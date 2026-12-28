@@ -4,7 +4,7 @@ import json
 from hashlib import sha256
 from uuid import uuid4
 
-from app.connectors import capabilities
+from app.connectors import capabilities, mcp
 from app.gateway.policy import current_plan, effective
 from app.identity import Rejected
 from contracts.agents import ConnectionRef
@@ -12,8 +12,10 @@ from contracts.tasks import FileRef
 
 
 def preview(db, scope, ref, read_only, workspace=False):
+    if not isinstance(ref, ConnectionRef):
+        raise Rejected(409, "mapping_required", "请在资源与限制中检测并绑定一个单项工具。")
     try:
-        cap = capabilities.resolve(db, scope, ref, for_shared=workspace, read_only=read_only)
+        cap = mcp.resolve(db, scope, ref, for_shared=workspace, read_only=read_only)
     except capabilities.CapabilityDenied:
         raise Rejected(409, "unavailable", "此能力未授权或已停用，请重新选择。") from None
     return cap.preview()
@@ -62,7 +64,7 @@ def _check(turn, scope, ref):
         (scope.scope_id, int(turn.msg.resource_id), turn.msg.version),
     ).fetchone():
         raise capabilities.CapabilityDenied()
-    return capabilities.resolve(turn.db, scope, ref, read_only=policy.read_only and not binding(turn)[1])
+    return mcp.resolve(turn.db, scope, ref, read_only=policy.read_only and not binding(turn)[1])
 
 
 def _seal(turn, request_id, result):
@@ -180,7 +182,7 @@ async def execute(turn, frozen):
             authorize()
             result = {"simulated": True, "validated_fields": sorted(args)}
         else:
-            result = await capabilities.invoke(
+            result = await mcp.invoke(
                 turn.db, scope, ref, args, authorize=authorize, files=files,
                 operation_id=str(op.operation_id) if op else None,
             )

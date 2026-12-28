@@ -66,9 +66,9 @@ def publish(db, user, agent_id, expected, body):
     ).fetchone()[0]
     rid = None
     if isinstance(content.connection, ConnectionRef):
-        from app.connectors.catalog import resolve
+        from app.connectors.expert import preview as check_capability
 
-        resolve(db, user.scope, content.connection)
+        check_capability(db, user.scope, content.connection, False)
         rid = db.execute(
             "SELECT bind_mcp_expert(%s,%s,%s,NULL)", (sid, agent_id, version)
         ).fetchone()[0]

@@ -27,6 +27,7 @@ from app import events as subscription
 from app import identity, members, preferences, search
 from app.connectors.catalog import routes as connections
 from app.connectors import operations as external_operations
+from app.connectors import mcp as single_mcp
 from app.api import models
 from app.goals import api as goals_api
 from app.identity import Rejected, registration, tokens
@@ -763,6 +764,7 @@ app.include_router(models.routes(connect, current_identity,shared=True))
 app.include_router(variables.routes(connect, current_identity))
 app.include_router(capabilities.routes(connect, current_identity))
 app.include_router(connections.routes(connect, current_identity))
+app.include_router(single_mcp.routes(connect, current_identity))
 app.include_router(external_operations.routes(connect, current_identity))
 app.include_router(external_operations.routes(connect, current_identity, trial=True))
 app.include_router(agents.routes(connect, require_session))

@@ -298,10 +298,11 @@ def list_options(db, user):
             )
         )
     _packages(db, user, result)
-    from app.connectors import catalog
+    from app.connectors import catalog, mcp
 
     if db.execute("SELECT to_regclass('mcp_publication') IS NOT NULL").fetchone()[0]:
         result.connections.extend(catalog.options(db, user.scope))
+        result.connections.extend(mcp.options(db, user.scope))
     from app.catalog import shared
 
     if shared.enabled(db, user):

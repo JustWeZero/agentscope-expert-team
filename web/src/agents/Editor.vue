@@ -7,13 +7,14 @@ import { newTeam } from '../team/settings'
 import Candidates from './Candidates.vue'
 import Permissions from './Permissions.vue'
 import Resources from './Resources.vue'
+import MapTool from '../mcp/MapTool.vue'
 import Releases from '../agent-editor/Releases.vue'
 
 const props = defineProps({
-  options: Object, dirty: Boolean, pending: String, conflict: Boolean, notice: String,
+  request: Function, options: Object, dirty: Boolean, pending: String, conflict: Boolean, notice: String,
   releases: Array, preview: Object, shared: Boolean,
 })
-const emit = defineEmits(['save', 'back', 'release'])
+const emit = defineEmits(['save', 'back', 'release', 'mapped'])
 const busy = computed(() => !!props.pending)
 const draft = defineModel()
 const panel = ref('profile')
@@ -104,6 +105,11 @@ async function submit(event) {
             <option v-for="opt in choices" :key="reference(opt.ref)" :value="reference(opt.ref)">{{ describe(opt) }}</option>
           </select>
         </label>
+        <MapTool v-if="external && current && !current.tool && !shared" :source="current"
+          :request="request" @mapped="emit('mapped', $event)" />
+        <p v-if="external && current?.tool" class="explanation">
+          固定工具 {{ current.tool }} · {{ findOption(choices, current)?.recipients.join('、') }}
+        </p>
         <p v-if="!choices.length" class="explanation">当前空间暂无可用{{ resource }}，可以先保存草稿。</p>
         <div v-if="!external" class="pair">
           <Resources title="工具" :options="options.tools" v-model="content.tools" />

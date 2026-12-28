@@ -8,7 +8,7 @@ export const kinds = {
   external: { name: '外部专家', icon: Plug },
 }
 
-export const origins = { personal: '个人', shared: '空间共享', preset: '组织预置' }
+export const origins = { personal: '个人', package: '个人工具', shared: '空间共享', preset: '组织预置' }
 
 export function emptyDraft(kind) {
   return {

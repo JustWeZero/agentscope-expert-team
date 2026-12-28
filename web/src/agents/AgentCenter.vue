@@ -146,6 +146,12 @@ function open() {
   perform('load', load)
 }
 
+function mapped(option) {
+  const choices = catalog.value.options.connections
+  if (!choices.some(item => JSON.stringify(item.ref) === JSON.stringify(option.ref))) choices.push(option)
+  draft.value.content.connection = option.ref
+}
+
 function create() {
   reset()
   draft.value = emptyDraft(filters.value.kind || 'native')
@@ -280,7 +286,7 @@ function release({ type, name, version }) {
           :base="JSON.parse(saved)" @merge="merge" />
       </div>
       <SharedSkill v-if="authoringSkill" :busy="!!pending" @save="saveSkill" />
-      <Editor v-else-if="draft" :shared="shared" v-show="!remote" v-model="draft" :options="catalog.options" :pending="pending"
+      <Editor v-else-if="draft" :request="request" @mapped="mapped" :shared="shared" v-show="!remote" v-model="draft" :options="catalog.options" :pending="pending"
         :releases="releases" :preview="preview" @release="release"
         :notice="notice" :dirty="dirty" :conflict="conflict" @save="save()" @back="leave(false)" />
       <div v-else-if="item" class="agent-body released">
