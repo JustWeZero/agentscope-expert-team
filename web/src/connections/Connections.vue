@@ -25,6 +25,8 @@ const version = ref()
 const operations = { query: '核实', read: '读取', stop: '停止' }
 const labels = { parameters: '参数', result: '结果类型', description: '描述', read_only: '读写权限', fingerprint: '工具指纹' }
 
+const card = ref()
+const isAgent = computed(() => form.value.protocol === 'a2a')
 const current = computed(() => saved.value ? base + '/' + saved.value.id : base)
 const tools = computed(() => Object.values(saved.value?.report?.tools || {}))
 const filtered = computed(() => items.value.filter(item => item.name.toLowerCase().includes(search.value.trim().toLowerCase())))
@@ -55,7 +57,7 @@ function selected(name) {
 function toggle(tool) {
   if (selected(tool.name)) form.value.capabilities = form.value.capabilities.filter(item => item.tool !== tool.name)
   else form.value.capabilities.push({
-    tool: tool.name, fields: (tool.parameters.required || []).filter(k => k !== 'operation_id'),
+    tool: tool.name, fields: isAgent.value ? ['task'] : (tool.parameters.required || []).filter(k => k !== 'operation_id'),
     query: null, read: null, stop: null,
   })
 }
@@ -63,7 +65,11 @@ function toggle(tool) {
 function setDraft(data) {
   saved.value = data
   const draft = data?.draft
+  card.value = data?.report?.card
   form.value = {
+    protocol: draft?.protocol || 'mcp', card_url: draft?.card_url || '', binding: draft?.binding || 'HTTP+JSON',
+    auth: draft?.auth || 'bearer', stream: !!draft?.stream, allow_files: !!draft?.allow_files,
+    allow_cancel: !!draft?.allow_cancel, continue_context: !!draft?.continue_context,
     name: data?.name || '', endpoint: draft?.endpoint || '', timeout: draft?.timeout || 10,
     capabilities: draft ? JSON.parse(JSON.stringify(draft.capabilities)) : [], token: '',
   }
@@ -138,6 +144,20 @@ function apply(suffix, body, message, method = 'POST') {
   })
 }
 
+function inspectCard() {
+  run(async () => {
+    const f = form.value
+    const result = await props.request(base + '/card', { card_url: f.card_url, binding: f.binding }, crypto.randomUUID(), 'POST')
+    if (!f.name) f.name = result.name.slice(0, 80)
+    if (f.endpoint !== result.endpoint || f.auth !== result.auth) f.token = ''
+    f.endpoint = result.endpoint
+    f.auth = result.auth
+    f.stream = f.stream && result.streaming
+    card.value = result
+    notice.value = '请核对服务地址。保存并检测后选择技能。'
+  })
+}
+
 function save() {
   const body = { ...form.value, token: form.value.token || null }
   apply(saved.value ? '/draft' : '', body, '已保存草稿。', saved.value ? 'PUT' : 'POST')
@@ -169,7 +189,7 @@ async function refreshImpact(v) {
 
 function disable(v) {
   run(async () => {
-    if (props.shared) await refreshImpact(v)
+    await refreshImpact(v)
     const impact = v.impact ? impactText(v.impact) + '。' : ''
     if (!confirm(impact + '停用版本 ' + v.version + ' 将阻止所有依赖该版本的新调用。已发操作仍按原号核实。')) return
     setDraft(await send('/versions/' + v.version + '/disable', {}, 'POST'))
@@ -205,23 +225,48 @@ function close() {
         </div>
         <fieldset class="content" :disabled="pending">
           <div class="row title">
-            <h3>{{ saved ? saved.name : '新建 MCP 连接' }}</h3>
+            <h3>{{ saved ? saved.name : isAgent ? '导入 A2A Agent' : '新建 MCP 连接' }}</h3>
             <small v-if="saved">草稿 {{ saved.revision }} · {{ dirty ? '未保存' : saved.verified ? '检测通过' : '待检测' }}</small>
           </div>
-          <p v-if="shared">在本空间发布 MCP 连接后，成员可绑定已发布的能力。只有发布外部专家后才能点名。不会开放入站访问。</p>
+          <div class="row" v-if="!saved">
+            <button type="button" :aria-pressed="!isAgent" @click="setDraft()">MCP 服务</button>
+            <button type="button" :aria-pressed="isAgent" @click="setDraft(); form.protocol = 'a2a'">A2A Agent</button>
+          </div>
+          <p v-if="isAgent">只读取公开卡片。每项获准技能将发布为一个可委派的外部专家。新版发布后旧版停用，主管需重新选择。不会开放入站服务。</p>
+          <p v-else-if="shared">在本空间发布 MCP 连接后，成员可绑定已发布的能力。只有发布外部专家后才能点名。不会开放入站访问。</p>
           <p v-else>检测只读取服务身份与工具清单。发布后，可在外部专家定义中绑定版本和能力。</p>
           <form class="config" :id="formId" @submit.prevent="save">
+            <template v-if="isAgent">
+              <label class="full">Agent Card 地址<input type="url" required v-model.trim="form.card_url" @input="card = null" placeholder="https://…/.well-known/agent-card.json" /></label>
+              <label>协议绑定<select v-model="form.binding" @change="card = null"><option>HTTP+JSON</option><option value="JSONRPC">JSON-RPC（仅文本）</option></select></label>
+              <div class="row"><button type="button" :disabled="!form.card_url" @click="inspectCard">读取卡片</button></div>
+              <section v-if="card" class="full agent-card">
+                <strong>{{ card.name }} · {{ card.version }}</strong>
+                <p>{{ card.description }}</p>
+                <p>A2A {{ card.protocol_version }} · {{ card.binding }} · {{ card.auth === 'bearer' ? 'Bearer Token' : '无鉴权' }}</p>
+                <p>服务地址 {{ card.endpoint }}</p>
+                <p>输入 {{ card.input_modes.join('、') }}　输出 {{ card.output_modes.join('、') }}</p>
+                <p>即时答复 · 轮询 · 定向补答{{ card.streaming ? ' · 流式和订阅' : '' }}</p>
+                <p v-for="(skill, key) in card.skills" :key="key">{{ skill.name }}（{{ skill.id || key }}） · {{ skill.description }}</p>
+              </section>
+              <div class="row full">
+                <label class="check" v-if="card?.streaming"><input type="checkbox" v-model="form.stream" />使用流式响应</label>
+                <label class="check"><input type="checkbox" v-model="form.allow_cancel" />允许远端取消</label>
+                <label class="check"><input type="checkbox" v-model="form.continue_context" />允许同一目标续接</label>
+                <label class="check" v-if="form.binding === 'HTTP+JSON'"><input type="checkbox" v-model="form.allow_files" />允许选定附件</label>
+              </div>
+            </template>
             <label>连接名称<input v-model.trim="form.name" maxlength="80" required /></label>
             <label>超时（秒）<input v-model.number="form.timeout" type="number" required min="1" max="60" /></label>
-            <label class="full">MCP 地址<input type="url" v-model.trim="form.endpoint" required maxlength="1024" placeholder="完整服务地址" /></label>
-            <label class="full">服务凭据
+            <label v-if="!isAgent" class="full">MCP 地址<input type="url" v-model.trim="form.endpoint" required maxlength="1024" placeholder="完整服务地址" /></label>
+            <label v-if="!isAgent || form.auth === 'bearer'" class="full">服务凭据
               <input v-model="form.token" aria-label="服务凭据" :aria-describedby="formId + '-token-rule'" type="password" autocomplete="new-password" maxlength="4096"
                 :required="!saved?.draft.credential_version || form.endpoint !== saved.draft.endpoint"
                 :placeholder="saved?.draft.credential_version ? '已绑定' : '输入凭据'" />
               <small :id="formId + '-token-rule'">{{ saved?.draft.credential_version ? '留空沿用原凭据。更换地址或证书须重新输入。' : '仅用于此连接，不会回显。' }}</small>
             </label>
             <div class="row full">
-              <button class="primary" :disabled="!dirty">保存草稿</button>
+              <button class="primary" :disabled="!dirty || (isAgent && !card)">保存草稿</button>
               <button type="button" v-if="saved" :disabled="dirty || !saved.draft.credential_version"
                 @click="apply('/detect', {}, '只读检测完成。')"><RefreshCw />只读检测</button>
               <small v-if="dirty">保存后可重新检测</small>
@@ -231,7 +276,7 @@ function close() {
             <p class="warning" v-if="saved.duplicates.length">同一地址已有连接 · {{ saved.duplicates.join('、') }}</p>
             <p class="warning" v-if="saved.problems.length && !dirty">{{ saved.problems.join(' ') }}</p>
             <template v-if="saved.report">
-              <h3>工具清单 <small>{{ saved.report.subject }} · MCP {{ saved.report.protocol_version }}</small></h3>
+              <h3>{{ isAgent ? '授权技能' : '工具清单' }} <small>{{ saved.report.subject }} · {{ isAgent ? 'A2A' : 'MCP' }} {{ saved.report.protocol_version }}</small></h3>
               <p>{{ differences.join(' · ') || '与上次检测相比没有变化。' }}</p>
               <div class="tool" v-for="tool in tools" :key="tool.name">
                 <div class="row">
@@ -239,11 +284,18 @@ function close() {
                   <small>{{ tool.read_only ? '只读' : '可能写入' }}</small>
                 </div>
                 <p>{{ tool.description }}</p>
-                <details>
+                <template v-if="isAgent">
+                  <p>远端技能 {{ tool.skill }}</p>
+                  <label v-if="selected(tool.name)">允许外发的字段（英文逗号分隔）
+                    <input :value="selected(tool.name).fields.join(',')" @change="selected(tool.name).fields = $event.target.value.split(',').map(x => x.trim()).filter(Boolean)" />
+                  </label>
+                  <small>只发送所选字段。文件需另填 files 并明确授权。JSON-RPC 仅支持文本。</small>
+                </template>
+                <details v-else>
                   <summary>参数结构与结果类型</summary>
                   <pre>{{ JSON.stringify({ 参数: tool.parameters, 结果: tool.result || 'MCP content' }, null, 2) }}</pre>
                 </details>
-                <template v-if="selected(tool.name)">
+                <template v-if="!isAgent && selected(tool.name)">
                   <div class="row fields">
                     <span>外发字段</span>
                     <label class="check" v-for="field in Object.keys(tool.parameters.properties || {}).filter(f => f !== 'operation_id')" :key="field">
@@ -260,7 +312,7 @@ function close() {
                     </label>
                   </div>
                 </template>
-                <p class="warning" v-if="!tool.read_only && !selected(tool.name)?.query">仅提交，无法按原号自动核实。若结果未知，请勿重复提交。</p>
+                <p class="warning" v-if="!isAgent && !tool.read_only && !selected(tool.name)?.query">仅提交，无法按原号自动核实。若结果未知，请勿重复提交。</p>
               </div>
               <button v-for="missing in form.capabilities.filter(c => !saved.report.tools[c.tool])" :key="missing.tool" @click="toggle({ name: missing.tool })">移除失效工具 {{ missing.tool }}</button>
               <form class="row" v-if="trials.length && ready" @submit.prevent="trial">
@@ -280,9 +332,9 @@ function close() {
               <button @click="run(async () => version = await request(current + '/versions/' + v.version))">版本 {{ v.version }} · {{ v.name }}</button>
               <small v-if="v.disabled">已停用</small>
               <button :disabled="dirty" @click="apply('/versions/' + v.version + '/restore', {}, '已恢复为草稿，请重新检测。')">恢复为草稿</button>
-              <button v-if="shared" @click="run(() => refreshImpact(v))">影响预览</button>
+              <button @click="run(() => refreshImpact(v))">影响预览</button>
               <button v-if="!v.disabled" :disabled="dirty" @click="disable(v)">停用</button>
-              <p v-if="v.impact" class="impact">{{ impactText(v.impact) }}。{{ v.disabled ? '此版本已阻止新调用。' : '发布新版本不会自动替换已有绑定。' }}</p>
+              <p v-if="v.impact" class="impact">{{ impactText(v.impact) }}。{{ v.disabled ? '此版本已阻止新调用。' : '已有定义固定引用此版本。' }}</p>
             </div>
             <pre v-if="version">{{ JSON.stringify(version, null, 2) }}</pre>
             <form class="row copy" @submit.prevent="apply('/copy', {name: copyName}, '已复制，请为副本设置凭据。')">
@@ -298,6 +350,8 @@ function close() {
 </template>
 
 <style scoped>
+.agent-card { overflow-wrap: anywhere; background: #eff7f6; border-radius: 10px; padding: 14px; display: grid; gap: 5px; }
+button[aria-pressed="true"] { background: #d8eee9; color: #12473d; }
 .trigger, .row, header, h2, button, .check { display: flex; align-items: center; gap: 8px; }
 .trigger { width: 100%; justify-content: flex-start; }
 svg { width: 17px; height: 17px; flex-shrink: 0; }

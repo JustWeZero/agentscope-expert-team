@@ -1,4 +1,5 @@
 from hashlib import sha256
+from typing import Literal
 
 from jsonschema import Draft202012Validator
 from pydantic import Field, SecretStr, field_validator
@@ -30,6 +31,14 @@ class Capability(Wire):
 
 
 class Configuration(Named):
+    protocol: Literal["mcp", "a2a"] = "mcp"
+    binding: Literal["HTTP+JSON", "JSONRPC"] = "HTTP+JSON"
+    card_url: str = Field(default="", max_length=1024)
+    auth: Literal["none", "bearer"] = "bearer"
+    stream: bool = False
+    allow_files: bool = False
+    allow_cancel: bool = False
+    continue_context: bool = False
     endpoint: str = Field(max_length=1024)
     token: SecretStr | None = Field(default=None, repr=False)
     timeout: int = Field(default=10, ge=1, le=60)
@@ -95,6 +104,10 @@ def changes(old, current):
 
 
 def problems(draft, report):
+    if draft.get("protocol") == "a2a":
+        from app.connectors.a2a.catalog import issues
+
+        return issues(draft, report)
     tools = report["tools"]
     selected = draft["capabilities"]
     names = {item["tool"] for item in selected}

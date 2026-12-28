@@ -85,7 +85,10 @@ class Capability:
         return self.report["protocol_version"]
 
     def preview(self):
+        card = self.report.get("card")
         return dict(
+            **({"protocol": "A2A", "binding": card["binding"],
+                "skill": self.report["tools"][self.tool]["skill"]} if card else {}),
             endpoint=self.endpoint, subject=self.subject, protocol_version=self.protocol_version,
             tool=self.tool, version=self.ref.version, fields=list(self.fields), actions=list(self.actions),
             read_only=self.read_only, parameters=self.parameters, result=self.result,

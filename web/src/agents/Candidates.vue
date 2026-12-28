@@ -13,7 +13,7 @@ const matches = computed(() => {
   const needle = query.value.trim().toLowerCase()
   const keys = new Set(selected.value.map(reference))
   return props.options.filter(option => !keys.has(reference(option.ref))
-    && [describe(option), kinds[option.kind]?.name].join(' ').toLowerCase().includes(needle))
+    && [describe(option), option.protocol, kinds[option.kind]?.name].join(' ').toLowerCase().includes(needle))
 })
 
 function move(index, shift) {
@@ -40,9 +40,10 @@ function move(index, shift) {
           <div class="node">
             <div class="details">
               <strong>{{ i + 1 }}. {{ option?.label || '候选已不可用' }}</strong>
-              <p v-if="option">{{ kinds[option.kind]?.name }} · {{ origins[ref.origin] }} · {{ version(ref) }}</p>
+              <p v-if="option">{{ option.kind === 'external' ? (option.protocol || 'MCP') + ' 外部专家' : kinds[option.kind]?.name }} · {{ origins[ref.origin] }} · {{ version(ref) }}</p>
               <details v-if="option">
                 <summary>能力与范围</summary>
+                <p v-if="option.kind === 'external'">允许技能或工具 · {{ option.tool_names.join('、') }}</p>
                 <Permissions :summary="option" />
               </details>
             </div>
@@ -62,10 +63,11 @@ function move(index, shift) {
       <li v-for="option in matches" :key="reference(option.ref)">
         <div class="details">
           <strong>{{ option.label }}</strong>
-          <p>{{ kinds[option.kind]?.name }} · {{ origins[option.ref.origin] }} · {{ version(option.ref) }}</p>
+          <p>{{ option.kind === 'external' ? (option.protocol || 'MCP') + ' 外部专家' : kinds[option.kind]?.name }} · {{ origins[option.ref.origin] }} · {{ version(option.ref) }}</p>
           <details>
             <summary>能力与范围</summary>
-            <Permissions :summary="option" />
+            <p v-if="option.kind === 'external'">允许技能或工具 · {{ option.tool_names.join('、') }}</p>
+                <Permissions :summary="option" />
           </details>
         </div>
         <button type="button" class="add" :disabled="nodes.length >= 32" :aria-label="'加入候选 ' + option.label"

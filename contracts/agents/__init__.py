@@ -220,6 +220,7 @@ class Option[Ref: ResourceRef | NativeRef | ToolRef | SkillRef](Wire):
     ref: Ref
     label: str = Field(min_length=1)
     kind: AgentKind | None = None
+    protocol: Literal["A2A", "MCP"] | None = Field(default=None, exclude_if=lambda v: v is None)
     tool_names: list[str] = Field(
         default_factory=list, exclude_if=lambda names: not names
     )

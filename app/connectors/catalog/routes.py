@@ -12,6 +12,7 @@ from app.api.agents import CommandKey, ReleaseVersion, expected
 from app.catalog.agents import draft_etag
 from app.catalog.shared import require as require_workspace
 from app.connectors import security
+from app.connectors.a2a import catalog as a2a
 from app.identity import Rejected
 from contracts.tasks import Id, Wire
 
@@ -85,6 +86,10 @@ def routes(connect, authenticate, *, shared=False):
                 row = editor.load(db, scope, cid, expected(request), shared=shared)
                 result_id = editor.change(db, scope, row, op, body, version, snapshot)
             result = editor.view(db, scope, result_id, shared=shared) if result_id else {"deleted": True}
+            if op == "publish" and row["draft"].get("protocol") == "a2a":
+                release = editor.version_row(db, cid, result["versions"][0]["version"], shared=shared)
+                a2a.publish_workers(db, user, release)
+                result = editor.view(db, scope, result_id, shared=shared)
             remember(db, scope.scope_id, nonce, digest, result)
             audit(db, user, "api", "mcp." + op, True, int(result_id or cid),
                   result["versions"][0]["version"] if op == "publish" else version or result.get("revision"))
@@ -107,6 +112,8 @@ def routes(connect, authenticate, *, shared=False):
                 if not report or not report["current"] or problems(draft, report["snapshot"]):
                     raise Rejected(409, "mcp_changed", "请先检测当前配置并修正能力声明。")
                 validate_binding(db, scope, draft, report["snapshot"], shared=shared)
+            if op == "trial" and draft.get("protocol") == "a2a":
+                raise Rejected(409, "trial_denied", "请从已授权的专家定义试跑。")
             if op == "trial":
                 tool = trial_tool(report["snapshot"], draft, body)
 
@@ -121,6 +128,12 @@ def routes(connect, authenticate, *, shared=False):
                 audit(db, user, "api", "mcp.trial", True, int(cid), row["revision"])
 
         try:
+            if draft.get("protocol") == "a2a":
+                card = await a2a.discover(a2a.CardRequest(card_url=draft["card_url"], binding=draft["binding"]))
+                snapshot = a2a.snapshot(draft, card)
+                if op == "publish" and snapshot != report["snapshot"]:
+                    raise Rejected(409, "mcp_changed", "卡片已变化，请重新检测。")
+                return mutate(request, key, op, cid, body, scope=scope, snapshot=snapshot)
             with connect() as db:
                 async with security.session(
                     db, scope, draft["endpoint"], draft["credential_id"], draft["credential_version"],
@@ -149,6 +162,14 @@ def routes(connect, authenticate, *, shared=False):
                 )
             return result
         return mutate(request, key, op, cid, body, scope=scope, snapshot=snapshot)
+
+    @router.post("/card")
+    async def card(request: Request, body: a2a.CardRequest):
+        with session(request):
+            pass
+        result = await a2a.discover(body)
+        return result | {"skills": [dict(**item, id=key, tool=a2a.local_key(key))
+                                    for key, item in result["skills"].items()]}
 
     @router.get("")
     def listing(request: Request, q: str = Query("", max_length=80),

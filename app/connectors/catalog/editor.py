@@ -52,7 +52,7 @@ def version_row(db, key, version, *, shared=False):
 
 
 def public_config(draft):
-    return {k: draft[k] for k in ("endpoint", "timeout", "capabilities")} | {
+    return {k: v for k, v in draft.items() if k != "credential_id"} | {
         "credential_version": draft["credential_version"]
     }
 
@@ -110,6 +110,24 @@ def insert(db, scope, name, draft, *, shared=False):
 def configure(db, scope, body, prior=None, *, shared=False):
     security.target(body.endpoint)
     draft = body.model_dump(exclude={"name", "token"})
+    if prior and prior.get("protocol", "mcp") != body.protocol:
+        raise Rejected(422, "invalid_input", "更改协议请新建连接。")
+    if body.protocol == "a2a":
+        security.target(body.card_url)
+        for item in draft["capabilities"]:
+            item.update(query="GetTask", stop="CancelTask" if body.allow_cancel else None, read=None)
+        if body.auth == "none":
+            if body.token is not None:
+                raise Rejected(422, "invalid_input", "无鉴权连接不接受令牌。")
+            if not prior or prior["auth"] != "none" or prior["endpoint"] != body.endpoint or not prior["credential_id"]:
+                from secrets import token_urlsafe
+
+                handle = security.store(db, scope, body.endpoint, token_urlsafe(), shared=shared)
+                return draft | dict(credential_id=handle, credential_version=1)
+        elif prior and prior["auth"] != "bearer" and body.token is None:
+            raise Rejected(422, "binding_required", "请输入服务凭据。")
+    else:
+        draft = {k: draft[k] for k in ("endpoint", "timeout", "capabilities")}
     if body.token is not None:
         credential_id = security.store(db, scope, body.endpoint, body.token, shared=shared)
         return draft | dict(credential_id=credential_id, credential_version=1)
@@ -146,6 +164,11 @@ def change(db, scope, row, op, body, version=None, snapshot=None):
         report = dict(current=True, snapshot=snapshot, changes=changes(prior, snapshot))
     elif op == "publish":
         validate_binding(db, scope, draft, snapshot, shared=shared)
+        if draft.get("protocol") == "a2a":
+            db.execute(
+                """UPDATE mcp_publication SET disabled_at=clock_timestamp()
+                   WHERE connection_id=%s AND disabled_at IS NULL""", (key,)
+            )
         db.execute(
             """INSERT INTO mcp_publication(connection_id,version,org_id,workspace_id,scope_id,name,draft,report)
                VALUES(%s,(SELECT coalesce(max(version),0)+1 FROM mcp_publication WHERE connection_id=%s),
@@ -204,7 +227,7 @@ def member_view(row):
             "actions": ["submit", *(op for op in ("query", "read", "stop") if item[op])],
         })
     return summary(row) | dict(
-        id=str(row["connection_id"]), protocol="MCP", protocol_version=report["protocol_version"],
+        id=str(row["connection_id"]), protocol=row["draft"].get("protocol", "mcp").upper(), protocol_version=report["protocol_version"],
         subject=report["subject"], capabilities=capabilities,
     )
 
