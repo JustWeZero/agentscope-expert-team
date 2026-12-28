@@ -116,24 +116,26 @@ function remove(item) {
 </script>
 
 <template>
-  <div class="variable-manager">
-    <button type="button" class="variable-trigger" :disabled="disabled" @click="open">
-      <Braces />运行变量
-    </button>
+  <button type="button" class="space" :disabled="disabled" @click="open">
+    <Braces />运行变量
+  </button>
+  <Teleport to="body">
     <dialog ref="dialog" aria-labelledby="variables-title" @close="clearEditor" @cancel="pending && $event.preventDefault()">
       <header>
         <h2 id="variables-title">运行变量</h2>
         <button type="button" class="icon" aria-label="关闭运行变量" :disabled="pending" @click="dialog.close()"><X /></button>
       </header>
-      <nav aria-label="变量来源">
-        <button type="button" :aria-pressed="scope === 'personal'" :disabled="pending" @click="switchScope('personal')">个人变量</button>
-        <button type="button" :aria-pressed="scope === 'preset'" :disabled="pending" @click="switchScope('preset')">平台预置</button>
-      </nav>
+      <div class="sources">
+        <nav aria-label="变量来源">
+          <button type="button" :aria-pressed="scope === 'personal'" :disabled="pending" @click="switchScope('personal')">个人变量</button>
+          <button type="button" :aria-pressed="scope === 'preset'" :disabled="pending" @click="switchScope('preset')">平台预置</button>
+        </nav>
+        <button v-if="inventory && writable && !editor" class="save" type="button" :disabled="pending" @click="edit()"><Plus />新增变量</button>
+      </div>
       <p v-if="error" role="alert" class="error">{{ error }}</p>
       <p v-if="notice" role="status">{{ notice }}</p>
       <p v-if="!inventory && pending" role="status">正在加载变量…</p>
       <template v-if="inventory">
-        <button v-if="writable && !editor" class="add" type="button" :disabled="pending" @click="edit()"><Plus />新增变量</button>
         <form v-if="editor" @submit.prevent="save">
           <label>变量名称
             <input v-model="editor.name" :disabled="pending || !!editor.variable_id"
@@ -155,31 +157,31 @@ function remove(item) {
               <label>主机
                 <input v-model="grant.host" required maxlength="253" placeholder="service.example" />
               </label>
-              <button type="button" class="icon" :aria-label="'移除主机 ' + (i + 1)" :disabled="editor.grants.length === 1"
+              <button type="button" class="icon danger" :aria-label="'移除主机 ' + (i + 1)" :disabled="editor.grants.length === 1"
                 @click="editor.grants.splice(i, 1)"><Trash2 /></button>
             </div>
             <button type="button" :disabled="editor.grants.length >= 32"
-              @click="editor.grants.push({ workspace_id: user.workspace_id, host: '' })">添加主机</button>
+              @click="editor.grants.push({ workspace_id: user.workspace_id, host: '' })"><Plus />添加主机</button>
           </fieldset>
           <div class="actions">
             <button type="button" :disabled="pending" @click="clearEditor">取消</button>
-            <button type="submit" class="primary" :disabled="pending">{{ editor.variable_id ? '轮换变量' : '保存变量' }}</button>
+            <button type="submit" class="save" :disabled="pending">{{ editor.variable_id ? '轮换变量' : '保存变量' }}</button>
           </div>
         </form>
-        <p v-if="!visible.length && !editor">此范围暂无变量。</p>
+        <p v-if="!visible.length && !editor" class="empty">此范围暂无变量。</p>
         <ul v-else-if="visible.length" class="variables">
           <li v-for="item in visible" :key="item.variable_id">
             <div class="item-heading">
               <strong>{{ item.name }}</strong><span>版本 {{ item.version }}</span>
               <button v-if="writable" type="button" class="icon" :aria-label="'轮换 ' + item.name" :disabled="pending" @click="edit(item)"><Pencil /></button>
-              <button v-if="writable" type="button" class="icon" :aria-label="'删除 ' + item.name" :disabled="pending" @click="remove(item)"><Trash2 /></button>
+              <button v-if="writable" type="button" class="icon danger" :aria-label="'删除 ' + item.name" :disabled="pending" @click="remove(item)"><Trash2 /></button>
             </div>
             <p v-if="!item.grants.length">尚无可用主机授权。</p>
             <ul v-else class="hosts">
               <li v-for="grant in item.grants" :key="grant.workspace_id + ':' + grant.host">
                 <span>{{ grant.host }}</span>
                 <span v-if="scope === 'preset' && inventory.manage_presets">{{ workspaceLabel(grant.workspace_id) }}</span>
-                <button v-if="writable" type="button" :disabled="pending" @click="revoke(item, grant)">撤销授权</button>
+                <button v-if="writable" class="danger" type="button" :disabled="pending" @click="revoke(item, grant)">撤销授权</button>
               </li>
             </ul>
           </li>
@@ -187,35 +189,82 @@ function remove(item) {
       </template>
       <button v-if="!inventory && !pending" type="button" @click="run(load)">重新加载</button>
     </dialog>
-  </div>
+  </Teleport>
 </template>
 
 <style scoped>
-.variable-trigger { display: flex; gap: 8px; align-items: center; justify-content: flex-start; width: 100%; }
-svg { width: 17px; height: 17px; flex: none; }
-dialog { width: min(580px, calc(100vw - 28px)); max-height: calc(100dvh - 32px); padding: 20px; color: #15343b; border: 1px solid #c7d9da; border-radius: 14px; box-shadow: 0 22px 60px #15343b38; }
+dialog {
+  width: min(580px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 24px;
+  border: 0;
+  border-radius: 18px;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  box-shadow: 0 16px 68px #082f3045;
+}
 dialog::backdrop { background: #0b282d61; }
-header, nav, .item-heading, .actions, .hosts li { display: flex; align-items: center; gap: 8px; }
-header { justify-content: space-between; margin-bottom: 8px; }
-dialog header h2 { margin: 0; font-size: 1.25rem; font-weight: 650; color: #15343b; }
-nav { border-bottom: 1px solid #d7e4e4; padding-bottom: 8px; margin-bottom: 12px; }
-button { gap: 6px; min-width: 0; }
-.icon { display: inline-flex; padding: 6px; }
-nav button[aria-pressed="true"], .primary { background: #17605f; color: #fff; border-color: #17605f; }
-.add { display: inline-flex; align-items: center; }
-.variables, .hosts { list-style: none; padding: 0; }
-.variables > li, form { border: 1px solid #d7e4e4; border-radius: 10px; padding: 10px; margin-top: 8px; }
-.item-heading { flex-wrap: wrap; }
-.item-heading strong { flex: 1; overflow-wrap: anywhere; }
-.item-heading span, .hosts span + span { color: #496a70; font-size: .85rem; }
-.hosts li { margin-top: 6px; flex-wrap: wrap; }
-.hosts li > span:first-child { flex: 1; overflow-wrap: anywhere; }
-form { display: grid; gap: 10px; }
-label { display: grid; gap: 4px; font-size: .86rem; }
-input, select { width: 100%; min-width: 0; padding: 6px; border: 1px solid #c7d9da; border-radius: 6px; font: inherit; }
-fieldset { padding: 8px; border: 1px solid #d7e4e4; border-radius: 6px; min-width: 0; }
-.grant { display: flex; flex-wrap: wrap; align-items: end; gap: 6px; margin-bottom: 6px; }
-.grant label { flex: 1 1 130px; }
+header, .sources, nav, .item-heading, .actions, .hosts li { display: flex; align-items: center; gap: 8px; }
+header, .sources { justify-content: space-between; }
+h2 { margin: 0; font-size: 20px; }
+.sources { flex-wrap: wrap; margin: 16px 0; }
+nav { padding: 4px; border-radius: 10px; background: #edf5f2; gap: 4px; }
+dialog button { gap: 6px; padding: 6px 12px; min-height: 36px; border-radius: 8px; }
+dialog svg { width: 16px; height: 16px; }
+button:hover:where(:enabled) { background: #edf5f2; color: var(--accent); }
+button:disabled { cursor: default; opacity: .55; }
+nav button { min-height: 32px; color: var(--secondary); }
+nav button[aria-pressed="true"] { background: white; color: var(--accent); box-shadow: 0 1px 4px #15343b1a; font-weight: 600; }
+.icon { flex: none; width: 36px; padding: 0; }
+.save { color: white; background: var(--accent); font-weight: 600; }
+.save:enabled:hover { color: white; background: #005c50; }
+.danger { color: #a63227; }
+.danger:enabled:hover { color: #902619; background: #fff1ed; }
+.empty { text-align: center; padding: 24px 0; color: var(--secondary); }
+.error, [role="status"] { margin: 0 0 12px; }
+[role="status"], fieldset button { color: var(--accent); }
+ul { margin: 0; padding: 0; list-style: none; }
+.variables > li { padding: 12px 0; border-top: 1px solid #dfe8e6; }
+.variables > li:last-child { padding-bottom: 0; }
+.item-heading strong, .hosts li > span:first-child { flex: 1; }
+.item-heading span, .hosts, li p { color: var(--secondary); font-size: 13px; }
+.hosts li, li p { margin-top: 6px; }
+.hosts span + span { max-width: 36%; font-size: 12px; }
+.hosts button { flex: none; padding: 4px 6px; min-height: 32px; }
+form { display: grid; gap: 14px; margin: 0 0 16px; }
+label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; margin: 0; font-size: 14px; }
+input, select {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 400;
+  color: inherit;
+  background: white;
+}
+input::placeholder { font-size: 14px; }
+input:focus, select:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px #06756418; }
+input:disabled, select:disabled { color: var(--secondary); background: #f3f7f6; }
+fieldset { margin: 0; padding: 10px 12px; border: 1px solid #dfe8e6; border-radius: 10px; min-width: 0; }
+legend { font-weight: 600; }
+.grant { display: flex; align-items: end; gap: 8px; margin-bottom: 8px; }
+.grant label { flex: 1; color: var(--secondary); font-size: 13px; font-weight: 400; }
 .actions { justify-content: flex-end; }
-.error { color: #a0222d; }
+.actions button:first-child { border: 1px solid var(--border); }
+@media (max-width: 480px) {
+  dialog { padding: 16px; }
+  nav { flex: 1; }
+  nav button { flex: 1; white-space: nowrap; padding-inline: 6px; }
+  .grant { flex-wrap: wrap; }
+  .grant label:first-child:not(:last-of-type) { flex-basis: 100%; }
+  .item-heading { gap: 4px; }
+  .hosts li { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; }
+  .hosts span + span { grid-column: 1; max-width: none; }
+  .hosts button { grid-area: 1 / 2 / span 2; }
+}
 </style>

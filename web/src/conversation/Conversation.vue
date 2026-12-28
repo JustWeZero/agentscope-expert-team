@@ -722,7 +722,7 @@ onBeforeUnmount(() => {
           <ChatTools :target="expert" :mode="mode" :items="targets" :files="files" :unfinished="paused"
             :ongoing="!!task" :disabled="!!(locked || pendingReceipt)" :blocked="blocked" :uploading="uploading"
             @choose="choose" @upload="chat.upload" @remove="chat.remove" />
-          <label v-if="expert && !paused" class="effort" title="仅开放读取和计算，不会改写文件、记忆或创建待答问题">
+          <label v-if="expert && !paused" class="read-only" title="仅开放读取和计算，不会改写文件、记忆或创建待答问题">
             <input v-model="readOnly" type="checkbox" :disabled="!!(locked || pendingReceipt)" />本次只读
           </label>
           <InstanceChoice v-if="!goal && expert && (!unfinished || (task.instance_id && !single))"
