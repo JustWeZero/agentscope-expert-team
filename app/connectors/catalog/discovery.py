@@ -69,7 +69,17 @@ async def inspect_peer(peer) -> dict:
 def changes(old, current):
     before = old["tools"] if old else {}
     after = current["tools"]
+    fields = []
+    for name in sorted(before.keys() & after.keys()):
+        for group in ("parameters", "result"):
+            left = (before[name][group] or {}).get("properties", {})
+            right = (after[name][group] or {}).get("properties", {})
+            if left != right:
+                fields.append(dict(tool=name, group=group, added=sorted(right.keys() - left.keys()),
+                                   removed=sorted(left.keys() - right.keys()),
+                                   changed=sorted(k for k in left.keys() & right.keys() if left[k] != right[k])))
     return {
+        "fields": fields,
         "added": sorted(after.keys() - before.keys()),
         "removed": sorted(before.keys() - after.keys()),
         "changed": {
