@@ -1,0 +1,11 @@
+{"case": "schema", "utc": "2026-12-28T07:37:16.734723+00:00", "last": "0057_replan.sql", "count": 57}
+{"case": "other_member", "utc": "2026-12-28T07:37:29.076592+00:00", "selection": "denied"}
+{"case": "received", "utc": "2026-12-28T07:37:33.998984+00:00", "values": {"id": "00071", "amount": 123.45, "ok": false, "n": 0}, "sources": 4, "version": 1}
+{"case": "conditions", "utc": "2026-12-28T07:37:34.932933+00:00", "conflict": 4, "changed": 3, "reused": 1, "stale": "rejected"}
+{"case": "withdrawn", "utc": "2026-12-28T07:37:35.132378+00:00", "dependent_hidden": 2, "independent_readable": 1}
+{"case": "schema", "utc": "2026-12-28T07:37:43.650829+00:00", "last": "0057_replan.sql", "count": 57}
+{"case": "actual_conditions", "utc": "2026-12-28T07:37:56.121504+00:00", "variant": "same", "reused": 2, "affected": 0, "clarify": 0, "verdict": "deliver"}
+{"case": "actual_conditions", "utc": "2026-12-28T07:38:01.619588+00:00", "variant": "missing", "reused": 1, "affected": 0, "clarify": 1, "verdict": "revise"}
+{"case": "actual_conditions", "utc": "2026-12-28T07:38:07.280348+00:00", "variant": "document", "reused": 1, "affected": 1, "clarify": 0, "verdict": "revise"}
+{"case": "actual_conditions", "utc": "2026-12-28T07:38:12.982395+00:00", "variant": "date", "reused": 1, "affected": 1, "clarify": 0, "verdict": "revise"}
+{"case": "PASS", "utc": "2026-12-28T07:38:14.623642+00:00"}

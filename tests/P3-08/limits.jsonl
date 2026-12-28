@@ -1,0 +1,8 @@
+{"case": "schema", "utc": "2026-12-28T07:37:20.003755+00:00", "last": "0057_replan.sql", "count": 57}
+{"case": "selection_limit", "utc": "2026-12-28T07:37:30.524606+00:00", "case_name": "33", "downstream": 0}
+{"case": "selection_limit", "utc": "2026-12-28T07:37:33.046538+00:00", "case_name": "32", "downstream": 1}
+{"case": "selection_limit", "utc": "2026-12-28T07:37:34.579424+00:00", "case_name": "32001", "downstream": 0}
+{"case": "selection_limit", "utc": "2026-12-28T07:37:37.143213+00:00", "case_name": "32000", "downstream": 1}
+{"case": "selection_limit", "utc": "2026-12-28T07:37:38.618614+00:00", "case_name": "type", "downstream": 0}
+{"case": "selection_limit", "utc": "2026-12-28T07:37:41.864566+00:00", "case_name": "foreign_root", "downstream": 0}
+{"case": "PASS", "utc": "2026-12-28T07:37:44.760589+00:00"}
