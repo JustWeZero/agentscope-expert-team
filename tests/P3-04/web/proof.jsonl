@@ -1,0 +1,4 @@
+{"case": "browser_wait", "action": "cancel", "browser": "161.0.8219.4", "stale_reply": 409, "simulated_user_ms": 128308648, "active_ms": 10572, "model_calls": 0}
+{"case": "queue_expiry_ui", "step": "执行前", "reason": "排队时间耗尽"}
+{"case": "browser_wait", "action": "replies", "browser": "161.0.8219.4", "stale_reply": 409, "simulated_user_ms": 128322375, "active_ms": 10572, "model_calls": 1}
+{"case": "summary", "status": "PASS"}
