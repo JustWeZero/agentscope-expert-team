@@ -6,6 +6,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
@@ -17,7 +18,34 @@ from decisions import create, emit, lab, members, request, rows, step, superviso
 from scopes import once, write
 from app.scheduler import queue
 
+sys.path.insert(0, str(ROOT / "tests/P3-07"))
+from browser07 import api
+
 DATE = "2026-12-01"
+
+
+@contextmanager
+def endpoint(user):
+    previous = user.base_url
+    with api() as (url, pid):
+        user.base_url = url + "/api/v1/"
+        try:
+            yield pid
+        finally:
+            user.base_url = previous
+
+
+@contextmanager
+def restart(user):
+    """Discard the API process that served the outstanding question."""
+    with endpoint(user) as before:
+        (question,) = request(user, "questions")["questions"]
+    with endpoint(user) as after:
+        assert before != after
+        (recovered,) = request(user, "questions")["questions"]
+        assert question == recovered
+        emit("api_restart", before=before, after=after, task=question["task_id"])
+        yield recovered
 
 
 def claim(state, root):
@@ -166,27 +194,29 @@ def exercise(state):
         )
         run(state, claim(state, root), "waiting")
         assert not db.execute("SELECT FROM active_leases").fetchone()
-        (q,) = request(user, "questions")["questions"]
-        assert q["task_id"] == a.offer.message.task_id
-        other = submit(state, state.selection, "独立任务")["root_id"]
-        run(state, claim(state, other), "done")
-        assert request(user, "tasks/" + other)["state"] == "done"
-        reply = {
-            k: q[k]
-            for k in (
-                "root_id",
-                "revision_no",
-                "task_id",
-                "attempt_no",
-                "question_id",
-                "wait_version",
+        with restart(user) as q:
+            assert q["task_id"] == a.offer.message.task_id
+            other = submit(state, state.selection, "独立任务")["root_id"]
+            run(state, claim(state, other), "done")
+            assert request(user, "tasks/" + other)["state"] == "done"
+            reply = {
+                k: q[k]
+                for k in (
+                    "root_id",
+                    "revision_no",
+                    "task_id",
+                    "attempt_no",
+                    "question_id",
+                    "wait_version",
+                )
+            }
+            reply.update(command="reply", answer=DATE)
+            key = once()
+            path = f"tasks/{root}/replies"
+            assert write(user, path, reply, key=key) == write(
+                user, path, reply, key=key
             )
-        }
-        reply.update(command="reply", answer=DATE)
-        key = once()
-        path = f"tasks/{root}/replies"
-        assert write(user, path, reply, key=key) == write(user, path, reply, key=key)
-        write(user, path, reply, 409)
+            write(user, path, reply, 409)
         resumed = claim(state, root)
         assert resumed.offer.message.task_id == a.offer.message.task_id
         last = run(state, resumed, "done")

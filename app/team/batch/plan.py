@@ -11,6 +11,7 @@ from contracts.agents import ResourceRef, TeamStep
 
 from .contract import Batch, Index
 
+REPORT_CONDITIONS = "\n\n请返回 JSON 对象，在顶层 conditions 对象中如实报告实际采用的共同条件，不明时填 null。"
 ACTIVE = {"ready", "running", "waiting"}
 
 
@@ -62,7 +63,7 @@ def _instruction(step, inputs, common_conditions):
         raise Rejected(422, "invalid_input", "步骤输入不能为空。")
     value = step.instruction
     if common_conditions:
-        value += "\n\n请返回 JSON 对象，在顶层 conditions 对象中如实报告实际采用的共同条件，不明时填 null。"
+        value += REPORT_CONDITIONS
     if inputs:
         try:
             payload = encode(inputs)

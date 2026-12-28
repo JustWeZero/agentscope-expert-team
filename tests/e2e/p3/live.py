@@ -13,6 +13,7 @@ from warehouses import (
     lab,
     members,
     request,
+    restart,
     rows,
     run,
     submit,
@@ -58,7 +59,7 @@ def setup(state):
         name="库存专员",
         kind="native",
         tools=[{"name": "ask_user"}],
-        instructions="你只核对指令指定的单仓。甲仓数量7件，日期未知，首次必须调用 ask_user 询问甲仓日期，工具返回后用该日期。乙仓数量12件，日期2026-12-01，直接答复，禁止提问。只返回仓名、日期和阿拉伯数字数量。独立任务直接答复你好。",
+        instructions='独立任务直接说你好。单仓盘点时，甲仓7件，日期待确认，首次必须调用 ask_user 询问甲仓日期，只采用工具答复中的日期。乙仓禁止提问，按步骤输入的日期查库存，2026-12-01为12件，2026-12-02为10件。盘点只输出原始 JSON，示例格式 {"conditions":{"日期":"YYYY-MM-DD"},"数量":0}，替换实际值。',
     )
     ref = dict(origin="personal", id=aid, version=1)
     _, sup = publish(
@@ -66,13 +67,19 @@ def setup(state):
         name="盘点主管",
         kind="supervisor",
         candidates=[ref],
-        instructions="第一次同时派工给同一位库存专员，请他分别核对甲仓、乙仓，不得猜测数量和日期。只输出原始JSON，首项 key 为甲仓，additional_steps 内一项 key 为乙仓，每项均指定 candidate 和独立 instruction，无需 inputs。已有进行中任务时只等待。两份回执都收到后只输出简短中文结论，含双方具体日期、数量和差值，数量用阿拉伯数字。",
-        team=dict(steps=[dict(key=k, candidate=ref) for k in ("甲仓", "乙仓")]),
+        instructions='首次必须同时派工给同一库存专员核对甲仓、乙仓。首项 key 甲仓，additional_steps 里一项 key 乙仓。两项的 inputs 都填 {"日期":"2026-12-01"}，instruction 分别写清仓名。甲仓日期须专员询问用户确认。已有进行中任务时只等待。拿到两份回执后，若实际日期不同，必须用甲仓回执为 basis 输出 recompute。日期一致后只输出日期开头的中文比较结论，含两仓各自数量和差值，用阿拉伯数字。',
+        team=dict(
+            common_conditions=["日期"],
+            steps=[
+                dict(key=k, candidate=ref, output_fields=["数量"])
+                for k in ("甲仓", "乙仓")
+            ],
+        ),
     )
     return sup | dict(mode="supervisor"), expert | dict(mode="mention")
 
 
-def exercise(state):
+def exercise(state, date):
     sup, expert = setup(state)
     user, db = state.user, state.admin
     root = submit(
@@ -106,29 +113,63 @@ def exercise(state):
     assert [s for _, s in rows(state, root)] == ["ready", "waiting", "done"]
     run(state, claim(state, root), "waiting")
     assert not db.execute("SELECT FROM active_leases").fetchone()
-    (q,) = request(user, "questions")["questions"]
-    assert q["task_id"] == a.offer.message.task_id
-    other = submit(state, expert, "独立任务，请打个招呼。")["root_id"]
-    run(state, claim(state, other), "done")
-    reply = {
-        k: q[k]
-        for k in (
-            "root_id",
-            "revision_no",
-            "task_id",
-            "attempt_no",
-            "question_id",
-            "wait_version",
-        )
-    }
-    write(user, f"tasks/{root}/replies", reply | dict(command="reply", answer=DATE))
+    with restart(user) as q:
+        assert q["task_id"] == a.offer.message.task_id
+        other = submit(state, expert, "独立任务，请打个招呼。")["root_id"]
+        run(state, claim(state, other), "done")
+        reply = {
+            k: q[k]
+            for k in (
+                "root_id",
+                "revision_no",
+                "task_id",
+                "attempt_no",
+                "question_id",
+                "wait_version",
+            )
+        }
+        write(user, f"tasks/{root}/replies", reply | dict(command="reply", answer=date))
     last = run(state, claim(state, root), "done")
     assert last["task"] == first["task"] and first["pid"] != last["pid"]
+
+    def evidence():
+        return db.execute("""SELECT d.target_id,o.body FROM delegated_tools d JOIN expert_output o
+        ON (d.scope_id,d.target_id)=(o.scope_id,o.task_id) WHERE o.final_request_id IS NOT NULL ORDER BY d.target_id""").fetchall()
+
+    emit("reported", receipts=evidence())
+    if date != DATE:
+        for _ in range(3):
+            run(state, claim(state, root), "waiting")
+            if len(rows(state, root)) == 4:
+                break
+            emit(
+                "decision",
+                latest=db.execute(
+                    "SELECT action,feedback FROM supervisor_decision ORDER BY decision_no DESC LIMIT 1"
+                ).fetchone(),
+            )
+        assert db.execute(
+            "SELECT basis_id,affected FROM supervisor_decision WHERE action='recompute'"
+        ).fetchall() == [(tasks["甲仓"], [tasks["乙仓"]])]
+        run(state, claim(state, root), "done")
+    versions = evidence()
+    assert len(versions) == (2 if date == DATE else 3)
+    for (_, body), expected in zip(versions, [(date, 7), (DATE, 12), (date, 10)]):
+        report = json.loads(body)
+        assert (report["conditions"]["日期"], report["数量"]) == expected, versions
     run(state, claim(state, root), "done")
     (answer,) = db.execute(
         "SELECT body FROM expert_output JOIN supervisor_plan USING(scope_id,task_id) WHERE final_request_id IS NOT NULL"
     ).fetchall()
-    assert all(x in answer[0] for x in (DATE, "甲", "乙", "7", "12", "5")), answer
+    compact = answer[0].replace(" ", "")
+    assert date in compact and "甲" in compact and "乙" in compact and "7" in compact, (
+        answer
+    )
+    assert (
+        ("12" in compact.removeprefix(date) and "5" in compact)
+        if date == DATE
+        else ("10" in compact and "3" in compact)
+    ), answer
     counts = db.execute(
         "SELECT task_id,count(*) FROM model_call GROUP BY task_id ORDER BY task_id"
     ).fetchall()
@@ -138,6 +179,8 @@ def exercise(state):
         model="Qwen3.5-9B",
         answer=answer[0],
         calls=counts,
+        versions=versions,
+        date=date,
         finals=1,
         status="PASS",
     )
@@ -146,5 +189,6 @@ def exercise(state):
 if __name__ == "__main__":
     base = "http://127.0.0.1:" + os.environ["AET_TEST_VLLM_PORT"] + "/v1"
     config = json.dumps([dict(id="local-vllm", base=base, label="本地盘点模型")])
-    with members() as state, patch.dict(os.environ, AET_MODEL_TARGETS=config):
-        exercise(state)
+    for date in ("2026-12-02", DATE):
+        with members() as state, patch.dict(os.environ, AET_MODEL_TARGETS=config):
+            exercise(state, date)

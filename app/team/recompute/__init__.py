@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from app.identity import Rejected
 from app.team import batch, replan
+from app.team.batch.plan import REPORT_CONDITIONS
 from app.team.policy import _known
 from contracts.tasks import Attempt, Message, Wire
 
@@ -115,15 +116,18 @@ def plan(turn, request, receipts):
                 if src in order
                 else dict(task_id=str(src), attempt_no=impact.attempts[src])
             )
-        task = instruction.rsplit("\n\n步骤输入\n", 1)[0].removesuffix(
-            "\n\n请返回 JSON 对象，在顶层 conditions 对象中如实报告实际采用的共同条件，不明时填 null。"
+        # Drop only the platform's final serialized input, never text inside the prompt.
+        task, marker, _ = (instruction or "").rpartition(
+            REPORT_CONDITIONS + "\n\n步骤输入\n"
         )
+        if not marker:
+            reject()
+        note = "\n依据最新步骤输入重新核对，取代原指令中不一致的条件。"
         steps.append(
             dict(
                 key=name,
                 candidate=candidate,
-                instruction=task
-                + "\n依据最新步骤输入重新核对，取代原指令中不一致的条件。",
+                instruction=task.removesuffix(note) + note,
                 inputs=args,
                 reason=request.reason,
                 replaces=dict(task_id=str(tid), attempt_no=impact.attempts[tid]),
