@@ -7,7 +7,11 @@ const emit = defineEmits(['expired', 'changed'])
 const modal = ref()
 const field = ref()
 const detail = ref(props.item)
+const trace = ref(null)
 const busy = ref(false)
+const checking = ref(false)
+const reference = computed(() => trace.value ? detail.value.operation_id : detail.value.query_ref)
+const source = value => value === 'attachment' ? '所选附件' : value.startsWith('question:') ? '定向补答 #' + value.slice(9) : '原任务'
 const confirming = ref(false)
 const error = ref('')
 const feedback = ref('')
@@ -36,7 +40,18 @@ async function update(stop = false) {
     if (disposed) return
     if (data.operation_id !== props.item.operation_id || data.root_id !== props.root) throw new Error()
     detail.value = data
-    if (stop) emit('changed')
+    if (stop) {
+      emit('changed')
+      return
+    }
+    trace.value = await props.request(path + '/context')
+    if (!disposed && trace.value && unresolved.value && !stopped.value && data.queryable) {
+      checking.value = true
+      const checked = await props.request(path + '/verify', { revision_no: trace.value.revision_no })
+      if (disposed) return
+      if (checked.operation_id !== props.item.operation_id || checked.root_id !== props.root) throw new Error()
+      detail.value = checked
+    }
   } catch (e) {
     if (disposed) return
     if (['unauthenticated', 'forbidden', 'recovery'].includes(e.code)) return emit('expired')
@@ -45,8 +60,13 @@ async function update(stop = false) {
       emit('changed')
       return
     }
+    if (['verification_blocked', 'unconfirmed', 'stale_revision', 'tracking_closed', 'not_queryable'].includes(e.code)) {
+      error.value = e.message
+      return
+    }
     error.value = stop ? '停止状态未确认，请刷新核实进度。' : '暂时无法读取核实进度，请刷新重试。'
   } finally {
+    checking.value = false
     busy.value = false
   }
 }
@@ -59,7 +79,7 @@ function open() {
 
 async function copy() {
   try {
-    await navigator.clipboard.writeText(detail.value.query_ref)
+    await navigator.clipboard.writeText(reference.value)
     feedback.value = '已复制核实标识。'
   } catch {
     field.value?.select()
@@ -88,6 +108,12 @@ async function copy() {
           <p v-if="detail.notice">{{ detail.notice }}</p>
         </div>
         <dl>
+          <template v-if="trace">
+            <dt>原服务</dt><dd>{{ trace.subject }} · {{ trace.tool }}</dd>
+            <dt>原版本</dt><dd>专家 v{{ trace.expert_version }} · 连接 v{{ trace.connection_version }} · 凭据 v{{ trace.credential_version }}</dd>
+            <dt>字段来源</dt>
+            <dd><div v-for="(value, key) in trace.sources" :key="key">{{ key }} · {{ source(value) }}</div></dd>
+          </template>
           <dt>核实途径</dt><dd>{{ detail.channel === 'original' ? '按原操作号查询' : '服务未提供原号查询' }}</dd>
           <dt>责任方</dt><dd>{{ detail.responsible }}</dd>
           <template v-if="detail.marked_at">
@@ -98,11 +124,13 @@ async function copy() {
           </template>
         </dl>
         <div v-if="detail.query_ref" class="reference">
-          <label>核实标识<input ref="field" :value="detail.query_ref" readonly @focus="$event.target.select()" /></label>
+          <label>核实标识<input ref="field" :value="reference" readonly @focus="$event.target.select()" /></label>
           <button type="button" aria-label="复制核实标识" @click="copy"><Copy />复制</button>
         </div>
         <p v-if="feedback" role="status">{{ feedback }}</p>
-        <p>{{ detail.next_step }}</p>
+        <p v-if="checking" role="status">正在向原服务查询，只发送原操作号。</p>
+        <p v-else-if="trace && detail.queryable && unresolved">可将原操作号交给 {{ trace.subject }} 的经办人核对。请勿重复提交。</p>
+        <p v-else>{{ detail.next_step }}</p>
         <p v-if="error" role="alert">{{ error }}</p>
         <template v-if="confirming && unresolved && !stopped">
           <p class="warning">停止跟踪只结束本地等待，不会撤销远端操作，也不能确认写入结果。</p>
@@ -112,7 +140,7 @@ async function copy() {
           </footer>
         </template>
         <footer v-else>
-          <button v-if="unresolved && !stopped" type="button" class="danger" :disabled="busy || disabled || !!error"
+          <button v-if="unresolved && !stopped" type="button" class="danger" :disabled="busy || disabled"
             @click="confirming = true">停止跟踪</button>
           <button type="button" :disabled="busy || disabled" @click="update()"><RefreshCw />刷新核实进度</button>
         </footer>
