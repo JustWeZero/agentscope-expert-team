@@ -1,0 +1,9 @@
+{"case": "queue_expired", "phase": "queue", "active_ms": 0}
+{"case": "active_expired", "attempt": true, "goal": true, "stale_renew_denied": true}
+{"case": "quotas", "parallel_blocked": true, "depth_blocked": true, "expert_blocked": true, "empty_decisions": 3, "active_union_ms": 704, "attempt_sum_ms": 1309, "external_wait_ms": 416}
+{"case": "retry_wait_cancelled", "original_and_retry_posts": 0, "retries_remaining": 0}
+{"case": "sync_network", "active_delta_ms": 481}
+{"case": "durable_wait", "started_at": "2026-12-28T07:26:28.888393+00:00", "ended_at": "2026-12-28T07:26:35.137838+00:00", "real_wall_seconds": 6.249445, "simulated_wait_ms": 90002298, "steps_before": 1, "steps_after": 3, "runner_active_ms_before": 915, "runner_active_ms_after": 4556, "active_ms_before": 3764, "active_ms_after": 7408, "active_ms_during_wait": 3764, "waiting_slots": 0, "sandbox_released": true, "other_goal_finished": true, "attempt": 1, "lease_epoch": 2}
+{"case": "delegated_wait", "root_stayed_active": true, "sibling_completed": true, "cancelled_wait_rejected": true}
+{"case": "dispatch_timing", "samples_ms": {"main": [95.74, 82.89, 92.68, 84.82, 76.04], "unbudgeted": [68.77, 73.16, 76.95, 93.13, 24.92], "budgeted": [91.89, 75.89, 70.83, 20.91, 29.9]}, "median_ms": {"main": 84.82, "unbudgeted": 73.16, "budgeted": 70.83}}
+{"case": "summary", "status": "PASS"}
