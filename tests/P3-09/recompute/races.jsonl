@@ -1,5 +1,6 @@
-{"case": "schema", "utc": "2026-12-28T07:50:52.320405+00:00", "last": "0060_recompute.sql", "count": 60}
+{"case": "schema", "utc": "2026-12-28T08:13:28.771138+00:00", "last": "0066_goal_dependencies.sql", "count": 66}
 {"case": "verified", "protocol": "chat", "images": true, "posts": 2}
-{"case": "concurrent", "utc": "2026-12-28T07:51:07.039911+00:00", "replies": [200, 409], "resumed": 1, "loser_in_prompt": false, "reused": 1, "replaced": 1}
-{"case": "late_recompute", "utc": "2026-12-28T07:51:15.592220+00:00", "response_sent": true, "old_decisions": 0, "replacements": 0, "original_results": 4, "revision": 2, "dispatches": 1, "stale_leases": 0}
-{"case": "PASS", "utc": "2026-12-28T07:51:16.907004+00:00"}
+{"case": "claim_rolled_back", "utc": "2026-12-28T08:13:43.717455+00:00", "active_leases": 0, "dispatch_consumed": false}
+{"case": "concurrent", "utc": "2026-12-28T08:13:50.665647+00:00", "replies": [200, 409], "resumed": 1, "loser_in_prompt": false, "reused": 1, "replaced": 1}
+{"case": "late_recompute", "utc": "2026-12-28T08:14:05.096726+00:00", "response_sent": true, "old_decisions": 0, "replacements": 0, "original_results": 4, "revision": 2, "dispatches": 1, "stale_leases": 0}
+{"case": "PASS", "utc": "2026-12-28T08:14:06.611710+00:00"}

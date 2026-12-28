@@ -1,6 +1,7 @@
 """Race real API replies and retire a goal during a supervisor model call."""
 
 from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import timedelta
 from threading import Barrier
 from unittest.mock import patch
 
@@ -15,6 +16,7 @@ from branches import (
     lab,
     members,
     original,
+    queue,
     recompute,
     replacements,
     rows,
@@ -23,6 +25,38 @@ from branches import (
     submit,
 )
 from scenario07 import ask, once, reply, request, stop, write
+
+
+def lose_eligibility(state, child):
+    db = state.admin
+    holder = lab.dual.slot(db)
+    offer = queue.scan(state.db, holder)
+    assert offer and offer.message.task_id == child.task_id
+    query = """SELECT t.state,t.lease_epoch,t.ready_at,o.consumed_at
+        FROM task t JOIN outbox o USING(scope_id,task_id,attempt_no)
+        WHERE o.event_id=%s AND o.action='dispatch'"""
+    args = (int(offer.message.event_id),)
+    before = db.execute(query, args).fetchone()
+    assert before[0] == "ready" and before[3] is None
+    # Simulate the ready time falling outside the eligible interval between
+    # the locked SELECT and guard_task, without changing the system clock.
+    db.execute("""
+        CREATE FUNCTION defer_claim() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+        SET search_path=pg_catalog,public,pg_temp AS $$
+        BEGIN
+          UPDATE public.task SET ready_at=clock_timestamp()+interval '1 minute'
+            WHERE scope_id=NEW.scope_id AND task_id=NEW.task_id;
+          RETURN NEW;
+        END $$;
+        CREATE TRIGGER defer_claim AFTER UPDATE OF consumed_at ON outbox
+        FOR EACH ROW WHEN (NEW.action='dispatch') EXECUTE FUNCTION defer_claim()""")
+    try:
+        assert queue.claim(state.db, holder, offer, timedelta(seconds=120)) is None
+    finally:
+        db.execute("DROP TRIGGER defer_claim ON outbox; DROP FUNCTION defer_claim()")
+    assert db.execute(query, args).fetchone() == before
+    assert db.execute("SELECT count(*) FROM active_leases").fetchone() == (0,)
+    emit("claim_rolled_back", active_leases=0, dispatch_consumed=False)
 
 
 def competing_replies(state, team):
@@ -55,6 +89,7 @@ def competing_replies(state, team):
         write(user, path + "/replies", answers[win], key=keys[win])
         == responses[win].json()
     )
+    lose_eligibility(state, child)
     actual = EARLY | {"日期": dates[win]}
     resumed = drive(state, root, {"conditions": actual}, resumed=True)
     assert resumed.task_id == child.task_id and len(state.model.book) == 1

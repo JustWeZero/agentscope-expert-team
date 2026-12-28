@@ -270,9 +270,15 @@ def claim(
             _check_deadline(db, scope, holder, int(msg.task_id), due)
             return Ticket(offer=offer, holder=holder)
     except CheckViolation as error:
-        if error.diag.constraint_name != "team_dispatch_budget":
-            raise
-        return None
+        if error.diag.constraint_name == "team_dispatch_budget":
+            return None
+        # guard_task rechecks eligibility against the database clock. The
+        # transaction has rolled back the outbox claim; scan again normally.
+        if error.diag.message_primary == "invalid lease" and "guard_task()" in (
+            error.diag.context or ""
+        ):
+            return None
+        raise
     except PermissionError:
         return None
 
