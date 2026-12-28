@@ -177,6 +177,29 @@ def prepare(turn, prompt):
         + packet
         + ("\n当前仍有待完成步骤，请等待。" if open_steps else "")
     )
+    if doc.team.common_conditions and delivered and not open_steps:
+        from app.team.replan import assess
+
+        impact = assess(
+            turn.db, turn.key[0], int(turn.msg.root_id), turn.msg.revision_no
+        )
+        if impact.clarify:
+            conflict = any(
+                impact.reasons[tid] == "condition_conflict" for tid in impact.clarify
+            )
+            if conflict:
+                guidance += (
+                    "\n平台已确认共同条件不一致，禁止直接作比较结论。实际采用条件（按任务号）"
+                    + json.dumps(impact.conditions, ensure_ascii=False)
+                    + "。若已有对齐依据，现在只输出一个 recompute JSON，basis 使用符合目标的原始回执任务号与尝试号。"
+                )
+            else:
+                guidance += "\n存在未确认的共同条件。先向用户澄清，不能确认时说明缺口，禁止推断。"
+        elif any(
+            impact.reasons[t] in ("stale_predecessor", "source_unavailable")
+            for t in impact.affected
+        ):
+            guidance += "\n部分后继仍依赖已失效的来源。请用同一依据继续 recompute 以读取新回执。"
     turn.decision = Round(
         number + 1,
         receipts[-1][0] if receipts else 0,

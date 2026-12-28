@@ -59,7 +59,7 @@ def setup(state):
         name="库存专员",
         kind="native",
         tools=[{"name": "ask_user"}],
-        instructions='独立任务直接说你好。单仓盘点时，甲仓7件，日期待确认，首次必须调用 ask_user 询问甲仓日期，只采用工具答复中的日期。乙仓禁止提问，按步骤输入的日期查库存，2026-12-01为12件，2026-12-02为10件。盘点只输出原始 JSON，示例格式 {"conditions":{"日期":"YYYY-MM-DD"},"数量":0}，替换实际值。',
+        instructions='独立任务直接说你好。盘点只输出原始 JSON，格式 {"conditions":{"日期":"YYYY-MM-DD"},"数量":0}，实际使用 conditions 对象嵌套日期，数量在顶层。乙仓按步骤输入日期查表，2026-12-01为12件，2026-12-02为10件。甲仓必须先调用 ask_user 询问日期。凡是得到工具答复的一定是甲仓，数量固定7件，绝对不要套用乙仓数据，日期只用工具答复。',
     )
     ref = dict(origin="personal", id=aid, version=1)
     _, sup = publish(
@@ -71,7 +71,13 @@ def setup(state):
         team=dict(
             common_conditions=["日期"],
             steps=[
-                dict(key=k, candidate=ref, output_fields=["数量"])
+                dict(
+                    key=k,
+                    candidate=ref,
+                    allowed_tools=["ask_user"] if k == "甲仓" else [],
+                    read_only=k == "乙仓",
+                    output_fields=["数量"],
+                )
                 for k in ("甲仓", "乙仓")
             ],
         ),
@@ -102,6 +108,15 @@ def exercise(state, date):
     tasks = {
         k: i for k, i in db.execute("SELECT step_key,target_id FROM delegated_tools")
     }
+    assert db.execute(
+        "SELECT step_key,allowed_tools FROM delegated_tools ORDER BY target_id"
+    ).fetchall() == [("甲仓", ["ask_user"]), ("乙仓", [])]
+    emit(
+        "policy",
+        steps=db.execute(
+            "SELECT step_key,allowed_tools,instruction FROM delegated_tools ORDER BY target_id"
+        ).fetchall(),
+    )
     a, b = claim(state, root), claim(state, root)
     assert tasks["甲仓"] == int(a.offer.message.task_id) and tasks["乙仓"] == int(
         b.offer.message.task_id
@@ -128,7 +143,11 @@ def exercise(state, date):
                 "wait_version",
             )
         }
-        write(user, f"tasks/{root}/replies", reply | dict(command="reply", answer=date))
+        write(
+            user,
+            f"tasks/{root}/replies",
+            reply | dict(command="reply", answer="甲仓盘点日期为" + date),
+        )
     last = run(state, claim(state, root), "done")
     assert last["task"] == first["task"] and first["pid"] != last["pid"]
 
