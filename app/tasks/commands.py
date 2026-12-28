@@ -5,7 +5,7 @@ from hashlib import sha256
 from uuid import UUID
 
 from psycopg import Connection
-from psycopg.errors import UniqueViolation
+from psycopg.errors import NoDataFound, UniqueViolation
 
 from app.identity import Rejected
 from contracts.tasks import Cancel, Receipt, Reopen, Reply, Retry, ReviseInput, Submit
@@ -144,7 +144,9 @@ def _execute(
                 from app import goals
 
                 if not admission_open:
-                    raise Rejected(409, "admission_closed", "任务准入已关闭，请联系部署方。")
+                    raise Rejected(
+                        409, "admission_closed", "任务准入已关闭，请联系部署方。"
+                    )
                 root_id, conversation_id = goals.create(db, s, body, digest, authorize)
             elif isinstance(body, Submit):
                 if body.conversation_id is not None:
@@ -207,6 +209,10 @@ def _execute(
                 (*index, digest, root_id, conversation_id),
             ).fetchone()
             return _receipt(row)
+    except NoDataFound:
+        raise Rejected(
+            409, "candidate_unavailable", "主管或候选版本已不可用，请重新选择。"
+        ) from None
     except UniqueViolation as exc:
         if exc.diag.constraint_name != "one_active_instance_root":
             raise

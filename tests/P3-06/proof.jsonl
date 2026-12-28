@@ -1,0 +1,8 @@
+{"case": "schema", "utc": "2026-12-28T07:26:55.078249+00:00", "last": "0056_supervisor_clock.sql", "count": 56}
+{"case": "delegation", "utc": "2026-12-28T07:27:02.220076+00:00", "overlapping_decisions": 0, "finals": 1, "status": "PASS"}
+{"case": "schema", "utc": "2026-12-28T07:27:11.077153+00:00", "last": "0056_supervisor_clock.sql", "count": 56}
+{"case": "summary", "utc": "2026-12-28T07:27:19.044070+00:00", "passive": 0, "explicit": 1, "tools": 0, "delegations": 0}
+{"case": "shared", "utc": "2026-12-28T07:27:23.489605+00:00", "version": 1, "member": true, "calculator": 12, "finals": 1}
+{"case": "shared", "utc": "2026-12-28T07:27:26.730186+00:00", "version": 2, "member": true, "calculator": 12, "finals": 1}
+{"case": "revoked", "utc": "2026-12-28T07:27:27.269096+00:00", "new_children": 0}
+{"case": "PASS", "utc": "2026-12-28T07:27:28.390497+00:00"}

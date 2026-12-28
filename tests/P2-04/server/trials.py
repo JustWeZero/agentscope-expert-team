@@ -135,6 +135,7 @@ def execution(
     *,
     interrupt=False,
     recovered=False,
+    expected_epoch=None,
     outcome="done",
 ):
     holder = register_slot(owner)
@@ -142,7 +143,7 @@ def execution(
     assert offer is not None and offer.message.root_id == root_id
     ticket = queue.claim(db, holder, offer, timedelta(seconds=8 if interrupt else 120))
     assert ticket and queue.apply(db, holder, ticket, "start")
-    assert ticket.offer.lease_epoch == ("2" if recovered else "1")
+    assert ticket.offer.lease_epoch == str(expected_epoch or (2 if recovered else 1))
 
     def lose_checkpoint(turn, *args, **kwargs):
         assert owner.execute(
