@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
 from app.connectors.a2a import outbound
-from peer import peer
+from a2a_wire_peer import peer
 from test_outbound import BINDINGS, INPUT, TASK, frames
 
 BASE = "30aa41a7efaed8da4eb649bb36ea539e88d35198"
