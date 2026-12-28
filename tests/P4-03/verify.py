@@ -145,7 +145,7 @@ async def verify_jobs(job, service, call):
             await execute({"operation_id": operation}, action)
     for action in ("query", "read", "stop"):
         with pytest.raises(CapabilityDenied):
-            await execute(args if action == "query" else {}, action)
+            await execute(args, action)
     assert len(service.events()) == before
 
     receipt = await execute(args, "submit")
