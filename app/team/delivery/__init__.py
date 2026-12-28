@@ -3,7 +3,7 @@
 from dataclasses import dataclass, replace
 from psycopg.types.json import Jsonb
 
-from app import files
+from app import files, goals
 from app.identity import Rejected
 from app.team.policy import assess
 
@@ -132,9 +132,7 @@ def review(turn, doc, options, receipts, evidence, inherited_sources):
         elif "文件" in gap:
             todo = "检查文件版本和未合入的修改，补齐必需内容。"
         missing(key, gap, todo)
-    if db.execute(
-        "SELECT 1 FROM pending_writes WHERE (scope_id,root_id)=(%s,%s)", (sid, root)
-    ).fetchone():
+    if goals.pending(db, sid, root):
         missing("写入", "存在结果未知的写入。", "只按原操作号核实，请勿重新提交。")
     if fixed and all(s["files"] == fixed["files"] for s in sources):
         return Review(sources, issues, fixed)
