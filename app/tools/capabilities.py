@@ -129,6 +129,14 @@ def _lock(db: Connection, scope: Scope, package_id: int, revision: int):
     return row
 
 
+def pending_remote(db: Connection, scope: Scope, package_id: int, revision: int) -> Manifest | None:
+    _, _, enabled, active, draft = _lock(db, scope, package_id, revision)
+    manifest = Manifest.model_validate(draft)
+    if enabled and not active and manifest.tools:
+        return manifest
+    return None
+
+
 def refresh(db: Connection, scope: Scope, package_id: int, revision: int, manifest: Manifest) -> dict:
     row = _lock(db, scope, package_id, revision)
     prior = Manifest.model_validate(row[4])
