@@ -390,7 +390,7 @@ async def execute(
             if not state.pending:
                 if through is None:
                     if turn.stopped:
-                        return "budget_exhausted"
+                        return "decision_stopped"
                     return "waiting" if turn.deferred else "done"
                 budget.check_next()
                 with turn.authorized():
@@ -460,7 +460,10 @@ def run_once(pool, db, gateway, store, *, limits=None, lookup=None, read_concurr
             read_concurrency=read_concurrency,
         )
     )
-    if outcome not in ("done", "waiting"):
+    if outcome == "decision_stopped":
+        # The decision and terminal failure were sealed in the same transaction.
+        outcome = "budget_exhausted"
+    elif outcome not in ("done", "waiting"):
         try:
             turn = Turn(db, pool.holder, ticket, gateway.broker)
             with turn.authorized() as scope:

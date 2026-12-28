@@ -17,15 +17,20 @@ def _action(text):
     try:
         raw = json.loads(text)
     except (ValueError, RecursionError):
-        return "revise", None
+        return "revise", "请检查 JSON 的括号，additional_steps 必须放在最外层对象内部。"
     if not isinstance(raw, dict) or "action" not in raw:
         return "deliver", None
     action = raw.pop("action")
     if action == "delegate":
         try:
             return action, batch.Proposal.model_validate(raw)
-        except ValidationError:
-            return "revise", None
+        except ValidationError as exc:
+            error = exc.errors(include_input=False, include_url=False)[0]
+            path = ".".join(map(str, error["loc"]))[:120]
+            return (
+                "revise",
+                f"派工字段 {path} 不符合格式（{error['type']}），请按示例修正。",
+            )
     if action == "wait" and not raw:
         return action, None
     return "revise", None
@@ -132,7 +137,7 @@ def commit(turn, request_id, answer):
         else:
             meaningful = True
     else:
-        feedback = "当前没有可等待的步骤，请给出合法分工或最终答复。"
+        feedback = proposal or "当前没有可等待的步骤，请给出合法分工或最终答复。"
         action, immediate = "revise", True
     quota = budget.record_decision(
         turn.db, sid, root, revision, round_.number, meaningful=meaningful
