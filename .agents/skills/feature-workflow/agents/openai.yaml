@@ -1,0 +1,4 @@
+interface:
+  display_name: "下一步开发"
+  short_description: "核对工程进度，编写提示词并在新会话中启动四个子代理并行开发"
+  default_prompt: "使用 $feature-workflow 进行下一步开发，在本工程新开会话执行并行开发任务。"
