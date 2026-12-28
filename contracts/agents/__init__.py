@@ -34,7 +34,7 @@ class ResourceRef(Wire, frozen=True):
 
 
 class ConnectionRef(ResourceRef):
-    origin: Literal["personal", "shared"]
+    origin: Literal["personal", "shared", "package"]
     version: Version
     tool: Key
     fingerprint: Fingerprint

@@ -110,6 +110,20 @@ def _granted(db, variable: Variable, grant: HostGrant) -> bytes:
     return row[0]
 
 
+def for_mcp(db, scope, name: str, host: str) -> tuple[str, int, int]:
+    """Use only after resolving a permitted package and its registered host."""
+    if not re.fullmatch(NAME, name):
+        raise VariableDenied("variable unavailable")
+    bind(db, scope)
+    variable = _selected(db, scope, name)
+    grant = HostGrant(scope.workspace_id, host_name(host))
+    try:
+        token = unseal(_granted(db, variable, grant), variable.binding(grant))
+    except CredentialUnavailable:
+        raise VariableDenied("variable unavailable") from None
+    return token, variable.id, variable.version
+
+
 def placeholder(turn, invocation: Invocation, name: str) -> str:
     """Pin one variable revision per name and call, including on retries."""
     if not re.fullmatch(NAME, name):
