@@ -12,9 +12,9 @@ P1 执行基础和 P2 专家与协作工作台已按开发范围完成，P3 主�
 | P1-06 至 P1-09 | [空库迁移](tests/P1-06/README.md)、[任务契约](tests/P1-08/README.md)、[队列领取](tests/P1-09/README.md)已通过单项验收。[首次设置与登录](tests/P1-07/README.md)已通过技术和交互验收 |
 | P1-10 至 P1-12 | [Sandbox 生命周期](tests/P1-10/README.md)在 Windows 开发环境通过单项验收，含 AMD64 同架构容器和 ARM64 用户态仿真。[模型网关](tests/P1-11/README.md)和[检查点与操作流水](tests/P1-12/README.md)已通过单项验收并在本地提交 `40d5b7d` |
 | P1-13、P1-14 | [单专家执行](tests/P1-13/README.md)和[对话页](tests/P1-14/README.md)已在独立环境通过本机 Qwen3.5-9B 技术验收，已在本地提交。P1-14 基本功能通过，停止本次交互复审 |
-| P1-15a | [技术验证](tests/P1-15/README.md)已通过。0013 与代码已在本地集成，正式合入另计 |
+| P1-15a | [技术验证](tests/P1-15/README.md)已通过。0013 与代码已合入本地 `main` |
 | P1-15b | [受控及本机 Qwen 样本](tests/P1-15/b/README.md)与[交互复测及官方 DeepSeek 记录](tests/P1-15/b/review/README.md)分别留证。已知 Qwen 手测有纯文字未调用工具的情况。负责人已确认本次交互验收通过。0014、0015 随代码本地集成。G06 已在 P1-24 复核 |
-| P1-15c | [两进程接管、Qwen 及受控故障](tests/P1-15/c/README.md)已完成。0017 防止旧代推进，0018 保留同一尝试中已封存的活动。已在本地集成，正式合入另计 |
+| P1-15c | [两进程接管、Qwen 及受控故障](tests/P1-15/c/README.md)已完成。0017 防止旧代推进，0018 保留同一尝试中已封存的活动。已合入本地 `main` |
 | P1-16 | [注册与离线邀请](tests/P1-16/README.md)、[独立并发与升级复核](tests/P1-16/independent/README.md)已完成。0016 引入策略与邀请，0019 仅改变新组织默认值。已补充[空间编号和双向拒绝验证](tests/P1-16/README.md#双窗口核对空间)，负责人已核验通过 |
 
 [本地集成记录](docs/verification/P1.md)汇总注册、执行恢复和[对话页复核](tests/P1-14/recheck/README.md)。[P1-17 空间与成员](tests/P1-17/README.md)和 [P1-18 个人密钥](tests/P1-18/README.md)已通过本地验证及 Agent 交互审阅。[P1-19 个人配置与权限](tests/P1-19/README.md)已通过本地验收。[P1-20 个人模型](tests/P1-20/README.md)已用本机 vLLM 上的 Qwen3.5-9B 验证两种协议。[P1-21 运行变量](tests/P1-21/README.md)通过本地隔离验证。[P1-23 断线恢复](tests/P1-23/web.md)和 [P1-25 空间模型](tests/P1-25/README.md)已通过本地联测。[P1-22 个人能力包](tests/P1-22/README.md)已完成本地交互和隔离验证。[P1-24](tests/e2e/p1/README.md)已在本地复核 X10 与 G06，麒麟双架构实装留至 P6。[空间共享中心](#空间共享中心的开发顺序)已完成 G07 和 G08 的本阶段联验，G09 由 P4-10 负责。每个任务对应一个拟议的独立变更（PR）。P1-15 分三次合入，仍由 P1-15 汇总 G06。
