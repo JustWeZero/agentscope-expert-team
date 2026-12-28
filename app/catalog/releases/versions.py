@@ -25,6 +25,13 @@ def _current(db, user, agent_id, expected, *, write=True):
 
 def preview(db, user, agent_id, expected):
     kind, revision, content = _current(db, user, agent_id, expected, write=False)
+    if isinstance(content.connection, ConnectionRef):
+        from app.connectors.expert import preview as capability_preview
+
+        return dict(
+            revision=revision,
+            capability=capability_preview(db, user.scope, content.connection, False),
+        )
     return dict(
         revision=revision,
         instructions=bindings.instructions(content, use_default=kind != "external"),

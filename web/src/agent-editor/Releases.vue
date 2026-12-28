@@ -1,5 +1,6 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import CapabilityPreview from '../capabilities/CapabilityPreview.vue'
 import { Eye, History, Upload } from 'lucide-vue-next'
 import Compare from './Compare.vue'
 import Permissions from '../agents/Permissions.vue'
@@ -9,9 +10,10 @@ const props = defineProps({ shared: Boolean, draft: Object, options: Object, blo
 const emit = defineEmits(['action'])
 const name = ref('')
 const comparing = ref()
+const needsMapping = computed(() => props.draft.kind === 'external' && !props.draft.content.connection?.tool)
 
 function publish() {
-  if (props.blocked || !name.value.trim()) return
+  if (props.blocked || needsMapping.value || !name.value.trim()) return
   emit('action', { type: 'publish', name: name.value.trim() })
 }
 
@@ -32,7 +34,9 @@ function modify(type, release) {
       </button>
     </div>
     <p class="explanation">{{ shared ? '发布后本空间成员可用，成员对话保持独立。' : '发布后仅本人可用。' }}已发布的模型和工具版本会固定，后续修改需另行发布。</p>
-    <div v-if="preview" class="preview">
+    <p v-if="needsMapping" class="stale">请在资源与限制中选择已验证的单项工具，保存后再发布。</p>
+    <CapabilityPreview v-if="preview?.capability" :capability="preview.capability" />
+    <div v-else-if="preview" class="preview">
       <h4>修订 {{ preview.revision }} 的提示词</h4>
       <p class="explanation">仅展示生效的提示词，不调用模型和工具。</p>
       <pre>{{ preview.instructions || '未填写提示词' }}</pre>
@@ -43,7 +47,7 @@ function modify(type, release) {
         <input v-model="name" maxlength="80" placeholder="例如，增加来源校验"
           @keydown.enter.prevent="!$event.isComposing && publish()" />
       </label>
-      <button type="button" class="solid" :disabled="blocked || !name.trim() || !!draft.permissions.unavailable"
+      <button type="button" class="solid" :disabled="blocked || needsMapping || !name.trim() || !!draft.permissions.unavailable"
         @click="publish"><Upload />发布版本</button>
     </div>
     <div class="row">

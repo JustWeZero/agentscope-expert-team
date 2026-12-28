@@ -1,0 +1,6 @@
+{"test": "tests/P2-01/options.py", "head": "050139c230935a73210030aa71464359a0182afc", "utc": "2026-12-28T09:36:45.360723+00:00", "exit": 0, "elapsed_s": 17.672, "schemas": ["0075_mcp_package_expert.sql"]}
+{"test": "tests/P2-02/releases.py", "head": "050139c230935a73210030aa71464359a0182afc", "utc": "2026-12-28T09:36:45.360723+00:00", "exit": 0, "elapsed_s": 25.781, "schemas": ["0075_mcp_package_expert.sql"]}
+{"test": "tests/P1-22/integration.py", "head": "050139c230935a73210030aa71464359a0182afc", "utc": "2026-12-28T09:37:03.028703+00:00", "exit": 0, "elapsed_s": 16.516, "schemas": []}
+{"test": "tests/P1-22/integration.py --drift", "head": "050139c230935a73210030aa71464359a0182afc", "utc": "2026-12-28T09:37:11.133618+00:00", "exit": 0, "elapsed_s": 14.516, "schemas": []}
+{"test": "tests/P1-22/integration.py --lazy", "head": "050139c230935a73210030aa71464359a0182afc", "utc": "2026-12-28T09:37:19.548283+00:00", "exit": 0, "elapsed_s": 19.39, "schemas": []}
+{"test": "tests/e2e/p2/authority.py", "head": "050139c230935a73210030aa71464359a0182afc", "utc": "2026-12-28T09:37:25.646570+00:00", "exit": 0, "elapsed_s": 32.094, "schemas": ["0075_mcp_package_expert.sql"]}
