@@ -11,7 +11,11 @@ const trace = ref(null)
 const busy = ref(false)
 const checking = ref(false)
 const reference = computed(() => trace.value ? detail.value.operation_id : detail.value.query_ref)
-const source = value => value === 'attachment' ? '所选附件' : value.startsWith('question:') ? '定向补答 #' + value.slice(9) : '原任务'
+function source(value) {
+  if (value === 'attachment') return '所选附件'
+  if (value === 'delegation_step') return '主管委派的步骤输入'
+  return value.startsWith('question:') ? '定向补答 #' + value.slice(9) : '原任务'
+}
 const confirming = ref('')
 const result = ref(null)
 const canRead = computed(() => trace.value?.actions.includes('read') && detail.value.observation === 'succeeded')
@@ -138,7 +142,7 @@ async function copy() {
           <h2>写入核实详情</h2>
           <button type="button" aria-label="关闭核实详情" :disabled="busy" @click="modal.close()"><X /></button>
         </header>
-        <p class="identity">任务 #{{ root }} · 操作 #{{ item.operation_id }}</p>
+        <p class="identity">任务 #{{ root }}<template v-if="trace && trace.task_id !== root"> · 子任务 #{{ trace.task_id }}</template> · 操作 #{{ item.operation_id }}</p>
         <div class="notice" role="status">
           <strong>{{ labels[detail.observation] }}{{ stopped ? ' · 已停止本地跟踪' : '' }}</strong>
           <p v-if="detail.notice">{{ detail.notice }}</p>

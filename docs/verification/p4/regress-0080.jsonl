@@ -1,0 +1,17 @@
+{"test": "tests/P1-22/protocol.py", "head": "f83dea13f08ac0a3c6e81d5dda6d1412adba5de2", "utc": "2026-12-28T09:55:18.128104+00:00", "exit": 0, "elapsed_s": 1.5, "schemas": []}
+{"test": "tests/P1-22/integration.py", "head": "f83dea13f08ac0a3c6e81d5dda6d1412adba5de2", "utc": "2026-12-28T09:55:18.128104+00:00", "exit": 0, "elapsed_s": 17.484, "schemas": []}
+{"test": "tests/P1-22/integration.py --drift", "head": "f83dea13f08ac0a3c6e81d5dda6d1412adba5de2", "utc": "2026-12-28T09:55:19.622402+00:00", "exit": 0, "elapsed_s": 18.859, "schemas": []}
+{"test": "tests/P1-22/integration.py --lazy", "head": "f83dea13f08ac0a3c6e81d5dda6d1412adba5de2", "utc": "2026-12-28T09:55:35.600554+00:00", "exit": 0, "elapsed_s": 19.813, "schemas": []}
+{"test": "tests/P2-01/options.py", "head": "f83dea13f08ac0a3c6e81d5dda6d1412adba5de2", "utc": "2026-12-28T09:55:38.484947+00:00", "exit": 0, "elapsed_s": 21.36, "schemas": ["0080_external_candidates.sql"]}
+{"test": "tests/P2-14/server/scopes.py", "head": "f83dea13f08ac0a3c6e81d5dda6d1412adba5de2", "utc": "2026-12-28T09:55:55.416131+00:00", "exit": 0, "elapsed_s": 36.062, "schemas": ["0080_external_candidates.sql"]}
+{"test": "tests/P2-14/server/lifecycle.py", "head": "f83dea13f08ac0a3c6e81d5dda6d1412adba5de2", "utc": "2026-12-28T09:55:59.836173+00:00", "exit": 0, "elapsed_s": 39.921, "schemas": ["0080_external_candidates.sql"]}
+{"test": "tests/P2-14/web/management.py", "head": "f83dea13f08ac0a3c6e81d5dda6d1412adba5de2", "utc": "2026-12-28T09:56:31.483907+00:00", "exit": 0, "elapsed_s": 25.563, "schemas": ["0080_external_candidates.sql"]}
+{"test": "tests/e2e/p2/authority.py", "head": "f83dea13f08ac0a3c6e81d5dda6d1412adba5de2", "utc": "2026-12-28T09:56:39.758746+00:00", "exit": 0, "elapsed_s": 30.11, "schemas": ["0080_external_candidates.sql"]}
+{"test": "tests/e2e/p2/member.py", "head": "f83dea13f08ac0a3c6e81d5dda6d1412adba5de2", "utc": "2026-12-28T09:56:57.038605+00:00", "exit": 0, "elapsed_s": 72.984, "schemas": ["0080_external_candidates.sql"]}
+{"test": "tests/P3-02/server/children.py", "head": "f83dea13f08ac0a3c6e81d5dda6d1412adba5de2", "utc": "2026-12-28T09:57:09.875206+00:00", "exit": 0, "elapsed_s": 33.25, "schemas": ["0080_external_candidates.sql"]}
+{"test": "tests/P3-05/barriers.py", "head": "f83dea13f08ac0a3c6e81d5dda6d1412adba5de2", "utc": "2026-12-28T09:57:43.128095+00:00", "exit": 0, "elapsed_s": 29.781, "schemas": ["0080_external_candidates.sql"]}
+{"test": "tests/P3-06/modes.py", "head": "f83dea13f08ac0a3c6e81d5dda6d1412adba5de2", "utc": "2026-12-28T09:58:10.021297+00:00", "exit": 0, "elapsed_s": 46.109, "schemas": ["0080_external_candidates.sql"]}
+{"test": "tests/P3-09/operations/api.py", "head": "f83dea13f08ac0a3c6e81d5dda6d1412adba5de2", "utc": "2026-12-28T09:58:12.899032+00:00", "exit": 0, "elapsed_s": 16.781, "schemas": []}
+{"test": "tests/P3-09/operations/faults.py", "head": "f83dea13f08ac0a3c6e81d5dda6d1412adba5de2", "utc": "2026-12-28T09:58:29.684683+00:00", "exit": 0, "elapsed_s": 32.719, "schemas": []}
+{"test": "tests/P3-10/inherit/verify_pending.py", "head": "f83dea13f08ac0a3c6e81d5dda6d1412adba5de2", "utc": "2026-12-28T09:58:56.139489+00:00", "exit": 0, "elapsed_s": 48.047, "schemas": ["0080_external_candidates.sql"]}
+{"test": "tests/e2e/p3/warehouses.py", "head": "f83dea13f08ac0a3c6e81d5dda6d1412adba5de2", "utc": "2026-12-28T09:59:02.409953+00:00", "exit": 0, "elapsed_s": 68.516, "schemas": ["0080_external_candidates.sql"]}

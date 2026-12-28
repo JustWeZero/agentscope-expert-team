@@ -1,0 +1,7 @@
+{"status": "PASS", "migration": 80, "scan_claim_start_ms": [116.024, 90.869, 90.858, 88.922, 87.048], "median_ms": 90.858, "eligible_to_claim_ms": [100.762, 79.927, 79.47, 80.538, 76.726], "eligible_median_ms": 79.927}
+{"case": "native_delegation", "utc": "2026-12-28T10:01:50.159665+00:00", "eligible_to_claim_ms": [97.571, 96.031, 86.375, 84.841, 40.36], "median_ms": 86.375}
+{"phase": "empty", "command": "python -m app.storage.migrate", "samples_ms": [4060.7237, 3740.0098, 3929.5199, 4865.3536, 6161.9531], "median_ms": 4060.7237, "min_ms": 3740.0098, "max_ms": 6161.9531, "baseline": "无基线"}
+{"phase": "rerun", "command": "python -m app.storage.migrate", "samples_ms": [386.4808, 308.573, 362.6558, 417.8439, 299.1956], "median_ms": 362.6558, "min_ms": 299.1956, "max_ms": 417.8439, "baseline": "无基线"}
+{"command": "pytest", "result": ["228 passed in 79.14s (0:01:19)"]}
+{"command": "node --test", "result": ["# tests 16", "# suites 0", "# pass 16", "# fail 0", "# cancelled 0", "# skipped 0", "# todo 0", "# duration_ms 280.1723"]}
+{"command": "npm.cmd --offline --prefix web run build", "result": ["✓ built in 2.34s"]}
