@@ -94,3 +94,4 @@ GRANT EXECUTE ON FUNCTION bind_mcp_expert(bigint,bigint,integer,bigint) TO aet_i
 GRANT SELECT,INSERT ON mcp_package_pin TO aet_identity;
 GRANT EXECUTE ON FUNCTION mcp_package_variable(bigint,text,text) TO aet_identity;
 GRANT EXECUTE ON FUNCTION mcp_impact(bigint,integer) TO aet_identity;
+GRANT EXECUTE ON FUNCTION bind_space_mcp(bigint,integer) TO aet_identity;

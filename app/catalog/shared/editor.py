@@ -6,7 +6,7 @@ from app.catalog import agents, shared
 from app.catalog.releases import bindings
 from app.identity import Rejected
 from app.team import policy
-from contracts.agents import AgentContent, DraftView, NativeRef, PermissionSummary
+from contracts.agents import AgentContent, ConnectionRef, DraftView, NativeRef, PermissionSummary
 from contracts.tools.mcp import SkillRef
 
 
@@ -30,8 +30,8 @@ def current(db, key, expected=None, *, lock=False):
 
 
 def validate(kind, doc):
-    if kind not in ("native", "supervisor"):
-        raise Rejected(409, "unsupported_kind", "当前空间支持主管与原生专家。")
+    if kind not in ("native", "external", "supervisor"):
+        raise Rejected(409, "unsupported_kind", "当前空间支持主管、原生专家和外部专家。")
     try:
         doc.check_kind(kind)
     except ValueError:
@@ -39,7 +39,7 @@ def validate(kind, doc):
     if (
         doc.model
         and doc.model.origin != "shared"
-        or doc.connection
+        or doc.connection and (not isinstance(doc.connection, ConnectionRef) or doc.connection.origin != "shared")
         or any(not isinstance(t, NativeRef) for t in doc.tools)
         or any(c.origin != "shared" or c.version is None for c in doc.candidates)
     ):
@@ -128,7 +128,11 @@ def save(db, user, aid, expected, doc):
 
 
 def preview(db, user, aid, expected):
-    _, revision, doc = current(db, aid, expected)
+    kind, revision, doc = current(db, aid, expected)
+    if kind == "external":
+        from app.connectors.expert import preview as capability_preview
+
+        return dict(revision=revision, capability=capability_preview(db, user.scope, doc.connection, False, True))
     return {
         "revision": revision,
         "instructions": bindings.instructions(doc),
@@ -203,21 +207,28 @@ def restore(db, user, aid, version, expected):
 def publish(db, user, aid, expected, body):
     kind, revision, doc = current(db, aid, expected, lock=True)
     validate(kind, doc)
-    if not doc.model:
-        raise Rejected(409, "model_required", "请绑定本空间已发布的模型版本。")
-    row = db.execute(
-        """SELECT settings->>'context_limit' FROM space_release WHERE (id,version)=(%s,%s)
-           AND status='published' FOR SHARE""",
-        (int(doc.model.id), doc.model.version),
-    ).fetchone()
-    if not row or not row[0] and (doc.tools or doc.skills):
-        raise unavailable()
+    if kind == "external":
+        from app.connectors.expert import preview as capability_preview
+
+        capability_preview(db, user.scope, doc.connection, False, True)
+    else:
+        if not doc.model:
+            raise Rejected(409, "model_required", "请绑定本空间已发布的模型版本。")
+        row = db.execute(
+            """SELECT settings->>'context_limit' FROM space_release WHERE (id,version)=(%s,%s)
+               AND status='published' FOR SHARE""",
+            (int(doc.model.id), doc.model.version),
+        ).fetchone()
+        if not row or not row[0] and (doc.tools or doc.skills):
+            raise unavailable()
     options = shared.options(db, user)
     permissions = project(doc, options)
     policy.validate_release(doc, options)
     if permissions.unavailable:
         raise unavailable()
-    _, native = bindings.binding_material(db, user.scope, doc)
+    native = {}
+    if kind != "external":
+        _, native = bindings.binding_material(db, user.scope, doc)
     version = db.execute(
         "SELECT coalesce(max(version),0)+1 FROM space_agent_publication WHERE agent_id=%s",
         (aid,),
@@ -230,8 +241,8 @@ def publish(db, user, aid, expected, body):
             *key,
             revision,
             body.name,
-            int(doc.model.id),
-            doc.model.version,
+            int(doc.model.id) if doc.model else None,
+            doc.model.version if doc.model else None,
             Jsonb(native),
         ),
     )

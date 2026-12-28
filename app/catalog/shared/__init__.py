@@ -66,7 +66,7 @@ def summary(row):
         "is_default": row["preferred"],
         "status": "disabled" if row["disabled"] else "published",
         "actions": (
-            ["mention", "candidate"] if row["kind"] == "native" else ["supervisor"]
+            ["mention", "candidate"] if row["kind"] in ("native", "external") else ["supervisor"]
         )
         if row["available"]
         else [],
@@ -88,7 +88,7 @@ def additions(db, result, items):
             )
         )
     for row in items:
-        if row["kind"] != "native" or not row["available"]:
+        if row["kind"] not in ("native", "external") or not row["available"]:
             continue
         content = AgentContent.model_validate(row["summary"])
         _, unavailable = agents._visible(agents._selected(content), result)
@@ -97,13 +97,16 @@ def additions(db, result, items):
                 origin="shared", id=str(row["agent_id"]), version=row["version"]
             )
             result.candidates.append(
-                agents.candidate_option(ref, content.name, "native", content, result)
+                agents.candidate_option(ref, content.name, row["kind"], content, result)
             )
     return result
 
 
 def options(db, user, items=None):
+    from app.connectors.catalog import options as connections
+
     result = AgentOptions(
+        connections=connections(db, user.scope, for_shared=True),
         models=list(_models(db, user)), tools=[_builtin(name) for name in SPECS]
     )
     return additions(db, result, items if items is not None else rows(db))
@@ -155,9 +158,12 @@ def activate(db, user):
     ).fetchall()
     signatures = {}
     for aid, version, raw in refs:
-        model = ResourceRef.model_validate(raw["model"])
         try:
             with db.transaction():
+                if raw.get("connection"):
+                    db.execute("SELECT bind_space_mcp(%s,%s)", (aid, version))
+                    continue
+                model = ResourceRef.model_validate(raw["model"])
                 if model not in signatures:
                     signatures[model] = bindings._signature(db, user.scope, model)
                 db.execute(

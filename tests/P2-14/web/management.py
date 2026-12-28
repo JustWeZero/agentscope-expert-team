@@ -53,7 +53,7 @@ def author(state, page, out):
     panel.get_by_label("操作说明").fill(SKILL)
     click(panel, "添加到空间")
     click(panel, "新建空间智能体")
-    expect(panel.get_by_role("button", name="外部专家")).to_have_count(0)
+    expect(panel.get_by_role("button", name="外部专家")).to_be_enabled()
     panel.get_by_label("名称", exact=True).fill("文档分析")
     panel.get_by_label("职责", exact=True).fill("按原文列出结论和出处。")
     panel.get_by_label("提示词", exact=True).fill(SENTINEL)

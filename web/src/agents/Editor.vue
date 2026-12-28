@@ -79,7 +79,7 @@ async function submit(event) {
     <fieldset class="agent-body" :disabled="busy && pending !== 'autosave'">
       <div data-panel="profile" v-show="panel === 'profile'">
         <div v-if="!draft.id" class="segments types" role="group" aria-label="选择类型">
-          <button type="button" v-for="(kind, key) in shared ? {native: kinds.native, supervisor: kinds.supervisor} : kinds" :key="key" :aria-pressed="draft.kind === key"
+          <button type="button" v-for="(kind, key) in kinds" :key="key" :aria-pressed="draft.kind === key"
             @click="changeKind(key)"><component :is="kind.icon" aria-hidden="true" />{{ kind.name }}</button>
         </div>
         <h3 v-else>{{ kinds[draft.kind].name }} · 草稿修订 {{ draft.revision }}</h3>

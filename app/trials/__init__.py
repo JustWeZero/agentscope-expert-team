@@ -79,6 +79,14 @@ def _authorize(
         kind, head, content = agents._load(auth, user.scope.scope_id, agent)
     if head != revision:
         raise Rejected(409, "trial_stale", "草稿已变化，请按新版本另开试跑。")
+    if workspace:
+        from app.access import audit
+
+        if not db.execute(
+            "SELECT prepare_space_trial(%s,%s)", (agent, revision)
+        ).fetchone()[0]:
+            raise Rejected(409, "trial_stale", "共享草稿已变化，请重新核对权限。")
+        audit(auth, user, "api", "space_agent.trial", True, agent, revision)
     if kind == "external":
         from app.connectors.expert import preview
 
@@ -93,7 +101,7 @@ def _authorize(
         return Approval(content, None, {}, summary, fields, _hash([cap, mode, read_only]), cap)
     if kind != "native":
         raise Rejected(
-            409, "trial_kind_unavailable", "当前只支持原生专家的模拟和真实试跑。"
+            409, "trial_kind_unavailable", "请选择原生专家或外部专家进行试跑。"
         )
     effective = AgentContent.model_validate(
         auth.execute(
@@ -140,14 +148,6 @@ def _authorize(
     if any("MCP · " in value for value in summary.external_targets):
         fields = (*fields, "authorized_mcp_arguments")
     signature, builtins = binding_material(auth, user.scope, effective)
-    if workspace:
-        from app.access import audit
-
-        if not db.execute(
-            "SELECT prepare_space_trial(%s,%s)", (agent, revision)
-        ).fetchone()[0]:
-            raise Rejected(409, "trial_stale", "共享草稿已变化，请重新核对权限。")
-        audit(auth, user, "api", "space_agent.trial", True, agent, revision)
     approvals = [item.model_dump(mode="json") for item in visible]
     fingerprint = _hash(
         {

@@ -33,7 +33,7 @@ const visible = computed(() => {
       </select>
       <select v-model="filters.kind" aria-label="智能体类型">
         <option value="">全部类型</option>
-        <option v-for="(kind, key) in shared ? {native: kinds.native, supervisor: kinds.supervisor} : kinds" :key="key" :value="key">{{ kind.name }}</option>
+        <option v-for="(kind, key) in kinds" :key="key" :value="key">{{ kind.name }}</option>
       </select>
     </div>
     <ul v-if="visible.length" aria-label="智能体目录">
@@ -56,7 +56,7 @@ const visible = computed(() => {
     <div v-else class="agent-empty">
       <Users aria-hidden="true" />
       <h3>当前空间暂无智能体</h3>
-      <p v-if="shared">可新建主管和原生专家。发布后，空间成员可以直接使用。</p>
+      <p v-if="shared">可新建主管、原生专家或外部专家。发布后，空间成员可以直接使用。</p>
       <p v-else>新建主管、原生专家或外部专家。个人草稿仅对你可见。</p>
     </div>
   </div>
