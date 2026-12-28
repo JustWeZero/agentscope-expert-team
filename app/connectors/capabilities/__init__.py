@@ -92,22 +92,26 @@ class Capability:
         )
 
     def prepare(self, arguments: dict, *, action="submit", operation_id=None, files: tuple[FileRef, ...] = ()):
-        if action != "submit" or not self.read_only:
-            raise CapabilityDenied("当前只能使用已授权的只读查询。")
-        if not isinstance(arguments, dict) or arguments.keys() - set(self.fields):
+        if action not in ("submit", "query") or action not in self.operations:
+            raise CapabilityDenied("此操作未经授权。")
+        name = self.operations[action]
+        tool = self.report["tools"][name]
+        schema = tool["parameters"]
+        allowed = set(self.fields) if action == "submit" else set()
+        if not isinstance(arguments, dict) or "operation_id" in arguments or arguments.keys() - allowed:
             raise CapabilityDenied("请只发送本次允许的字段。")
+        args = dict(arguments)
+        if action == "query" or not tool["read_only"] or "operation_id" in schema.get("required", ()):
+            if not isinstance(operation_id, str) or not operation_id.strip() or "\0" in operation_id:
+                raise CapabilityDenied("缺少有效的原操作号。")
+            args["operation_id"] = operation_id
         try:
-            args = json.loads(payload(arguments))
+            args = json.loads(payload(args))
         except ValueError:
             raise CapabilityDenied("请检查参数格式和大小。") from None
         if files or "files" in args:
             if not files or payload(args.get("files")) != payload([item.model_dump() for item in files]):
                 raise CapabilityDenied("请核对本次选中的文件版本。")
-        schema = self.parameters
-        if "operation_id" in schema.get("required", ()):
-            if not operation_id:
-                raise CapabilityDenied("缺少原操作号。")
-            args["operation_id"] = operation_id
         _check_keys(args, schema)
         errors = Draft202012Validator(schema).iter_errors(args)
         if any(error.validator != "required" or error.path for error in errors):
@@ -115,24 +119,29 @@ class Capability:
         missing = tuple(name for name in schema.get("required", ()) if name not in args)
         if missing:
             raise MissingFields(missing)
-        return self.tool, args
+        return name, args
 
     def verify(self, report):
         if report != self.report:
             raise CapabilityDenied("服务身份、协议或工具已变化，请重新检测并发布。")
 
-    def response(self, reply):
+    def response(self, reply, *, action="submit", operation_id=None):
         if reply.is_error:
             raise ToolFailed("服务明确拒绝了本次操作。")
         result = reply.structured_content
-        if result is None and self.result is None:
+        schema = self.report["tools"][self.operations[action]]["result"]
+        if result is None and schema is None:
             parts = [part.text for part in reply.content if part.type == "text"]
             if parts:
                 result = {"text": "\n".join(parts)}
         if not isinstance(result, dict) or (
-            self.result is not None and not Draft202012Validator(self.result).is_valid(result)
+            schema is not None and not Draft202012Validator(schema).is_valid(result)
         ):
             raise ResultUnknown("结果与服务声明不符，请核实原操作。")
+        if (action == "query" or not self.read_only or operation_id is not None) and (
+            not operation_id or result.get("operation_id") != operation_id or result.get("state") == "unknown"
+        ):
+            raise ResultUnknown("服务未确认原操作，请按原号核实。")
         try:
             if b"\\u0000" in payload(result, 65536):
                 raise ValueError
@@ -189,4 +198,4 @@ async def invoke(db, scope: Scope, ref: ConnectionRef, arguments: dict, *, autho
         if sent:
             raise ResultUnknown("未收到有效回执，请核实原操作。") from None
         raise CapabilityDenied("无法核实服务身份或连接凭据。") from None
-    return cap.response(reply)
+    return cap.response(reply, action=action, operation_id=args.get("operation_id"))

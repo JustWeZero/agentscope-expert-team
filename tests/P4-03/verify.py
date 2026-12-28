@@ -116,6 +116,53 @@ async def verify(db, scope, other, member, peer, jobs):
         await call()
     assert admitted == ["submit"] * 3 and len(calls(peer)) == 3 and not calls(jobs)
     record("G05-06", disabled="denied", new_requests=0, job_requests=0)
+    await verify_jobs(job, jobs, call)
+
+
+async def verify_jobs(job, service, call):
+    operation = "local-job-1"
+    args = {"quantity": 2}
+    before = len(service.events())
+    assert job.prepare(args, operation_id=operation) == (
+        "transfer", {"quantity": 2, "operation_id": operation}
+    )
+    with pytest.raises(MissingFields) as missing:
+        job.prepare({}, operation_id=operation)
+    assert missing.value.fields == ("quantity",)
+    with pytest.raises(CapabilityDenied):
+        job.prepare({"quantity": 0}, operation_id=operation)
+    assert len(service.events()) == before
+    record("X40-prepare", simulated="local", missing=["quantity"], network_requests=0)
+
+    async def execute(payload, action, op=operation):
+        return await call(payload, action=action, target=job.ref, operation_id=op)
+
+    for action in ("submit", "query"):
+        for op in (None, "", " ", 1):
+            with pytest.raises(CapabilityDenied):
+                await execute(args if action == "submit" else {}, action, op)
+        with pytest.raises(CapabilityDenied):
+            await execute({"operation_id": operation}, action)
+    for action in ("query", "read", "stop"):
+        with pytest.raises(CapabilityDenied):
+            await execute(args if action == "query" else {}, action)
+    assert len(service.events()) == before
+
+    receipt = await execute(args, "submit")
+    assert receipt["state"] == "accepted" and receipt["operation_id"] == operation
+    service.complete(operation)
+    status = await execute({}, "query")
+    assert status == receipt | {"state": "succeeded"}
+    for fault in ("unknown", "mismatch"):
+        service.fault(fault)
+        with pytest.raises(ResultUnknown):
+            await execute({}, "query")
+    events = calls(service)
+    assert [e["tool"] for e in events] == ["transfer", "status", "status", "status"]
+    assert events[0]["arguments"] == {"quantity": 2, "operation_id": operation}
+    assert all(e["arguments"] == {"operation_id": operation} for e in events[1:])
+    assert sum(e["posted"] for e in events) == 1
+    record("X40-query", requests=events, rejected_receipts=["unknown", "mismatch"], writes=1)
 
 
 def run():

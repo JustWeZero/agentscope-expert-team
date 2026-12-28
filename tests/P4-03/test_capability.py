@@ -74,3 +74,26 @@ def test_result_must_match_the_bound_schema(cap):
         cap.response(reply(12, True))
     with pytest.raises(ResultUnknown):
         cap.response(reply("12"))
+
+
+def test_query_uses_its_own_result_contract_and_requires_the_original_number(cap):
+    cap.operations["query"] = "status"
+    cap.report["tools"]["status"] = dict(
+        read_only=True,
+        parameters=dict(type="object", properties=dict(operation_id={"type": "string"}), required=["operation_id"]),
+        result=dict(type="object", properties=dict(state={"type": "string"}), required=["state"]),
+    )
+    reply = types.CallToolResult(content=[], structuredContent={"state": "accepted", "operation_id": "1"})
+    assert cap.response(reply, action="query", operation_id="1")["state"] == "accepted"
+    with pytest.raises(ResultUnknown):
+        cap.response(reply, action="query")
+    with pytest.raises(ResultUnknown):
+        cap.response(reply, action="query", operation_id="2")
+    with pytest.raises(ResultUnknown):
+        cap.response(reply)
+
+
+def test_write_without_a_declared_operation_number_is_blocked(cap):
+    cap.report["tools"][cap.tool]["read_only"] = False
+    with pytest.raises(CapabilityDenied):
+        cap.prepare({"date": "2026-12-01"}, operation_id="server")
