@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from uuid import NAMESPACE_URL, uuid5
 
 from fastapi import APIRouter, Request
+from pydantic import TypeAdapter
 
 from app.connectors import capabilities, catalog, security
 from app.identity import Rejected
@@ -120,8 +121,20 @@ async def _lookup(auth, scope, trace, operation_id, authorize):
     return state, receipt
 
 
-def routes(connect, authenticate):
-    router = APIRouter(prefix="/api/v1/tasks/{root_id}/operations/{operation_id}")
+def routes(connect, authenticate, *, trial=False):
+    prefix = "/api/v1/trials/{trial_id}" if trial else "/api/v1"
+    router = APIRouter(prefix=prefix + "/tasks/{root_id}/operations/{operation_id}")
+
+    @contextmanager
+    def domain(request, db, scope):
+        with scoped(db, scope):
+            if trial:
+                try:
+                    trial_id = TypeAdapter(Id).validate_python(request.path_params["trial_id"])
+                except ValueError:
+                    raise Rejected(422, "invalid_input", "请检查试跑标识。") from None
+                db.execute("SELECT set_config('app.trial_id',%s,true)", (trial_id,))
+            yield
 
     @contextmanager
     def access(request):
@@ -136,7 +149,7 @@ def routes(connect, authenticate):
 
     @router.get("/context")
     def context(request: Request, root_id: Id, operation_id: Id):
-        with access(request) as (db, _, scope), scoped(db, scope):
+        with access(request) as (db, _, scope), domain(request, db, scope):
             key = (scope.scope_id, int(root_id), int(operation_id))
             reconcile.status(db, *key)
             trace = _trace(db, *key)
@@ -146,13 +159,13 @@ def routes(connect, authenticate):
     async def verify(request: Request, root_id: Id, operation_id: Id, body: Check) -> Verification:
         with access(request) as (db, auth, scope):
             key = (scope.scope_id, int(root_id), int(operation_id))
-            with scoped(db, scope):
+            with domain(request, db, scope):
                 trace = _pending(db, key, body.revision_no)
 
             def authorize():
                 if authenticate(auth, request).scope != scope:
                     raise Rejected(403, "forbidden", "当前账号或空间已变更。")
-                with scoped(db, scope):
+                with domain(request, db, scope):
                     if _pending(db, key, body.revision_no) != trace:
                         raise Rejected(409, "stale_revision", "原操作关联已变化，请重新核对。")
 
@@ -163,7 +176,7 @@ def routes(connect, authenticate):
                                "无法验证原身份、凭据或工具。请在原连接重新检测同一主体，或联系原服务核实。") from None
             except (capabilities.ToolFailed, capabilities.ResultUnknown):
                 raise Rejected(409, "unconfirmed", "原服务未确认结果，已保留原记录。请勿重复提交。") from None
-            with scoped(db, scope):
+            with domain(request, db, scope):
                 db.execute("SELECT observe_mcp_operation(%s,%s,%s,%s,%s,%s)", (*key, body.revision_no, state, receipt))
                 return reconcile.status(db, *key)
 
