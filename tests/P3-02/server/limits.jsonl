@@ -1,10 +1,10 @@
-{"case": "readonly_command", "utc": "2026-12-27T20:42:37.372148+00:00", "sha256": true, "sort": false}
-{"case": "schema", "utc": "2026-12-27T20:42:46.680620+00:00", "last": "0052_permissions.sql", "count": 52}
+{"case": "readonly_command", "utc": "2026-12-28T07:20:29.714377+00:00", "sha256": true, "sort": false}
+{"case": "schema", "utc": "2026-12-28T07:20:40.011824+00:00", "last": "0055_supervisor.sql", "count": 55}
 {"case": "verified", "protocol": "chat", "images": true, "posts": 2}
-{"case": "preview", "utc": "2026-12-27T20:42:58.192552+00:00", "native": true, "model_posts": 0, "writes": 0}
-{"case": "readonly_trial", "utc": "2026-12-27T20:43:00.892723+00:00", "continuation_widen": 409, "writes": 0, "questions": 0}
-{"case": "readonly_browser", "utc": "2026-12-27T20:43:06.929921+00:00", "tools": ["calculate"], "writes": 0, "pending": 0, "page_errors": 0}
-{"case": "direct", "utc": "2026-12-27T20:43:20.106658+00:00", "switched_fingerprint_409": 2, "calculation": 36, "authorized_writes": 1, "pending": 0}
-{"case": "supervisor", "utc": "2026-12-27T20:43:21.694373+00:00", "readonly_writes": 0, "candidates": 1}
-{"case": "membership_revoked", "utc": "2026-12-27T20:43:25.935865+00:00", "after_disclosure": true, "writes": 0}
-{"case": "PASS", "utc": "2026-12-27T20:43:25.935865+00:00"}
+{"case": "preview", "utc": "2026-12-28T07:20:45.831443+00:00", "native": true, "model_posts": 0, "writes": 0}
+{"case": "readonly_trial", "utc": "2026-12-28T07:20:47.883063+00:00", "continuation_widen": 409, "writes": 0, "questions": 0}
+{"case": "readonly_browser", "utc": "2026-12-28T07:20:52.442779+00:00", "tools": ["calculate"], "writes": 0, "pending": 0, "page_errors": 0}
+{"case": "direct", "utc": "2026-12-28T07:20:58.034083+00:00", "switched_fingerprint_409": 2, "calculation": 36, "authorized_writes": 1, "pending": 0}
+{"case": "supervisor", "utc": "2026-12-28T07:20:58.824729+00:00", "readonly_writes": 0, "candidates": 1}
+{"case": "membership_revoked", "utc": "2026-12-28T07:21:00.292063+00:00", "after_disclosure": true, "writes": 0}
+{"case": "PASS", "utc": "2026-12-28T07:21:00.292063+00:00"}
