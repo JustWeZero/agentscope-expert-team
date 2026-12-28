@@ -581,7 +581,7 @@ onBeforeUnmount(() => {
         @select="emit('select', $event)" @expired="clearAccess" />
       <KeyManager :space="space" :request="request" :disabled="!!pending" @expired="clearAccess" />
       <VariableManager :user="user" :request="request" :disabled="!!pending" @expired="clearAccess" />
-      <CapabilityManager :request="request" :disabled="!!pending" @expired="clearAccess" />
+      <CapabilityManager :space="space" :request="request" :disabled="!!pending" @expired="clearAccess" />
       <RegistrationManager v-if="['owner', 'admin'].includes(user.role)" :request="request"
         :disabled="!!pending" @expired="clearAccess" />
       <Workspace :user="user" :pending="pending" @select="emit('select', $event)" @logout="emit('logout')" />

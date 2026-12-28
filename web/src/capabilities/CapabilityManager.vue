@@ -1,15 +1,19 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
-import { FileJson, FileArchive, Package, RefreshCw, Search, Server, X } from 'lucide-vue-next'
+import { BookOpen, FileJson, FileArchive, Github, Package, RefreshCw, Search, Server, Upload, X } from 'lucide-vue-next'
 import McpConfig from './McpConfig.vue'
 import { endpointError } from './mcpConfig'
 import ToolPicker from './ToolPicker.vue'
+import SkillImport from './SkillImport.vue'
+import { zipContent } from './SkillZip.js'
 
-const props = defineProps({ request: Function, disabled: Boolean })
+const props = defineProps({ space: Object, request: Function, disabled: Boolean })
 const emit = defineEmits(['expired'])
 const base = 'settings/capabilities'
 const dialog = ref()
 const packages = ref(null)
+const shared = computed(() => props.space?.kind === 'public')
+const owned = computed(() => packages.value?.filter(item => item.can_manage !== false) || [])
 const query = ref('')
 const view = ref('installed')
 const refreshing = ref(null)
@@ -24,11 +28,13 @@ const error = ref('')
 const notice = ref('')
 const visible = computed(() => {
   const term = query.value.trim().toLowerCase()
+  if (!term) return packages.value
+  const matches = value => value?.toLowerCase().includes(term)
   return packages.value.filter(item =>
-    [item.name, item.endpoint, ...item.tools.map(t => t.name), ...item.skills.map(s => s.name)]
-      .some(value => value?.toLowerCase().includes(term)))
+    [item.name, item.endpoint, item.owner_id, item.skill_source?.repository].some(matches) ||
+    [...item.tools, ...item.skills].some(entry => matches(entry.name) || matches(entry.description)))
 })
-const duplicate = computed(() => !refreshing.value && packages.value?.some(item =>
+const duplicate = computed(() => !refreshing.value && owned.value.some(item =>
   item.name === (view.value === 'bundle' ? preview.value?.name : label.value.trim())))
 const included = computed(() => preview.value?.tools.filter(tool => tool.include) || [])
 
@@ -64,7 +70,7 @@ async function run(work) {
       packages.value = null
     }
     if (e.code === 'source_changed') preview.value = null
-    error.value = e.message || '暂时无法处理能力包。'
+    error.value = e.name === 'TimeoutError' ? '请求超时，请重新加载列表确认安装状态。' : e.message || '暂时无法处理能力包。'
     await nextTick()
     dialog.value?.scrollTo(0, 0)
   } finally {
@@ -92,21 +98,18 @@ function switchSource(next) {
   if (next !== view.value) reset(next, refreshing.value)
 }
 
-async function content() {
-  if (!file.value || file.value.size > 256 * 1024) throw new Error('请选择不超过 256 KiB 的离线能力包。')
-  const bytes = new Uint8Array(await file.value.arrayBuffer())
-  let raw = ''
-  for (let offset = 0; offset < bytes.length; offset += 8192) {
-    raw += String.fromCharCode(...bytes.subarray(offset, offset + 8192))
-  }
-  return btoa(raw)
+async function skillInstalled(item) {
+  reset('installed')
+  notice.value = '已安装并发布 Skill “' + item.name + '”。可在智能体中心选用。'
+  packages.value = null
+  await load()
 }
 
 function inspectSource() {
   preview.value = null
   run(async () => {
     if (view.value === 'bundle') {
-      preview.value = await props.request(base + '/preview/bundle', { content: await content() })
+      preview.value = await props.request(base + '/preview/bundle', { content: await zipContent(file.value, 256) })
       return
     }
     const address = endpoint.value.trim()
@@ -139,7 +142,7 @@ function install() {
   run(async () => {
     const { fingerprint } = preview.value
     const body = view.value === 'bundle'
-      ? { content: await content(), fingerprint }
+      ? { content: await zipContent(file.value, 256), fingerprint }
       : {
         name: label.value.trim(), endpoint: endpoint.value.trim(), fingerprint,
         credential_variable: credentialNames.value[origin.value]?.trim() || null,
@@ -197,6 +200,8 @@ function remove(item) {
         <h2 id="packages-title">个人能力包</h2>
         <button type="button" aria-label="关闭能力包" :disabled="pending" @click="dialog.close()"><X /></button>
       </header>
+      <p class="scope">{{ shared ? '公共空间 · 发布的 Skill 和 MCP 服务可供本空间所有成员使用。'
+        : (space?.kind === 'personal' ? '个人空间' : '当前空间') + ' · 仅自己可用。' }}</p>
       <p v-if="error" role="alert" class="error">{{ error }}</p>
       <p v-if="notice" role="status" class="success">{{ notice }}</p>
       <template v-if="!packages">
@@ -209,50 +214,82 @@ function remove(item) {
           <button :disabled="pending" @click="reset('installed')">取消刷新</button>
         </div>
         <nav aria-label="能力包管理">
-          <button v-if="!refreshing" :aria-pressed="view === 'installed'" :disabled="pending" @click="switchSource('installed')">
-            <Package />已安装 {{ packages.length }}
-          </button>
+          <template v-if="!refreshing">
+            <button :aria-pressed="view === 'installed'" :disabled="pending" @click="switchSource('installed')">
+              <Package />已安装 {{ packages.length }}
+            </button>
+            <button :aria-pressed="view === 'repository'" :disabled="pending" @click="switchSource('repository')">
+              <Github />仓库
+            </button>
+            <button :aria-pressed="view === 'zip'" :disabled="pending" @click="switchSource('zip')">
+              <Upload />从 ZIP 安装
+            </button>
+          </template>
+          <button :aria-pressed="view === 'remote' || view === 'json'" :disabled="pending"
+            @click="switchSource('remote')"><Server />MCP 服务</button>
           <button :aria-pressed="view === 'bundle'" :disabled="pending" @click="switchSource('bundle')">
             <FileArchive />离线包
           </button>
-          <button :aria-pressed="view === 'remote' || view === 'json'" :disabled="pending"
-            @click="switchSource('remote')"><Server />MCP 服务</button>
         </nav>
+        <p v-if="!packages.length && ['installed', 'bundle'].includes(view)" class="empty">
+          还没有可用的 Skill 或 MCP 服务。可从 GitHub 仓库或 ZIP 文件安装 Skill。
+        </p>
         <section v-if="view === 'installed'" aria-label="已安装能力包">
           <div v-if="packages.length" class="search">
-            <Search /><input v-model="query" type="search" aria-label="搜索能力包" placeholder="搜索包名称、地址、工具或技能" />
+            <Search /><input v-model="query" type="search" aria-label="搜索能力包" placeholder="搜索 Skill、说明、MCP 工具或安装者" />
           </div>
-          <p v-if="!packages.length" class="empty">尚未安装能力包。选择离线包或 MCP 服务开始导入。</p>
-          <p v-else-if="!visible.length" class="empty">未找到匹配的能力包。</p>
+          <p v-if="packages.length && !visible.length" class="empty">未找到匹配的能力包。</p>
           <ul v-else>
             <li v-for="item in visible" :key="item.package_id">
               <div class="heading">
-                <component :is="item.endpoint ? Server : FileArchive" />
+                <component :is="item.endpoint ? Server : BookOpen" />
                 <strong>{{ item.name }}</strong>
                 <span class="badge" :class="{ off: !item.enabled, draft: item.enabled && !item.active_version }">
                   {{ item.enabled ? (item.active_version ? '版本 ' + item.active_version : '待发布') : '已停用' }}
                 </span>
               </div>
-              <p class="sub">{{ item.endpoint || '离线包' }}</p>
-              <details>
-                <summary>{{ item.tools.length }} 个工具 · {{ item.skills.length }} 项技能</summary>
-                <p v-for="entry in [...item.tools, ...item.skills]" :key="entry.fingerprint">
+              <p class="sub">
+                {{ item.can_manage === false ? '成员 #' + item.owner_id + ' 发布' : '我安装的' }}
+                <span v-if="item.shared" class="shared"> · 空间共享</span>
+                <span v-if="item.endpoint"> · {{ item.endpoint }}</span>
+                <span v-else-if="item.skill_source === 'zip'"> · Skill ZIP</span>
+                <span v-else-if="item.skill_source" :title="item.skill_source.path">
+                  · GitHub · {{ item.skill_source.repository }} @ {{ item.skill_source.commit.slice(0, 8) }}
+                </span>
+                <span v-else> · 离线包</span>
+              </p>
+              <div v-for="skill in item.skills" :key="skill.fingerprint" class="skill">
+                <strong v-if="!item.skill_source">{{ skill.name }}</strong>
+                <span>Skill · {{ skill.load === 'lazy' ? '按需' : '预加载' }}</span>
+                <p>{{ skill.description }}</p>
+              </div>
+              <details v-if="item.tools.length">
+                <summary>{{ item.tools.length }} 个 MCP 工具</summary>
+                <p v-for="entry in item.tools" :key="entry.fingerprint">
                   <strong>{{ entry.name }}</strong> · {{ entry.load === 'lazy' ? '按需' : '预加载' }}
                   <span v-if="entry.fields"> · 返回字段 {{ entry.fields.join('、') || '无' }}</span>
                   <span class="sub">{{ entry.description }}</span>
                 </p>
               </details>
-              <div class="actions">
+              <div v-if="item.can_manage !== false" class="actions">
                 <button v-if="item.enabled && !item.active_version" class="solid" :disabled="pending" @click="publish(item)">发布</button>
                 <button :disabled="pending" @click="toggle(item)">{{ item.enabled ? '停用' : '启用' }}</button>
-                <button :disabled="pending" @click="reset(item.endpoint && !item.skills.length ? 'remote' : 'bundle', item)">
+                <button v-if="!item.skill_source" :disabled="pending"
+                  @click="reset(item.endpoint && !item.skills.length ? 'remote' : 'bundle', item)">
                   <RefreshCw />刷新
                 </button>
                 <button class="danger" :disabled="pending" @click="remove(item)">移除</button>
               </div>
+              <template v-else>
+                <p class="sub">可在智能体中心选用，由安装者管理。</p>
+                <p v-if="item.requires_credential" class="sub">使用前请向发布者确认变量名，并配置自己的主机授权。</p>
+              </template>
             </li>
           </ul>
         </section>
+        <SkillImport v-else-if="view === 'repository' || view === 'zip'" :key="view" :zip="view === 'zip'"
+          :request="request" :run="run" :after-install="skillInstalled" :disabled="pending"
+          :packages="owned" :shared="shared" @edit="error = ''" />
         <section v-else aria-label="导入能力包">
           <div v-if="view !== 'bundle'" class="method">
             <strong>{{ view === 'json' ? '从配置导入' : 'Streamable HTTP' }}</strong>
@@ -263,7 +300,7 @@ function remove(item) {
           <p v-if="view === 'remote' && refreshing?.skills.length" class="error" role="alert">
             使用 MCP 服务刷新会替换原包中的技能。要保留技能，请选择离线包。
           </p>
-          <McpConfig v-if="view === 'json'" :packages="packages" :disabled="pending" @choose="choose" />
+          <McpConfig v-if="view === 'json'" :packages="owned" :disabled="pending" @choose="choose" />
           <template v-else>
             <form @submit.prevent="preview ? install() : inspectSource()">
               <template v-if="view === 'bundle'">
@@ -271,7 +308,7 @@ function remove(item) {
                   <input type="file" accept=".zip,application/zip" required :disabled="pending"
                     @change="file = $event.target.files[0]; preview = null; error = ''" />
                 </label>
-                <p class="sub">选择不超过 256 KiB 的离线能力包，预览后再安装。</p>
+                <p class="sub">选择包含 manifest.json 的离线能力包，最大 256 KiB。</p>
               </template>
               <template v-else>
                 <label>已登记的 MCP 地址
@@ -342,12 +379,18 @@ button:disabled { cursor: default; opacity: .55; }
 .danger { color: #a63227; margin-left: auto; }
 .danger:enabled:hover { color: #902619; background: #fff1ed; }
 .success { margin-top: 10px; color: var(--accent); }
+.scope { font-size: 13px; color: var(--secondary); margin-top: 4px; }
+.shared { color: var(--accent); }
+.skill { margin-top: 10px; padding: 10px 12px; background: #f4f8f7; border-radius: 8px; }
+.skill span { color: var(--accent); font-size: 13px; }
+.skill strong { margin-right: 8px; }
+.skill p { margin-top: 3px; white-space: pre-line; }
 nav, .refresh { margin: 16px 0; }
 nav { background: #edf5f2; padding: 4px; border-radius: 10px; gap: 4px; }
-nav button { flex: 1; min-height: 32px; color: var(--secondary); white-space: nowrap; }
+nav button { flex: 1 0 auto; min-height: 32px; padding-inline: 8px; color: var(--secondary); white-space: nowrap; }
 nav button[aria-pressed=true] { color: var(--accent); background: white; font-weight: 600; box-shadow: 0 1px 4px #15343b1a; }
 section { max-width: none; }
-.empty { text-align: center; padding: 24px 0; color: var(--secondary); }
+.empty { text-align: center; padding: 12px 0 20px; color: var(--secondary); }
 .search { position: relative; color: var(--secondary); }
 .search svg { position: absolute; left: 12px; top: 11px; }
 .search input { padding-left: 36px; }
@@ -387,6 +430,11 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px #06756418; }
 input:disabled { color: var(--secondary); background: #f3f7f6; }
 input[type=file] { height: auto; padding: 12px; border-style: dashed; background: #f7fbfa; }
 input::file-selector-button { border: 1px solid var(--border); border-radius: 7px; padding: 7px 12px; background: white; color: var(--accent); margin-right: 10px; cursor: pointer; }
+@media (max-width: 620px) {
+  nav { flex-wrap: wrap; }
+  nav button { flex-basis: 30%; }
+  nav button:nth-child(n+4) { flex-basis: 40%; }
+}
 @media (max-width: 480px) {
   dialog { padding: 16px; }
   nav button { padding-inline: 3px; font-size: 13px; }
