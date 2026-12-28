@@ -156,10 +156,11 @@ class Model(Gateway):
 def guarded(token, authentication):
     def wrap(app):
         async def secure(scope, receive, send):
+            expected = authentication.get("token", token)
             if (
                 scope["type"] == "http"
                 and authentication["required"]
-                and dict(scope["headers"]).get(b"authorization") != ("Bearer " + token).encode()
+                and dict(scope["headers"]).get(b"authorization") != ("Bearer " + expected).encode()
             ):
                 await send({"type": "http.response.start", "status": 401, "headers": []})
                 await send({"type": "http.response.body", "body": b""})
@@ -186,6 +187,35 @@ def bundle(load="lazy"):
     return {"content": base64.b64encode(data.getvalue()).decode()}
 
 
+def agent_refs(client):
+    options = check(client.get("agents"), 200).json()["options"]
+    return (
+        [ToolRef.model_validate(t["ref"]) for t in options["tools"] if "package_id" in t["ref"]],
+        [SkillRef.model_validate(s["ref"]) for s in options["skills"]],
+    )
+
+
+def check_unavailable(runner, scope, tool, skill):
+    with scoped(runner, scope):
+        assert capabilities.catalog(runner, scope, (tool,), (skill,)) == {"tools": [], "skills": []}
+        with pytest.raises(capabilities.CapabilityDenied):
+            capabilities.definition(runner, scope, tool)
+        with pytest.raises(capabilities.CapabilityDenied):
+            capabilities.skill(runner, scope, skill)
+
+
+def expert(db, publisher, scope, remote, tool, skill):
+    route = Connection(
+        scope, uuid4(), "fixture", "synthetic", "controlled",
+        remote.removesuffix("/mcp") + "/v1/chat/completions", uuid4(),
+    )
+    broker = Broker("controlled", [(route, SecretStr("fixture-only"))])
+    release = publish(db, publisher, broker, route, context_limit=4096)
+    with scoped(db, scope):
+        capabilities.bind_expert(db, scope, release.resource_id, release.version, (tool,), (skill,))
+    return broker, release
+
+
 def run(*, lazy=False, drift=False):
     calls, token = [], secrets.token_hex(20)
     authentication = {"required": False}
@@ -204,7 +234,7 @@ def run(*, lazy=False, drift=False):
         root = check(owner.post("auth/setup", json=credentials("owner") | {"setup_key": key}), 201).json()
         account = check(member.post("auth/register", json=credentials("member")), 201).json()
         other = check(peer.post("auth/register", json=credentials("peer")), 201).json()
-        scope, publisher, stranger = (actor_scope(db, identity) for identity in (account, root, other))
+        scope, publisher, consumer = (actor_scope(db, identity) for identity in (account, root, other))
         db.execute("INSERT INTO queue_policy VALUES (1,%s,true,20,20,'sandbox')", (scope.workspace_id,))
         check(member.post("settings/variables", json={
             "name": "MCP_TOKEN", "scope": "personal", "value": token,
@@ -218,10 +248,9 @@ def run(*, lazy=False, drift=False):
             "selected": [{"name": "lookup", "load": "lazy" if lazy else "preload", "fields": ["status", "number"]}],
         }), 201).json()
         ref_path = URL + "/" + candidate["package_id"]
+        assert check(peer.get(URL), 200).json()["packages"] == []
         published = check(member.post(ref_path + "/publish", json={"revision": 1}), 200).json()
         assert published["active_version"] == 1
-        check(peer.post(ref_path + "/publish", json={"revision": 1}), 404)
-        assert check(peer.get(URL), 200).json()["packages"] == []
         tool = ToolRef(
             package_id=published["package_id"], version=1, name="lookup",
             fingerprint=published["tools"][0]["fingerprint"],
@@ -233,6 +262,7 @@ def run(*, lazy=False, drift=False):
         installed = check(member.post(URL + "/bundle", json=offline | {
             "fingerprint": skill_preview["fingerprint"],
         }), 201).json()
+        assert [p["package_id"] for p in check(peer.get(URL), 200).json()["packages"]] == [tool.package_id]
         independent = check(peer.post(URL + "/bundle", json=offline | {
             "fingerprint": skill_preview["fingerprint"],
         }), 201).json()
@@ -246,14 +276,42 @@ def run(*, lazy=False, drift=False):
             fingerprint=skill_package["skills"][0]["fingerprint"],
         )
 
-        route = Connection(
-            scope, uuid4(), "fixture", "synthetic", "controlled",
-            remote.removesuffix("/mcp") + "/v1/chat/completions", uuid4(),
-        )
-        broker = Broker("controlled", [(route, SecretStr("fixture-only"))])
-        release = publish(db, publisher, broker, route, context_limit=4096)
+        assert agent_refs(peer) == ([], [skill])
+        inventory = check(peer.get(URL), 200)
+        assert token not in inventory.text and "MCP_TOKEN" not in inventory.text
+        assert "Private fixture instructions" not in inventory.text
+        packages = {p["package_id"]: p for p in inventory.json()["packages"]}
+        assert packages.keys() == {tool.package_id, skill.package_id, independent["package_id"]}
+        assert packages[independent["package_id"]]["can_manage"] is True
+        for ref in (tool, skill):
+            package = packages[ref.package_id]
+            assert package["shared"] is True and package["can_manage"] is False
+            assert package["owner_id"] == str(scope.principal_id)
+            assert package["active_version"] == ref.version
+            path = URL + "/" + ref.package_id
+            revision = {"revision": package["revision"]}
+            check(peer.post(path + "/publish", json=revision), 404)
+            check(peer.patch(path, json=revision | {"enabled": False}), 404)
+            check(peer.delete(path, params=revision), 404)
+
+        peer_token = secrets.token_hex(20)
+        check(peer.post("settings/variables", json={
+            "name": "MCP_TOKEN", "scope": "personal", "value": peer_token,
+            "grants": [{"workspace_id": other["workspace_id"], "host": "127.0.0.1"}],
+        }), 201)
+        assert agent_refs(peer) == ([tool], [skill])
+        personal = next(w for w in other["workspaces"] if w["kind"] == "personal")
+        private = check(peer.post("auth/workspace", json={"workspace_id": personal["workspace_id"]}), 200).json()
+        assert private["principal_id"] == other["principal_id"]
+        assert check(peer.get(URL), 200).json()["packages"] == []
+        assert agent_refs(peer) == ([], [])
+        check_unavailable(runner, actor_scope(db, private), tool, skill)
+        check(peer.post("auth/workspace", json={"workspace_id": other["workspace_id"]}), 200)
+        assert agent_refs(peer) == ([tool], [skill])
+
+        broker, release = expert(db, publisher, scope, remote, tool, skill)
         with scoped(db, scope):
-            capabilities.bind_expert(db, scope, release.resource_id, release.version, (tool,), (skill,))
+            source = capabilities.definition(db, scope, tool).source_id
             samples = []
             for _ in range(5):
                 begin = perf_counter()
@@ -263,8 +321,10 @@ def run(*, lazy=False, drift=False):
             assert ("definition" in listing["tools"][0]) == (not lazy)
             assert ("text" in listing["skills"][0]) == (not lazy)
             assert capabilities.skill(db, scope, skill).text == "Private fixture instructions"
-        with scoped(runner, stranger), pytest.raises(capabilities.CapabilityDenied):
-            capabilities.definition(runner, stranger, tool)
+        with scoped(runner, consumer):
+            assert capabilities.catalog(runner, consumer, (tool,), (skill,)) == listing
+            assert capabilities.definition(runner, consumer, tool).source_id != source
+            assert capabilities.skill(runner, consumer, skill).text == "Private fixture instructions"
 
         authentication["required"] = True
         authentication["changed"] = drift
@@ -276,8 +336,10 @@ def run(*, lazy=False, drift=False):
             assert not calls
             if lazy:
                 assert outcome == "tool_denied", outcome
-            assert db.execute("SELECT drifted FROM capability_release WHERE package_id=%s",
-                              (published["package_id"],)).fetchone() == (True,)
+            assert db.execute("SELECT drifted FROM capability_release WHERE scope_id=%s AND package_id=%s",
+                              (scope.scope_id, tool.package_id)).fetchone() == (True,)
+            with scoped(runner, consumer), pytest.raises(capabilities.CapabilityDenied):
+                capabilities.definition(runner, consumer, tool)
             # A lazy invocation records the local inventory and two inspections.
             # None may be a dispatch to the changed remote tool.
             controls = db.execute(
@@ -305,19 +367,49 @@ def run(*, lazy=False, drift=False):
         record("runner", actual_mcp_calls=len(calls), corrected_input=not lazy,
                discovery=lazy, private_fields_hidden=True)
 
+        authentication["token"] = peer_token
+        peer_broker, peer_release = expert(db, publisher, consumer, remote, tool, skill)
+        _, ticket = fixture["leases"]["start"](db, db, db, consumer, peer_release)
+        with agent_process(db, ticket) as guest:
+            model = Model(peer_broker, lazy)
+            outcome = asyncio.run(execute(guest, runner, model, Objects(), ticket))
+        assert outcome == "done" and calls == ["fixture", "fixture"], outcome
+        receipt = model.inputs[-1].exchanges[-1]["content"]
+        assert "X08-LOCAL" in receipt and peer_token not in receipt and token not in receipt
+        record("shared", peer_mcp_calls=1, peer_credential=True, personal_space="denied")
+
         check(member.patch(ref_path, json={"revision": 2, "enabled": False}), 200)
-        with scoped(runner, scope):
-            assert capabilities.catalog(runner, scope, (tool,)) == {"tools": [], "skills": []}
-            with pytest.raises(capabilities.CapabilityDenied):
-                capabilities.definition(runner, scope, tool)
-        assert calls == ["fixture"]
+        with scoped(runner, consumer), pytest.raises(capabilities.CapabilityDenied):
+            capabilities.definition(runner, consumer, tool)
+        assert agent_refs(peer) == ([], [skill])
         check(member.patch(URL + "/" + installed["package_id"],
                            json={"revision": 2, "enabled": False}), 200)
         from contracts.models import Blocked
 
-        with scoped(runner, scope), pytest.raises(Blocked, match="binding_revoked"):
-            capabilities.with_preloaded_skills(runner, scope, release)
+        for actor, pinned in ((scope, release), (consumer, peer_release)):
+            check_unavailable(runner, actor, tool, skill)
+            with scoped(runner, actor), pytest.raises(Blocked, match="binding_revoked"):
+                capabilities.with_preloaded_skills(runner, actor, pinned)
+        assert agent_refs(peer) == ([], [])
+        assert [p["package_id"] for p in check(peer.get(URL), 200).json()["packages"]] == [independent["package_id"]]
+        assert calls == ["fixture", "fixture"]
         record("revoked", additional_calls=0)
+        enabled = check(member.patch(ref_path, json={"revision": 3, "enabled": True}), 200).json()
+        republished = check(member.post(ref_path + "/publish", json={"revision": enabled["revision"]}), 200).json()
+        current = tool.model_copy(update={"version": republished["active_version"]})
+        assert current.version == 2 and agent_refs(peer) == ([current], [])
+        db.execute(
+            "UPDATE capability_release SET drifted=true WHERE (scope_id,package_id,version)=(%s,%s,%s)",
+            (scope.scope_id, int(tool.package_id), tool.version),
+        )
+        with scoped(runner, consumer):
+            assert capabilities.definition(runner, consumer, current).ref == current
+            with pytest.raises(capabilities.CapabilityDenied):
+                capabilities.definition(runner, consumer, tool)
+        db.execute("UPDATE membership SET enabled=false WHERE scope_id=%s", (scope.scope_id,))
+        check_unavailable(runner, consumer, current, skill)
+        assert agent_refs(peer) == ([], [])
+        record("version_isolation", late_drift=tool.version, active=current.version, inactive_publisher="denied")
     record("PASS")
 
 

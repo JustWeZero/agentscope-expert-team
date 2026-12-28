@@ -203,6 +203,7 @@ def _grants(db, user):
 
 
 def _packages(db, user, result):
+    db.execute("SELECT sync_public_capabilities()")
     active = {
         (package, version, name, fingerprint): ResourceRef(
             origin="personal", id=str(source), version=revision
@@ -212,15 +213,16 @@ def _packages(db, user, result):
         )
     }
     rows = db.execute(
-        """SELECT r.package_id,r.version,r.manifest
+        """SELECT r.package_id,r.version,r.manifest,p.publisher_scope_id
            FROM capability_package p JOIN capability_release r USING(scope_id,package_id)
            WHERE p.scope_id=%s AND p.enabled AND p.removed_at IS NULL
              AND r.version=p.active_version AND NOT r.drifted ORDER BY r.package_id""",
         (user.scope.scope_id,),
     )
     grants = None
-    for package_id, version, data in rows:
+    for package_id, version, data, publisher in rows:
         package = Manifest.model_validate(data)
+        label_prefix = f"空间共享 · {package.name} #{package_id}" if publisher else package.name
         fields = {"package_id": str(package_id), "version": version}
         for skill in package.skills:
             result.skills.append(
@@ -228,7 +230,7 @@ def _packages(db, user, result):
                     ref=SkillRef(
                         **fields, name=skill.name, fingerprint=skill.fingerprint()
                     ),
-                    label=f"{package.name} · {skill.name}",
+                    label=f"{label_prefix} · {skill.name}",
                     modalities=["文本"],
                 )
             )
@@ -248,7 +250,7 @@ def _packages(db, user, result):
             source = active.get((package_id, version, tool.spec.name, fingerprint))
             if not source:
                 continue
-            label = f"{package.name} · {tool.spec.name}"
+            label = f"{label_prefix} · {tool.spec.name}"
             targets = [f"MCP · {destination.host}"]
             result.connections.append(
                 Option[ResourceRef](

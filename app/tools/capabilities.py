@@ -1,4 +1,4 @@
-"""Personal capability packages, immutable releases and expert pins."""
+"""Workspace capability packages, immutable releases and expert pins."""
 
 from dataclasses import dataclass, replace
 
@@ -53,12 +53,31 @@ _COLUMNS = "package_id,revision,enabled,active_version,draft"
 
 
 def inventory(db: Connection, scope: Scope) -> list[dict]:
+    db.execute("SELECT sync_public_capabilities()")
     rows = db.execute(
-        f"""SELECT {_COLUMNS} FROM capability_package
-            WHERE scope_id=%s AND removed_at IS NULL ORDER BY name,package_id""",
+        """SELECT p.package_id,p.revision,p.enabled,p.active_version,
+                  CASE WHEN p.publisher_scope_id IS NULL THEN p.draft ELSE r.manifest END,
+                  p.publisher_scope_id IS NULL, m.principal_id,
+                  w.kind='public' AND r.version IS NOT NULL AND NOT r.drifted
+           FROM capability_package p
+           JOIN identity_membership m ON m.scope_id=coalesce(p.publisher_scope_id,p.scope_id)
+           JOIN workspace w USING(org_id,workspace_id)
+           LEFT JOIN capability_release r
+             ON (r.scope_id,r.package_id,r.version)=(p.scope_id,p.package_id,p.active_version)
+           WHERE p.scope_id=%s AND p.removed_at IS NULL AND NOT p.space_pin
+             AND (p.publisher_scope_id IS NULL OR
+                  (p.enabled AND m.enabled AND w.kind='public' AND NOT r.drifted))
+           ORDER BY p.name,p.package_id""",
         (scope.scope_id,),
     ).fetchall()
-    return [_metadata(row) for row in rows]
+    items = []
+    for *row, own, owner, shared in rows:
+        item = _metadata(row)
+        if not own:
+            item["requires_credential"] = bool(item["credential_variable"])
+            item["credential_variable"] = None
+        items.append(dict(item, can_manage=own, owner_id=str(owner), shared=shared))
+    return items
 
 
 def install(db: Connection, scope: Scope, manifest: Manifest) -> dict:
@@ -76,7 +95,8 @@ def install(db: Connection, scope: Scope, manifest: Manifest) -> dict:
 def _lock(db: Connection, scope: Scope, package_id: int, revision: int):
     row = db.execute(
         f"""SELECT {_COLUMNS} FROM capability_package
-            WHERE scope_id=%s AND package_id=%s AND removed_at IS NULL FOR UPDATE""",
+            WHERE scope_id=%s AND package_id=%s AND publisher_scope_id IS NULL
+              AND removed_at IS NULL FOR UPDATE""",
         (scope.scope_id, package_id),
     ).fetchone()
     if not row:
