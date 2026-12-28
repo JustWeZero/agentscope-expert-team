@@ -30,10 +30,10 @@ def _source_files(db, sid, root):
     rows = db.execute(
         """
         SELECT DISTINCT w.task_id,w.attempt_no,w.file_id,w.version,f.name
-        FROM work_deliveries w JOIN work_file f USING(scope_id,root_id,file_id)
+        FROM result_files w JOIN work_file f USING(scope_id,root_id,file_id)
         JOIN work_version v ON (v.scope_id,v.root_id,v.file_id,v.version)=
           (w.scope_id,w.root_id,w.file_id,w.version)
-        WHERE w.scope_id=%s AND w.root_id=%s AND w.recipient='model' AND NOT v.conflict
+        WHERE w.scope_id=%s AND w.root_id=%s AND NOT v.conflict
           AND (v.writer_task IS NULL OR EXISTS(
             SELECT FROM work_authors a WHERE (a.scope_id,a.root_id,a.task_id)=(w.scope_id,w.root_id,v.writer_task) AND a.editable))
         ORDER BY w.task_id,w.file_id,w.version""",
