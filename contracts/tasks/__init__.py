@@ -156,8 +156,13 @@ class QuestionKey(Attempt):
     wait_version: Version
 
 
+class QuestionGuideInput(GuideInput, QuestionKey):
+    """Queue guidance without closing the addressed question."""
+
+
 class Question(QuestionKey):
     recipient_id: Id
+    expert: str | None = Field(default=None, exclude_if=lambda value: value is None)
     text: Message
 
 

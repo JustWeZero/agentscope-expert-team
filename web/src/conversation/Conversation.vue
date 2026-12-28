@@ -285,7 +285,7 @@ async function open(root, keep = false, conversation) {
     if (snapshot && !conversation && !pinned.value && !['active', 'waiting'].includes(snapshot.state)) {
       return open(root, keep, snapshot.conversation_id)
     }
-    if (snapshot?.state === 'waiting' || waiting.value) inbox.value?.refresh()
+    if (snapshot?.questions?.length || questions.value.length) inbox.value?.refresh()
     if (snapshot && (!same(selection.value, snapshot.task) || mode.value !== (snapshot.mode || 'chat'))) {
       chat.reset(snapshot.task, snapshot.mode || 'chat')
     }
@@ -341,7 +341,7 @@ function navigate(root, conversation, exact = false) {
 
 async function chooseQuestion(item) {
   const latest = recent.value.find(row => row.conversation_id === item.conversation_id)
-  await navigate(item.root_id, item.conversation_id, !!latest && latest.root_id !== item.root_id)
+  await navigate(item.root_id, item.conversation_id, latest?.root_id !== item.root_id)
   if (task.value?.conversation_id !== item.conversation_id) return
   await nextTick()
   const field = document.getElementById('reply-' + questionId(item))
@@ -350,6 +350,10 @@ async function chooseQuestion(item) {
     error.value = '这个问题已失效，请查看最新的待补充信息。'
     inbox.value?.refresh()
   }
+}
+
+function guideQuestion(body) {
+  return action(body, 'tasks/' + body.root_id + '/guides')
 }
 
 async function action(body, path) {
@@ -379,6 +383,7 @@ async function action(body, path) {
       inbox.value?.refresh()
       await open(receipt.root_id, true)
     }
+    return receipt
   } catch (e) {
     if (id !== generation) return
     if (['unauthenticated', 'forbidden'].includes(e.code)) clearAccess()
@@ -515,7 +520,7 @@ function keydown(event) {
 }
 
 watch(() => [task.value?.progress, task.value?.reasoning, task.value?.answer, task.value?.state,
-  activity.value.at(-1)?.event_id], async () => {
+  activity.value.at(-1)?.event_id, questions.value.map(questionId).join(',')], async () => {
   await nextTick()
   if (!thread.value) return
   if (questions.value.length) thread.value.querySelector('[data-testid="waiting"]')?.scrollIntoView({ block: 'start' })
@@ -642,13 +647,13 @@ onBeforeUnmount(() => {
           :text="task.reasoning" :active="running && !querying && !task.progress" />
         <ToolActivity v-if="activity.length" :key="task.root_id" :turn="task" :request="request" @denied="resultDenied" />
         <p v-if="task.state === 'done'" class="answer" data-testid="answer">{{ task.answer }}</p>
-        <div v-else-if="running">
+        <div v-else-if="running && !questions.length">
           <p v-if="task.progress" class="answer progress" data-testid="progress">{{ task.progress }}</p>
           <p v-if="offline || (!querying && (!task.reasoning || task.progress))" role="status" class="activity">
             <LoaderCircle class="spinner" />{{ offline ? '连接中断，正在恢复…' : task.task.state === 'ready' ? '正在排队…' : task.context?.compressing ? '正在压缩上下文…' : activity.length ? '正在继续回答…' : '正在生成…' }}
           </p>
         </div>
-        <template v-else-if="waiting">
+        <template v-else-if="waiting || questions.length">
           <p role="status" class="activity" data-testid="waiting">
             <template v-if="questions.length">请补充信息，提交后任务会继续。</template>
             <template v-else>
@@ -656,6 +661,7 @@ onBeforeUnmount(() => {
             </template>
           </p>
           <Reply v-for="q in questions" :key="questionId(q)" :question="q" :disabled="!!(locked || pendingReceipt || offline)"
+            :epoch="task.stop_epoch" :guide="task.instance_id ? guideQuestion : undefined"
             @reply="action($event, 'tasks/' + task.root_id + '/replies')" />
         </template>
         <p v-else-if="task.state === 'cancelled'" class="activity" role="status"><CircleStop />已取消生成</p>
@@ -736,7 +742,7 @@ onBeforeUnmount(() => {
           <span v-else-if="sendMode">Enter 发送 · Shift + Enter 换行</span>
           <span v-else>点击按钮发送</span>
           <button v-if="canCancel && !parallel" type="button" class="cancel" data-testid="cancel" :disabled="locked"
-            @click="action(canCancel, 'tasks/' + task.root_id + '/cancel')"><CircleStop />{{ waiting ? '取消任务' : '取消生成' }}</button>
+            @click="action(canCancel, 'tasks/' + task.root_id + '/cancel')"><CircleStop />{{ task.mode === 'supervisor' ? '取消整棵任务树' : waiting ? '取消任务' : '取消生成' }}</button>
           <button v-if="!paused" type="submit" class="send" aria-label="发送消息" data-testid="send"
             :disabled="cannotSend"><ArrowUp /></button>
         </div>

@@ -463,7 +463,7 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
         else [],
         verification=_pending(db, s, root_id) if row["managed"] else [],
         questions=questions(db, s, root_id)
-        if row["managed"] and task.state == "waiting"
+        if row["managed"] and row["state"] in ("active", "waiting")
         else [],
     )
 
@@ -471,7 +471,9 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
 def questions(db, s, root_id=None):
     rows = db.execute(
         """SELECT q.root_id::text,q.revision_no,q.task_id::text,q.attempt_no,
-               q.question_id::text,q.wait_version,q.recipient_id::text,q.text,r.conversation_id::text
+               q.question_id::text,q.wait_version,q.recipient_id::text,q.text,r.conversation_id::text,
+               CASE WHEN EXISTS (SELECT FROM task_edge e
+                   WHERE (e.scope_id,e.target_id,e.kind)=(t.scope_id,t.task_id,'delegate')) THEN b.name END
            FROM question q JOIN task t USING(scope_id,root_id,revision_no,task_id,attempt_no)
            JOIN root_task r USING(scope_id,root_id,revision_no,stop_epoch)
            JOIN resource_version v USING(scope_id,resource_id,version)
@@ -493,10 +495,11 @@ def questions(db, s, root_id=None):
             question_id=qid,
             wait_version=wait,
             recipient_id=pid,
+            expert=expert,
             text=text,
             **({"conversation_id": cid} if root_id is None else {}),
         )
-        for root, revision, task, attempt, qid, wait, pid, text, cid in rows
+        for root, revision, task, attempt, qid, wait, pid, text, cid, expert in rows
     ]
 
 

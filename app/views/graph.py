@@ -4,6 +4,7 @@ from collections import defaultdict
 from hashlib import sha256
 from typing import Literal
 
+from app.goals.revision import lock_tree
 from app.identity import Rejected
 from app.tasks.commands import _cancel_dispatch
 from app.tasks.queries import _details
@@ -314,11 +315,7 @@ def stop(db, sid, root, key, body):
                 409, "idempotency_conflict", "此操作键已经用于另一项停止操作。"
             )
         return _public_stops(db, sid, tid, prior[1])
-    tasks = db.execute(
-        """SELECT task_id,attempt_no,revision_no,stop_epoch,state FROM task
-          WHERE scope_id=%s AND root_id=%s ORDER BY task_id FOR UPDATE""",
-        (sid, root),
-    ).fetchall()
+    tasks = lock_tree(db, sid, root, body.revision_no)
     current = db.execute(
         """SELECT r.state,r.revision_no,r.stop_epoch FROM root_task r
         JOIN conversation c USING(scope_id,conversation_id) WHERE r.scope_id=%s AND r.root_id=%s AND c.trial_id IS NULL
@@ -331,8 +328,8 @@ def stop(db, sid, root, key, body):
     state, rev, epoch = current
     active = {
         t: a
-        for t, a, r, e, status in tasks
-        if (r, e) == (rev, epoch) and status in ACTIVE
+        for t, a, e, status in tasks
+        if e == epoch and status in ACTIVE
     }
     if state not in ("active", "waiting") or (rev, epoch, active.get(tid)) != (
         body.revision_no,

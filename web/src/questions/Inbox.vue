@@ -74,6 +74,7 @@ defineExpose({ clear, refresh })
         <li v-for="q in questions" :key="questionId(q)">
           <button type="button" :disabled="disabled" @click="select(q)">
             <span><small>{{ recent.find(r => r.conversation_id === q.conversation_id)?.title || '返回原对话' }}</small>
+              <strong v-if="q.expert">{{ q.expert }} · #{{ q.task_id }}</strong>
               {{ q.text }}</span>
             <ChevronRight aria-hidden="true" />
           </button>
@@ -100,6 +101,7 @@ ul { padding: 0; overflow: auto; max-height: 60dvh; list-style-type: none; }
 li { border-top: 1px solid #e5eeeb; }
 li button { width: 100%; justify-content: space-between; padding: 12px 8px; text-align: left; font-size: 15px; line-height: 1.55; }
 li span { overflow-wrap: anywhere; min-width: 0; }
+strong { display: block; margin-block: 2px; font-size: 14px; }
 small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #496960; margin-bottom: 4px; }
 @media (max-width: 520px) { .inbox { padding: 6px; font-size: 13px; } .inbox svg { display: none; } }
 </style>
