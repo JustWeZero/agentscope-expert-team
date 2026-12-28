@@ -48,8 +48,11 @@ class Policy:
     read_only: bool = False
     allowed_tools: frozenset[str] | None = None
     delegated: bool = False
+    native_only: bool = False
 
     def permits(self, name: str, *, native=False) -> bool:
+        if self.native_only and not native:
+            return False
         if self.allowed_tools is not None and name not in self.allowed_tools:
             return False
         return not (native and self.read_only) or name in READ_ONLY_NATIVE
@@ -58,7 +61,7 @@ class Policy:
         # The discovery wrapper never grants a capability of its own.
         return (
             tuple(ref for ref in refs if self.permits(ref.name)),
-            skills if self.allowed_tools is None else (),
+            skills if self.allowed_tools is None and not self.native_only else (),
         )
 
 
@@ -85,15 +88,26 @@ def effective(db, msg) -> Policy:
     if row is None:
         raise Blocked("forbidden")
     read_only, names, parent = row
-    if parent is None and db.execute("SELECT to_regclass('supervisor_plan')").fetchone()[0]:
+    allowed = None if names is None else frozenset(names)
+    if parent is not None and db.execute(
+        "SELECT to_regclass('public.task_barrier')"
+    ).fetchone()[0]:
+        from app.tasks.edges import status
+
+        gate = status(db, (int(msg.scope_id), int(msg.task_id), msg.attempt_no))
+        if gate == "waiting":
+            return Policy(True, allowed, delegated=True, native_only=True)
+        if gate != "ready":
+            raise Blocked("forbidden")
+    if parent is None and db.execute(
+        "SELECT to_regclass('public.supervisor_plan')"
+    ).fetchone()[0]:
         if db.execute(
             "SELECT 1 FROM supervisor_plan WHERE (scope_id,task_id)=(%s,%s) AND NOT autonomous",
-            (int(msg.scope_id),int(msg.task_id)),
+            (int(msg.scope_id), int(msg.task_id)),
         ).fetchone():
-            return Policy(True,frozenset())
-    return Policy(
-        read_only, None if names is None else frozenset(names), parent is not None
-    )
+            return Policy(True, frozenset())
+    return Policy(read_only, allowed, parent is not None)
 
 
 def current_plan(turn) -> bool:
