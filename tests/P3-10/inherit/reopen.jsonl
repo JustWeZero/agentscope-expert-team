@@ -1,0 +1,7 @@
+{"case": "schema", "utc": "2026-12-28T08:11:18.111054+00:00", "last": "0066_goal_dependencies.sql", "count": 66}
+{"case": "verified", "protocol": "chat", "images": true, "posts": 2}
+{"case": "reopened", "utc": "2026-12-28T08:12:03.230863+00:00", "repeat_submissions": 3, "created": 1, "same_key_changed_version": 409, "wrong_version": 409, "other_user": 404, "cross_tree": 404, "selected_version": 1, "current_version": 2, "old_unchanged": true, "old_reads": 1, "duplicate_batch_children": 0, "redone": ["甲"], "open_sources": 2}
+{"case": "incomplete", "utc": "2026-12-28T08:12:19.861297+00:00", "variant": "no_file", "repeated": 0, "full_delivery": false}
+{"case": "incomplete", "utc": "2026-12-28T08:12:55.149030+00:00", "variant": "null_output", "repeated": 0, "full_delivery": false}
+{"case": "withdrawn", "utc": "2026-12-28T08:13:15.705933+00:00", "new_request": 409, "previously_accepted": 409, "model_calls": 0, "exposed_refs": 0}
+{"case": "PASS", "utc": "2026-12-28T08:13:17.044983+00:00"}

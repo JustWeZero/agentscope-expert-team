@@ -1,0 +1,4 @@
+{"case": "schema", "utc": "2026-12-28T08:10:29.872410+00:00", "last": "0066_goal_dependencies.sql", "count": 66}
+{"case": "verified", "protocol": "chat", "images": true, "posts": 2}
+{"case": "upstream_revoked", "utc": "2026-12-28T08:10:46.977906+00:00", "selected_directly": 1, "direct_grant": true, "dependency_available": false, "goal": 409, "model_calls": 0}
+{"case": "PASS", "utc": "2026-12-28T08:10:48.530198+00:00"}
