@@ -1,0 +1,23 @@
+{"case": "environment", "head": "356fc7a1c40513054773362701f7f5f05ce00410", "python": "3.12.10", "platform": "Windows-11-10.0.26300-SP0", "postgres": 150020, "image": "postgres@sha256:d8b7ec839863b06e7767043b78fe457abac4a467d515669f33db72fa6a232f0d", "migrations": 67, "role": "aet_identity"}
+{"case": "X34-cli", "action": "create", "exit": 2, "elapsed_ms": 965.133, "output": "目标库不匹配，未读取或更改凭据。"}
+{"case": "X34-cli", "action": "create", "exit": 0, "elapsed_ms": 939.145, "output": "已创建凭据 1，版本 1。发布前请检测。"}
+{"case": "X34-01", "personal_visible_to_admin": false, "shared_visible_cross_workspace": false, "demoted_admin_create": false, "shared_without_scope": false, "secret_in_row": false}
+{"case": "X34-02", "methods": ["initialize", "notifications/initialized", "tools/list", "tools/call"], "unauthorized_calls": 0, "authorized_calls": 1}
+{"case": "X34-03", "wrong_endpoint_requests": 0, "missing_subject": false, "different_subject": false, "matching": true}
+{"case": "X34-04", "fault": "redirect", "methods": ["initialize"], "business": 0, "error": "mcp_destination"}
+{"case": "X34-04", "fault": "echo", "methods": ["initialize"], "business": 0, "error": "mcp_unavailable"}
+{"case": "X34-05", "mixed_dns_requests": 0, "changed_address_requests": 0, "wrong_certificate_requests": 0}
+{"case": "X34-cli", "action": "rotate", "exit": 2, "elapsed_ms": 1101.137, "output": "管理操作失败。请核对目标库、权限、证书、凭据和原主体。"}
+{"case": "X34-cli", "action": "rotate", "exit": 2, "elapsed_ms": 1049.852, "output": "管理操作失败。请核对目标库、权限、证书、凭据和原主体。"}
+{"case": "X34-cli", "action": "rotate", "exit": 2, "elapsed_ms": 1081.059, "output": "管理操作失败。请核对目标库、权限、证书、凭据和原主体。"}
+{"case": "X34-06", "failed_new_auth": true, "original_subject_rejected": true, "failed_write_rolled_back": true, "old_version_active": true}
+{"case": "X34-cli", "action": "verify", "exit": 0, "elapsed_ms": 1193.322, "output": "原端点匹配=True，原主体匹配=True。"}
+{"case": "X34-cli", "action": "verify", "exit": 0, "elapsed_ms": 1150.228, "output": "原端点匹配=True，原主体匹配=True。"}
+{"case": "X34-cli", "action": "verify", "exit": 0, "elapsed_ms": 1109.444, "output": "原端点匹配=True，原主体匹配=True。"}
+{"case": "X34-cli", "action": "verify", "exit": 0, "elapsed_ms": 1057.087, "output": "原端点匹配=True，原主体匹配=True。"}
+{"case": "X34-cli", "action": "verify", "exit": 0, "elapsed_ms": 1062.952, "output": "原端点匹配=True，原主体匹配=True。"}
+{"case": "X34-07", "samples_ms": [1193.322, 1150.228, 1109.444, 1057.087, 1062.952], "median_ms": 1109.444, "range_ms": [1057.087, 1193.322], "commands": 5, "handshakes": 5, "business": 0}
+{"case": "X34-08", "samples_ms": [11.319, 11.078, 10.341, 11.233, 10.126, 9.36, 8.726], "median_ms": 10.341, "range_ms": [8.726, 11.319], "handshakes": 7, "business": 0}
+{"case": "X34-cli", "action": "rotate", "exit": 0, "elapsed_ms": 1141.817, "output": "已轮换凭据 1，版本 2。请重新绑定并检测。"}
+{"case": "X34-09", "version": 2, "stale_requests": 0, "total_business": 1, "methods": ["initialize", "notifications/initialized", "tools/list", "tools/call", "initialize", "notifications/initialized", "tools/list", "initialize", "notifications/initialized", "tools/list", "initialize", "notifications/initialized", "tools/list", "initialize", "initialize", "initialize", "initialize", "initialize", "initialize", "notifications/initialized", "tools/list", "initialize", "initialize", "notifications/initialized", "tools/list", "initialize", "notifications/initialized", "tools/list", "initialize", "notifications/initialized", "tools/list", "initialize", "notifications/initialized", "tools/list", "initialize", "notifications/initialized", "tools/list", "initialize", "notifications/initialized", "tools/list", "initialize", "notifications/initialized", "tools/list", "initialize", "initialize", "initialize", "initialize", "initialize", "initialize", "initialize", "initialize", "initialize", "initialize", "notifications/initialized", "tools/list", "initialize"]}
+{"case": "PASS", "logs_redacted": true, "proxy_bypassed": true}
