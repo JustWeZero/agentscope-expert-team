@@ -207,7 +207,9 @@ class Reopen(Wire):
             raise ValueError("duplicate or excessive file input")
         if len(self.sources) != len({s.artifact_id for s in self.sources}):
             raise ValueError("duplicate artifact")
-        if bool(self.attachments) != bool(self.draft_id) or len(self.attachments) != len({a.file_id for a in self.attachments}):
+        if bool(self.attachments) != bool(self.draft_id) or len(
+            self.attachments
+        ) != len({a.file_id for a in self.attachments}):
             raise ValueError("invalid attachment draft")
         return self
 
@@ -318,7 +320,29 @@ class Activity(Trace, Attempt):
     delta: str | None = None
 
 
+class Requirement(Wire):
+    key: str
+    reason: str
+    next_step: str
+
+
+class DeliveredFile(Wire):
+    file_id: Id
+    version: Version
+    name: str
+
+
+class DeliveryRef(ResultRef):
+    key: str
+    files: list[DeliveredFile] = Field(default_factory=list)
+
+
 class HistoryTurn(Wire):
+    failed: bool = False
+    partial: bool = False
+    unmet_requirements: list[Requirement] = Field(default_factory=list)
+    sources: list[DeliveryRef] = Field(default_factory=list)
+    final_result_ref: DeliveryRef | None = None
     activity: list[Activity] = Field(default_factory=list)
     root_id: Id
     state: Literal["active", "waiting", "done", "partial", "failed", "cancelled"]

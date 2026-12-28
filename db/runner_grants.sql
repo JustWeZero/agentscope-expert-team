@@ -90,3 +90,6 @@ GRANT EXECUTE ON FUNCTION read_summary(bigint,bigint) TO aet_runner;
 GRANT EXECUTE ON FUNCTION pinned_candidates(bigint,bigint) TO aet_runner;
 GRANT SELECT,INSERT ON selected_input TO aet_runner;
 GRANT SELECT ON replan_branches,replan_links TO aet_runner;
+
+GRANT SELECT,INSERT ON team_delivery TO aet_runner;
+GRANT SELECT ON work_deliveries,pending_writes TO aet_runner;

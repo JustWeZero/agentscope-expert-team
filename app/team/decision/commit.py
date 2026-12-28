@@ -4,7 +4,8 @@ from pydantic import ValidationError
 
 from app.identity import Rejected
 from app.team import batch, budget, recompute
-from app.team.policy import Evidence, assess
+from app.team.policy import Evidence
+from app.team import delivery
 from app.team.replan import adopted
 from contracts.models.chat import parse_json
 
@@ -32,7 +33,7 @@ def _action(text):
                 "revise",
                 f"派工字段 {path} 不符合格式（{error['type']}），请按示例修正。",
             )
-    if action == "wait" and not raw:
+    if action in ("wait", "partial") and not raw:
         return action, None
     return "revise", None
 
@@ -120,6 +121,7 @@ def commit(turn, request_id, answer):
     feedback = None
     meaningful = False
     immediate = False
+    review = None
     if set(versions) != set(doc.candidates):
         raise Rejected(409, "candidate_unavailable", "候选授权已失效。")
     if receipts and receipts[-1][0] > round_.through:
@@ -145,17 +147,32 @@ def commit(turn, request_id, answer):
             meaningful = True
         except Rejected as error:
             action, feedback, immediate = "revise", str(error), True
-    elif action in ("wait", "deliver") and pending:
+    elif action in ("wait", "deliver", "partial") and pending:
         action, meaningful = "wait", True
-    elif action == "deliver":
-        gaps = assess(
-            doc, options, _evidence(turn, receipts, doc.team.common_conditions)
-        )
-        if gaps:
-            feedback = "；".join(gaps)
+    elif action in ("deliver", "partial"):
+        evidence = _evidence(turn, receipts, doc.team.common_conditions)
+        inherited_refs = []
+        if turn.db.execute(
+            "SELECT FROM goal_origin WHERE (scope_id,root_id)=(%s,%s)", (sid, root)
+        ).fetchone():
+            from app.team.delivery.inherited import inherited, sources
+
+            evidence.update(inherited(turn, doc.team.common_conditions))
+            inherited_refs = sources(turn)
+        review = delivery.review(turn, doc, options, receipts, evidence, inherited_refs)
+        if review.gaps and action == "deliver":
+            feedback = "；".join(g["reason"] for g in review.gaps)[:2000]
             action, immediate = "revise", True
+        elif action == "partial" and not review.gaps:
+            action, feedback, immediate = (
+                "revise",
+                "当前没有缺项，请给出完整答复。",
+                True,
+            )
         else:
             meaningful = True
+            action = "deliver"
+            turn.delivery = review
     else:
         feedback = proposal or "当前没有可等待的步骤，请给出合法分工或最终答复。"
         action, immediate = "revise", True
@@ -163,7 +180,11 @@ def commit(turn, request_id, answer):
         turn.db, sid, root, revision, round_.number, meaningful=meaningful
     )
     if quota["exhausted"]:
-        action = "stop"
+        if review and review.gaps:
+            turn.delivery = review
+            action = "deliver"
+        else:
+            action = "stop"
     turn.db.execute(
         """INSERT INTO supervisor_decision(scope_id,task_id,attempt_no,step_no,decision_no,
                                           request_id,through_id,action,feedback,basis_id,basis_attempt,affected)
