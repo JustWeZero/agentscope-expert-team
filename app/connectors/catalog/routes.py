@@ -1,0 +1,198 @@
+import json
+from contextlib import contextmanager
+from hashlib import sha256
+
+from fastapi import APIRouter, Query, Request, Response
+from psycopg.errors import UniqueViolation
+from psycopg.types.json import Jsonb
+
+from app.access import audit
+from app.api.agents import CommandKey, ReleaseVersion, expected
+from app.catalog.agents import draft_etag
+from app.connectors import security
+from app.identity import Rejected
+from contracts.tasks import Id, Wire
+
+from . import editor, inspect_peer, validate_binding
+from .discovery import Configuration, Named, Trial, problems, trial_result, trial_tool
+
+
+def signature(request, body):
+    if len(request.headers.getlist("idempotency-key")) != 1:
+        raise Rejected(422, "invalid_input", "请只传一个消息键。")
+    data = body.model_dump() if body else None
+    if isinstance(body, Configuration) and body.token is not None:
+        data["token"] = body.token.get_secret_value()
+    parts = [request.method, request.url.path, request.headers.getlist("if-match"), data]
+    return sha256(json.dumps(parts, sort_keys=True).encode()).digest()
+
+
+def replay(db, sid, nonce, digest):
+    db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (f"mcp:{sid}:{nonce.hex()}",))
+    saved = db.execute(
+        "SELECT request_hash,response FROM mcp_receipt WHERE scope_id=%s AND key_hash=%s",
+        (sid, nonce),
+    ).fetchone()
+    if saved:
+        if saved[0] != digest:
+            raise Rejected(409, "idempotency_conflict", "消息键已用于其他操作。")
+        if saved[1].get("pending"):
+            raise Rejected(409, "trial_pending", "已发送试跑，请勿重复提交。")
+        return saved[1]
+
+
+def remember(db, sid, nonce, digest, result):
+    db.execute("INSERT INTO mcp_receipt VALUES(%s,%s,%s,%s)", (sid, nonce, digest, Jsonb(result)))
+
+
+def tagged(response, result):
+    if "revision" in result:
+        response.headers["ETag"] = draft_etag(result["id"], result["revision"])
+    return result
+
+
+def routes(connect, authenticate):
+    router = APIRouter(prefix="/api/v1/agent-connections")
+
+    @contextmanager
+    def session(request, scope=None):
+        try:
+            with connect() as db, db.transaction():
+                user = authenticate(db, request)
+                if scope and user.scope != scope:
+                    raise Rejected(403, "forbidden", "当前账号或工作空间已变更。")
+                db.execute("SELECT set_config('app.scope_id',%s,true)", (str(user.scope.scope_id),))
+                yield db, user
+        except UniqueViolation:
+            raise Rejected(409, "name_conflict", "连接名称已存在，请换一个名称。") from None
+
+    def mutate(request, key, op, cid=None, body=None, version=None, *, scope=None, snapshot=None):
+        nonce, digest = sha256(key.encode()).digest(), signature(request, body)
+        with session(request, scope) as (db, user):
+            scope = user.scope
+            cached = replay(db, scope.scope_id, nonce, digest)
+            if cached:
+                return cached
+            if op == "create":
+                result_id = editor.insert(db, scope, body.name, editor.configure(db, scope, body))
+            else:
+                row = editor.load(db, scope, cid, expected(request))
+                result_id = editor.change(db, scope, row, op, body, version, snapshot)
+            result = editor.view(db, scope, result_id) if result_id else {"deleted": True}
+            remember(db, scope.scope_id, nonce, digest, result)
+            audit(db, user, "api", "mcp." + op, True, int(result_id or cid),
+                  result["versions"][0]["version"] if op == "publish" else version or result.get("revision"))
+            return result
+
+    async def contact(request, key, op, cid, body):
+        nonce, digest = sha256(key.encode()).digest(), signature(request, body)
+        tag = expected(request)
+        with session(request) as (db, user):
+            scope = user.scope
+            sid = scope.scope_id
+            cached = replay(db, sid, nonce, digest)
+            if cached:
+                return cached
+            row = editor.load(db, scope, cid, tag)
+            draft, report = row["draft"], row["report"]
+            if not draft["credential_id"]:
+                raise Rejected(409, "binding_required", "请先为副本设置凭据。")
+            if op != "detect":
+                if not report or not report["current"] or problems(draft, report["snapshot"]):
+                    raise Rejected(409, "mcp_changed", "请先检测当前配置并修正能力声明。")
+                validate_binding(db, scope, draft, report["snapshot"])
+            if op == "trial":
+                tool = trial_tool(report["snapshot"], draft, body)
+
+        def authorize():
+            with session(request, scope) as (db, user):
+                if replay(db, sid, nonce, digest):
+                    raise Rejected(409, "trial_finished", "试跑已完成，请查看原结果。")
+                editor.load(db, scope, cid, tag)
+                validate_binding(db, scope, draft, snapshot)
+                remember(db, sid, nonce, digest, {"pending": True})
+                db.execute("UPDATE mcp_connection SET tried=true WHERE id=%s", (int(cid),))
+                audit(db, user, "api", "mcp.trial", True, int(cid), row["revision"])
+
+        try:
+            with connect() as db:
+                async with security.session(
+                    db, scope, draft["endpoint"], draft["credential_id"], draft["credential_version"],
+                    timeout=draft["timeout"],
+                ) as peer:
+                    snapshot = await inspect_peer(peer)
+                    if op != "detect" and snapshot != report["snapshot"]:
+                        raise Rejected(409, "mcp_changed", "服务身份或工具定义已变化，请重新检测并核对差异。")
+                    if op == "trial":
+                        reply = await peer.call_tool(body.tool, body.arguments, authorize=authorize)
+        except Rejected as exc:
+            if exc.code in ("mcp_changed", "invalid_tool", "missing_subject") or op == "detect":
+                with session(request, scope) as (db, _):
+                    db.execute(
+                        """UPDATE mcp_connection SET report=jsonb_set(report,'{current}','false'),revision=revision+1
+                           WHERE id=%s AND revision=%s AND report IS NOT NULL""",
+                        (int(cid), row["revision"]),
+                    )
+            raise
+        if op == "trial":
+            result = {"result": trial_result(tool, reply)}
+            with session(request, scope) as (db, _):
+                db.execute(
+                    "UPDATE mcp_receipt SET response=%s WHERE (scope_id,key_hash)=(%s,%s)",
+                    (Jsonb(result), sid, nonce),
+                )
+            return result
+        return mutate(request, key, op, cid, body, scope=scope, snapshot=snapshot)
+
+    @router.get("")
+    def listing(request: Request, q: str = Query("", max_length=80)):
+        with session(request) as (db, user):
+            return editor.catalog(db, user.scope, q)
+
+    @router.post("", status_code=201)
+    def create(request: Request, response: Response, key: CommandKey, body: Configuration):
+        return tagged(response, mutate(request, key, "create", body=body))
+
+    @router.get("/{cid}/draft")
+    def draft(request: Request, response: Response, cid: Id):
+        with session(request) as (db, user):
+            return tagged(response, editor.view(db, user.scope, cid))
+
+    @router.put("/{cid}/draft")
+    def save(request: Request, response: Response, key: CommandKey, cid: Id, body: Configuration):
+        return tagged(response, mutate(request, key, "save", cid, body))
+
+    @router.post("/{cid}/detect")
+    async def detect(request: Request, response: Response, key: CommandKey, cid: Id, body: Wire):
+        return tagged(response, await contact(request, key, "detect", cid, body))
+
+    @router.post("/{cid}/trial")
+    async def trial(request: Request, key: CommandKey, cid: Id, body: Trial):
+        return await contact(request, key, "trial", cid, body)
+
+    @router.post("/{cid}/publish")
+    async def publish(request: Request, response: Response, key: CommandKey, cid: Id, body: Named):
+        return tagged(response, await contact(request, key, "publish", cid, body))
+
+    @router.post("/{cid}/copy", status_code=201)
+    def duplicate(request: Request, response: Response, key: CommandKey, cid: Id, body: Named):
+        return tagged(response, mutate(request, key, "copy", cid, body))
+
+    @router.get("/{cid}/versions/{version}")
+    def detail(request: Request, cid: Id, version: ReleaseVersion):
+        with session(request) as (db, _):
+            return editor.detail(db, cid, version)
+
+    @router.post("/{cid}/versions/{version}/restore")
+    def restore(request: Request, response: Response, key: CommandKey, cid: Id, version: ReleaseVersion, body: Wire):
+        return tagged(response, mutate(request, key, "restore", cid, body, version))
+
+    @router.post("/{cid}/versions/{version}/disable")
+    def disable(request: Request, response: Response, key: CommandKey, cid: Id, version: ReleaseVersion, body: Wire):
+        return tagged(response, mutate(request, key, "disable", cid, body, version))
+
+    @router.delete("/{cid}")
+    def delete(request: Request, key: CommandKey, cid: Id):
+        return mutate(request, key, "delete", cid)
+
+    return router
