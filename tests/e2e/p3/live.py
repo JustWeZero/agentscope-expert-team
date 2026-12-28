@@ -1,0 +1,150 @@
+"""Run both the supervisor and its two warehouse tasks against local vLLM."""
+
+import json
+import os
+from pathlib import Path
+from unittest.mock import patch
+from concurrent.futures import ThreadPoolExecutor
+
+from warehouses import (
+    DATE,
+    claim,
+    emit,
+    lab,
+    members,
+    request,
+    rows,
+    run,
+    submit,
+    write,
+)
+
+
+def publish(state, **definition):
+    user = state.user
+    aid = write(user, "agents", dict(**definition, model=state.model_ref), 201)["id"]
+    path = f"agents/{aid}"
+    tag = user.get(path + "/draft").raise_for_status().headers["etag"]
+    write(user, path + "/releases", {"name": "盘点第一版"}, tag=tag)
+    release = request(user, path + "/releases")["releases"][0]
+    return aid, dict(resource_id=release["resource_id"], version=1)
+
+
+def setup(state):
+    body = dict(
+        provider="local-vllm",
+        model="Qwen3.5-9B",
+        protocol="chat",
+        stream=True,
+        context_limit=2048,
+        temperature=0.0,
+        max_output_tokens=512,
+        credential=Path(os.environ["AET_TEST_VLLM_KEY_FILE"]).read_text().strip(),
+    )
+    entry = request(state.owner, "space-models", body, 201)
+    path = "space-models/" + entry["id"]
+    revision = dict(version=entry["version"])
+    check = (
+        state.owner.post(path + "/verify", json=revision, timeout=160)
+        .raise_for_status()
+        .json()
+    )
+    assert check["status"] == "verified", check["status"]
+    request(state.owner, path + "/publish", revision)
+    state.model_ref = dict(origin="shared", id=entry["id"], **revision)
+    lab.dual.slot(state.admin)
+    aid, expert = publish(
+        state,
+        name="库存专员",
+        kind="native",
+        tools=[{"name": "ask_user"}],
+        instructions="你只核对指令指定的单仓。甲仓数量7件，日期未知，首次必须调用 ask_user 询问甲仓日期，工具返回后用该日期。乙仓数量12件，日期2026-12-01，直接答复，禁止提问。只返回仓名、日期和阿拉伯数字数量。独立任务直接答复你好。",
+    )
+    ref = dict(origin="personal", id=aid, version=1)
+    _, sup = publish(
+        state,
+        name="盘点主管",
+        kind="supervisor",
+        candidates=[ref],
+        instructions="第一次同时派工给同一位库存专员，请他分别核对甲仓、乙仓，不得猜测数量和日期。只输出原始JSON，首项 key 为甲仓，additional_steps 内一项 key 为乙仓，每项均指定 candidate 和独立 instruction，无需 inputs。已有进行中任务时只等待。两份回执都收到后只输出简短中文结论，含双方具体日期、数量和差值，数量用阿拉伯数字。",
+        team=dict(steps=[dict(key=k, candidate=ref) for k in ("甲仓", "乙仓")]),
+    )
+    return sup | dict(mode="supervisor"), expert | dict(mode="mention")
+
+
+def exercise(state):
+    sup, expert = setup(state)
+    user, db = state.user, state.admin
+    root = submit(
+        state,
+        sup,
+        "比较甲仓、乙仓在同日的库存，谁多几件？答复必须以实际盘点日期（YYYY-MM-DD）开头。",
+    )["root_id"]
+    for _ in range(3):
+        run(state, claim(state, root), "waiting")
+        if len(rows(state, root)) == 3:
+            break
+        action, reason = db.execute(
+            "SELECT action,feedback FROM supervisor_decision ORDER BY decision_no DESC LIMIT 1"
+        ).fetchone()
+        emit("decision", action=action, reason=reason)
+        assert action == "revise"
+    assert len(rows(state, root)) == 3, db.execute(
+        "SELECT action,feedback FROM supervisor_decision"
+    ).fetchall()
+    tasks = {
+        k: i for k, i in db.execute("SELECT step_key,target_id FROM delegated_tools")
+    }
+    a, b = claim(state, root), claim(state, root)
+    assert tasks["甲仓"] == int(a.offer.message.task_id) and tasks["乙仓"] == int(
+        b.offer.message.task_id
+    )
+    with ThreadPoolExecutor(2) as pool:
+        wait = pool.submit(run, state, a, "waiting")
+        run(state, b, "done")
+        first = wait.result()
+    assert [s for _, s in rows(state, root)] == ["ready", "waiting", "done"]
+    run(state, claim(state, root), "waiting")
+    assert not db.execute("SELECT FROM active_leases").fetchone()
+    (q,) = request(user, "questions")["questions"]
+    assert q["task_id"] == a.offer.message.task_id
+    other = submit(state, expert, "独立任务，请打个招呼。")["root_id"]
+    run(state, claim(state, other), "done")
+    reply = {
+        k: q[k]
+        for k in (
+            "root_id",
+            "revision_no",
+            "task_id",
+            "attempt_no",
+            "question_id",
+            "wait_version",
+        )
+    }
+    write(user, f"tasks/{root}/replies", reply | dict(command="reply", answer=DATE))
+    last = run(state, claim(state, root), "done")
+    assert last["task"] == first["task"] and first["pid"] != last["pid"]
+    run(state, claim(state, root), "done")
+    (answer,) = db.execute(
+        "SELECT body FROM expert_output JOIN supervisor_plan USING(scope_id,task_id) WHERE final_request_id IS NOT NULL"
+    ).fetchall()
+    assert all(x in answer[0] for x in (DATE, "甲", "乙", "7", "12", "5")), answer
+    counts = db.execute(
+        "SELECT task_id,count(*) FROM model_call GROUP BY task_id ORDER BY task_id"
+    ).fetchall()
+    assert dict(counts)[tasks["乙仓"]] == 1
+    emit(
+        "local_qwen",
+        model="Qwen3.5-9B",
+        answer=answer[0],
+        calls=counts,
+        finals=1,
+        status="PASS",
+    )
+
+
+if __name__ == "__main__":
+    base = "http://127.0.0.1:" + os.environ["AET_TEST_VLLM_PORT"] + "/v1"
+    config = json.dumps([dict(id="local-vllm", base=base, label="本地盘点模型")])
+    with members() as state, patch.dict(os.environ, AET_MODEL_TARGETS=config):
+        exercise(state)

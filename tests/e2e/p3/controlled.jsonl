@@ -1,0 +1,9 @@
+{"case": "schema", "utc": "2026-12-28T07:29:49.098252+00:00", "last": "0057_context.sql", "count": 57}
+{"case": "worker", "utc": "2026-12-28T07:29:59.107336+00:00", "pid": 26848, "task": "1", "epoch": "1", "outcome": "waiting", "released": true}
+{"case": "worker", "utc": "2026-12-28T07:30:04.904769+00:00", "pid": 30780, "task": "2", "epoch": "1", "outcome": "waiting", "released": true}
+{"case": "worker", "utc": "2026-12-28T07:30:04.906693+00:00", "pid": 33700, "task": "3", "epoch": "1", "outcome": "done", "released": true}
+{"case": "worker", "utc": "2026-12-28T07:30:10.442857+00:00", "pid": 47056, "task": "1", "epoch": "2", "outcome": "waiting", "released": true}
+{"case": "worker", "utc": "2026-12-28T07:30:16.185127+00:00", "pid": 41800, "task": "4", "epoch": "1", "outcome": "done", "released": true}
+{"case": "worker", "utc": "2026-12-28T07:30:22.202244+00:00", "pid": 13988, "task": "2", "epoch": "2", "outcome": "done", "released": true}
+{"case": "worker", "utc": "2026-12-28T07:30:27.770873+00:00", "pid": 3620, "task": "1", "epoch": "3", "outcome": "done", "released": true}
+{"case": "warehouses", "utc": "2026-12-28T07:30:27.773874+00:00", "instances": 2, "independent": true, "other_goal": "2", "resumed": "甲仓", "unchanged_calls": 1, "finals": 1, "status": "PASS"}

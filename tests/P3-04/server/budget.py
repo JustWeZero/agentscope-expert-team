@@ -39,7 +39,7 @@ def lease(owner, db, root):
     return ticket
 
 
-def sandbox_run(owner, db, gateway, store, root, outcome):
+def sandbox_run(owner, db, gateway, store, root, outcome, *, claimed=None):
     runtime = Runtime(
         uuid4(),
         uuid4(),
@@ -59,7 +59,8 @@ def sandbox_run(owner, db, gateway, store, root, outcome):
             self.proc = SimpleNamespace(poll=lambda: 0)
 
         def claim(self):
-            self.ticket = lease(owner, db, root)
+            self.ticket = claimed or lease(owner, db, root)
+            assert self.ticket.offer.message.root_id == root
             self.holder = self.ticket.holder
             return self.ticket
 

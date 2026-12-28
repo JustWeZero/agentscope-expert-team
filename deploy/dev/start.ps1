@@ -1,5 +1,5 @@
 #Requires -Version 7.2
-param([switch]$VerifyModels, [switch]$VerifySpaceModels, [switch]$VerifyDispatch, [switch]$VerifyPresets)
+param([switch]$VerifyModels, [switch]$VerifySpaceModels, [switch]$VerifyDispatch, [switch]$VerifyPresets, [switch]$VerifyTeam)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $run = 'aet-qwen-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
@@ -53,7 +53,9 @@ try {
             if ($status.StatusCode -eq 200) { break }
         } catch { Start-Sleep -Seconds 3 }
     }
-    if ($VerifyPresets) {
+    if ($VerifyTeam) {
+        & .venv/Scripts/python.exe -B -X utf8 tests/e2e/p3/live.py
+    } elseif ($VerifyPresets) {
         & .venv/Scripts/python.exe -B -X utf8 tests/P2-03/web/verify.py $run --live
     } elseif ($VerifyDispatch) {
         & .venv/Scripts/python.exe -B -X utf8 tests/e2e/p1/first.py $run --live

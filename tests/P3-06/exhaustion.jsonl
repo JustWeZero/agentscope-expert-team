@@ -1,0 +1,2 @@
+{"case": "schema", "utc": "2026-12-28T07:38:33.161414+00:00", "last": "0057_context.sql", "count": 57}
+{"case": "exhaustion", "utc": "2026-12-28T07:38:44.860204+00:00", "failed": 1, "redelivery": 0, "status": "PASS"}
