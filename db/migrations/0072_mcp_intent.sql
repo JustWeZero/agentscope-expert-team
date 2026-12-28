@@ -61,7 +61,7 @@ BEGIN
         VALUES(sid,pin,p.version,sha256(convert_to(p.report::text,'UTF8')),gen_random_uuid())
         ON CONFLICT DO NOTHING;
     identity_hash := left(encode(sha256(convert_to(jsonb_build_array(
-        p.report->'subject',p.report->'endpoint_fingerprint')::text,'UTF8')),'hex'),32)::uuid;
+        p.report->'subject',p.report->'endpoint_fingerprint',x.ref->'tool')::text,'UTF8')),'hex'),32)::uuid;
     credential_hash := left(encode(sha256(convert_to(jsonb_build_array(
         p.draft->'credential_id',p.draft->'credential_version')::text,'UTF8')),'hex'),32)::uuid;
     INSERT INTO public.intent(scope_id,task_id,business_key,request_hash,connection_id,connection_version,

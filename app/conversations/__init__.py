@@ -98,7 +98,7 @@ def targets(auth, user, selected=None):
             from app.connectors.expert import preview as capability_preview
 
             items[-1]["capability"] = capability_preview(
-                auth, user.scope, content.connection, bool(selected and selected.read_only)
+                auth, user.scope, content.connection, getattr(selected, "read_only", False)
             )
         if selected is not None:
             items[-1]["has_tools"] = has_tools

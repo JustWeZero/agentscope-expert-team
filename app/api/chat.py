@@ -57,6 +57,12 @@ def routes(connect, current_identity):
                 "若写入服务不支持按原操作号核实，断线后无法确认结果。请勿重复提交。"
                 if may_write and not body.read_only else None
             )
+            if result.get("capability") and may_write:
+                result["verification_notice"] = (
+                    "若中断，请按原操作号核实。请勿重复提交。"
+                    if "query" in result["capability"]["actions"] else
+                    "此服务仅支持提交，断线后无法按原操作号核实。请勿重复提交。"
+                )
             return result
 
     @router.post("/attachments", status_code=201)
