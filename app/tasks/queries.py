@@ -3,6 +3,7 @@ from psycopg.rows import dict_row
 
 from app.identity import Rejected
 from app.instances import control as instance_control
+from app.operations.reconcile import pending
 from app.team import budget as team_budget
 from contracts.tasks import (
     Activity,
@@ -20,7 +21,6 @@ from contracts.tasks import (
     Snapshot,
     Task,
     TurnStats,
-    Verification,
 )
 
 ISSUES = {
@@ -461,7 +461,7 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
         inputs=instance_control.inputs(db, s, [root_id]).get(root_id, [])
         if instance_id
         else [],
-        verification=_pending(db, s, root_id) if row["managed"] else [],
+        verification=pending(db, s, root=root_id) if row["managed"] else [],
         questions=questions(db, s, root_id)
         if row["managed"] and row["state"] in ("active", "waiting")
         else [],
@@ -503,27 +503,6 @@ def questions(db, s, root_id=None):
     ]
 
 
-def _pending(db, s, root_id):
-    return [
-        Verification(
-            operation_id=str(oid),
-            observation=state,
-            tracking=tracking,
-            queryable=can_query,
-            query_ref=str(ref) if ref else None,
-            marked_at=marked,
-            observed_at=observed,
-            responsible="用户",
-            next_step="请按原标识核实远端结果，避免重复提交。",
-        )
-        for oid, state, tracking, can_query, ref, marked, observed in db.execute(
-            """SELECT operation_id,observation,tracking,queryable,query_ref,marked_at,observed_at
-               FROM pending_writes WHERE scope_id=%s AND root_id=%s ORDER BY operation_id""",
-            (s, root_id),
-        ).fetchall()
-    ]
-
-
 def conversation(db, s, cid):
     if not db.execute(
         "SELECT 1 FROM conversation WHERE scope_id=%s AND conversation_id=%s FOR SHARE",
@@ -537,15 +516,12 @@ def conversation(db, s, cid):
     if root_id is None:
         raise Rejected(404, "not_found", "找不到会话，请检查当前空间。")
     current = snapshot(db, s, root_id, whole=True)
-    writes = db.execute(
-        """SELECT query_ref FROM pending_writes WHERE scope_id=%s AND conversation_id=%s
-           ORDER BY operation_id""",
-        (s, cid),
-    ).fetchall()
+    writes = pending(db, s, conversation=cid)
     return Conversation(
         **current.model_dump(),
         pending_count=len(writes),
-        verification_ids=[str(ref) for (ref,) in writes if ref],
+        pending_operations=writes,
+        verification_ids=[op.query_ref for op in writes if op.query_ref],
         deletion_notice="删除会话不会撤销远端操作。请先保存需要核实的标识。",
     )
 
