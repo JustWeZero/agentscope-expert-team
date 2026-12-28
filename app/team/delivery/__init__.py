@@ -40,9 +40,9 @@ def _versions(turn):
         """
         SELECT DISTINCT w.task_id,w.attempt_no,f.name,v.file_id,v.version,v.object_key,
             v.digest,v.size_bytes,v.conflict,v.merged_into,f.mime
-        FROM work_deliveries w JOIN work_file f USING(scope_id,root_id,file_id)
+        FROM result_files w JOIN work_file f USING(scope_id,root_id,file_id)
         JOIN work_version v ON (v.scope_id,v.root_id,v.file_id,v.version)=(w.scope_id,w.root_id,w.file_id,w.version)
-        WHERE (w.scope_id,w.root_id)=(%s,%s) AND w.recipient='model'
+        WHERE (w.scope_id,w.root_id)=(%s,%s)
           AND (v.writer_task IS NULL OR EXISTS(SELECT FROM work_authors a
              WHERE (a.scope_id,a.root_id,a.task_id)=(v.scope_id,v.root_id,v.writer_task) AND a.editable))
         ORDER BY v.file_id,v.version""",
@@ -101,6 +101,7 @@ def review(turn, doc, options, receipts, evidence, inherited_sources):
                         "核对冲突版本，合并缺项后另开目标。",
                     )
                 continue
+            pinned = [f for f in pinned if f["file_id"] != str(fid)]
             pinned.append(dict(name=name, file_id=str(fid), version=version))
             if any(r.name == name for r in required.get(key, ())) and mime.startswith(
                 "text/"
@@ -135,7 +136,9 @@ def review(turn, doc, options, receipts, evidence, inherited_sources):
         "SELECT 1 FROM pending_writes WHERE (scope_id,root_id)=(%s,%s)", (sid, root)
     ).fetchone():
         missing("写入", "存在结果未知的写入。", "只按原操作号核实，请勿重新提交。")
-    return Review(sources, issues, fixed if len(sources) == 1 else None)
+    if fixed and all(s["files"] == fixed["files"] for s in sources):
+        return Review(sources, issues, fixed)
+    return Review(sources, issues)
 
 
 def seal(turn):
