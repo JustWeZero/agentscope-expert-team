@@ -50,10 +50,21 @@ def check(state, peer):
     _, live = trial(user, aid, message)
     execute(state, live)
     assert trace(live)[4] == "accepted" and len(business(peer)) == 2
+    oid = str(trace(live)[0])
+    path = "tasks/" + live["root_id"] + "/operations/" + oid
+    trial_path = "trials/" + live["id"] + "/" + path
+    request(user, path, status=404)
+    request(user, "trials/" + sim["id"] + "/" + path, status=404)
+    assert request(user, trial_path)["observation"] == "accepted"
+    assert request(user, trial_path + "/context")["tool"] == "transfer"
+    peer.complete(oid)
+    assert request(user, trial_path + "/verify", {"revision_no": 1})["observation"] == "succeeded"
+    assert business(peer)[-1]["tool"] == "status"
+    emit("X40-isolation", trial=live["id"], oid=oid, formal=404, other_trial=404, own="succeeded")
     peer.fault("drop")
     _, drop = submit(user, target, message)
     execute(state, drop, "tool_unknown")
-    assert trace(drop)[4] == "unknown" and len(business(peer)) == 3
+    assert trace(drop)[4] == "unknown" and sum(e["posted"] for e in business(peer)) == 3
     emit("X40-trial", simulated=0, read_only=0, expired=0, live=trace(live)[0], drop=trace(drop)[0], total=3)
 
 
