@@ -4,6 +4,7 @@ from typing import Annotated, Self
 
 from pydantic import Field, FiniteFloat, model_validator
 
+from app.results.selection import Pick
 from contracts.agents import Name, ResourceRef
 from contracts.tasks import Attempt, Counter, Key, Message, Version, Wire
 
@@ -20,7 +21,8 @@ class Step(Wire):
     key: Name
     candidate: ResourceRef
     instruction: Message
-    inputs: dict[Name, Scalar] = Field(default_factory=dict, max_length=32)
+    reason: Message | None = None
+    inputs: dict[Name, Scalar | Pick] = Field(default_factory=dict, max_length=32)
     start_after: list[Reference] = Field(default_factory=list, max_length=32)
     submit_after: list[Reference] = Field(default_factory=list, max_length=32)
     writes: list[Name] = Field(default_factory=list, max_length=32)
