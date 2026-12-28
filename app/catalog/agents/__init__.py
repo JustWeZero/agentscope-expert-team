@@ -93,7 +93,11 @@ def candidate_option(
         label=name,
         kind=kind,
         tool_names=[content.connection.tool] if hasattr(content.connection, 'tool') else [tool.name for tool in content.tools],
-        capabilities=list(dict.fromkeys(option.label for option in visible)),
+        capabilities=list(dict.fromkeys(
+            f"{option.label} · 第 {option.package_source.version} 版"
+            if option.package_source else option.label
+            for option in visible
+        )),
         modalities=summary.modalities,
         writable_objects=summary.writable_objects,
         recipients=list(dict.fromkeys([name, *summary.recipients])),

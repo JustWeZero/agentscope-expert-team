@@ -216,9 +216,32 @@ class PermissionSummary(Wire):
     unavailable: int = Field(default=0, ge=0)
 
 
+class PackageSource(Wire, frozen=True):
+    """Display metadata resolved from the authorized package release, never a binding."""
+
+    origin: Literal["personal", "shared"]
+    workspace_id: Id
+    package_id: Id
+    package_name: Name
+    version: Version
+    tool: Key
+
+    @property
+    def label(self) -> str:
+        package = self.package_name
+        if self.origin == "shared":
+            package = f"空间共享 · {package} #{self.package_id}"
+        return f"{package} · {self.tool}"
+
+    @property
+    def expert_label(self) -> str:
+        return f"{self.label} · 单项专家"
+
+
 class Option[Ref: ResourceRef | NativeRef | ToolRef | SkillRef](Wire):
     ref: Ref
     label: str = Field(min_length=1)
+    package_source: PackageSource | None = Field(default=None, exclude_if=lambda value: value is None)
     kind: AgentKind | None = None
     tool_names: list[str] = Field(
         default_factory=list, exclude_if=lambda names: not names

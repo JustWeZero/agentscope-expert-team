@@ -1,4 +1,4 @@
-"""Map a current, personal P1-22 tool to one read-only expert capability."""
+"""Map a current P1-22 package tool to one read-only expert capability."""
 
 from dataclasses import dataclass, field
 
@@ -13,13 +13,13 @@ from app.gateway.mcp import _project
 from app.identity import Rejected
 from app.skills.packages import Manifest, Tool
 from app.storage import scoped
-from contracts.agents import ConnectionRef, Option, ResourceRef
+from contracts.agents import ConnectionRef, Option, PackageSource, ResourceRef
 from contracts.tools.mcp import ToolSpec
 
 
 @dataclass(frozen=True)
 class Source:
-    name: str
+    package_source: PackageSource
     tool: Tool
     site: security.network.Target
     variable_id: int | None = None
@@ -39,25 +39,31 @@ class Source:
 
 def _source(db, scope, source_id, version, *, decrypt=True):
     row = db.execute(
-        """SELECT o.name,o.fingerprint,r.manifest FROM agent_mcp_operations o
+        """SELECT o.name,o.fingerprint,r.manifest,r.package_id,r.version,p.publisher_scope_id IS NOT NULL
+           FROM agent_mcp_operations o
            JOIN capability_release r USING(package_id,version)
+           JOIN capability_package p USING(scope_id,package_id)
            WHERE (r.scope_id,o.source_id,o.source_version)=(%s,%s,%s)""",
         (scope.scope_id, source_id, version),
     ).fetchone()
     if not row:
         raise CapabilityDenied("个人工具不可用。")
-    name, fingerprint, manifest = row
+    name, fingerprint, manifest, package_id, release, shared = row
     package = Manifest.model_validate(manifest)
     tool = next((item for item in package.tools if item.spec.name == name), None)
     if not tool or tool.spec.fingerprint() != fingerprint:
         raise CapabilityDenied("个人工具指纹已变化。")
+    package_source = PackageSource(
+        origin="shared" if shared else "personal", workspace_id=str(scope.workspace_id),
+        package_id=str(package_id), package_name=package.name, version=release, tool=name,
+    )
     try:
         site = security.target(package.endpoint)
         if not package.credential_variable:
-            return Source(package.name, tool, site)
+            return Source(package_source, tool, site)
         if decrypt:
             token, variable_id, revision = variables.for_mcp(db, scope, package.credential_variable, site.url.host)
-            return Source(package.name, tool, site, variable_id, revision, token)
+            return Source(package_source, tool, site, variable_id, revision, token)
         variables.bind(db, scope)
         grant = db.execute(
             """SELECT v.variable_id,v.version FROM (
@@ -71,7 +77,7 @@ def _source(db, scope, source_id, version, *, decrypt=True):
         ).fetchone()
         if not grant:
             raise CapabilityDenied("未授权当前服务使用个人工具凭据。")
-        return Source(package.name, tool, site, *grant)
+        return Source(package_source, tool, site, *grant)
     except (security.SecurityError, variables.VariableDenied):
         raise CapabilityDenied("个人工具的端点或凭据不可用。") from None
 
@@ -83,7 +89,8 @@ def _ref(pin, version, tool, report):
 
 def _option(ref, source, report):
     return Option[ConnectionRef](
-        ref=ref, label=f"{source.name} · {ref.tool} · 单项专家", kind="external",
+        ref=ref, label=source.package_source.expert_label, kind="external",
+        package_source=source.package_source,
         tool_names=[ref.tool], capabilities=["invoke"], recipients=[report["subject"]],
         external_targets=[str(source.site.url)],
     )
@@ -185,6 +192,7 @@ def _package(db, scope, ref, *, decrypt=False):
     cap = Capability(
         ref, str(source.site.url), source.variable_id, source.version, 10,
         tuple(sorted(fields)), {"submit": ref.tool}, report,
+        package_source=source.package_source,
     )
     return cap, source
 

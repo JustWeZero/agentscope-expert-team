@@ -18,7 +18,7 @@ function resource(options, ref) {
   if (!ref) return '未绑定'
   const option = findOption(options, ref)
   if (!option) return [origins[ref.origin], ref.name || '#' + ref.id, version(ref), '不可用'].filter(Boolean).join(' · ')
-  return describe(option) + (ref.id ? ' #' + ref.id : '')
+  return describe(option) + (ref.id && !option.package_source ? ' #' + ref.id : '')
 }
 
 function text(key, value) {

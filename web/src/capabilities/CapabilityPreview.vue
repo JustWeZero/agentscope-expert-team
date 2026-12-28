@@ -1,4 +1,6 @@
 <script setup>
+import { describe } from '../agents/definition'
+
 defineProps({
   capability: { type: Object, required: true },
   fields: Array,
@@ -9,8 +11,11 @@ defineProps({
 <template>
   <section v-if="capability" class="capability-preview" aria-label="本次外发范围">
     <div class="heading">
-      <strong>{{ capability.tool }}</strong>
-      <span>连接 v{{ capability.version }} · MCP {{ capability.protocol_version }}</span>
+      <strong>{{ capability.package_source ? describe(capability) : capability.tool }}</strong>
+      <span>
+        <template v-if="!capability.package_source">连接 v{{ capability.version }} · </template>
+        MCP {{ capability.protocol_version }}
+      </span>
     </div>
     <dl>
       <dt>接收方</dt>
