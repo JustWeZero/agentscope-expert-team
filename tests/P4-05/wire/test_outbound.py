@@ -8,7 +8,7 @@ from PIL import Image
 
 from app.connectors import security
 from app.connectors.a2a import outbound
-from peer import peer
+from a2a_wire_peer import peer
 
 run = asyncio.run
 
