@@ -1,0 +1,2 @@
+{"case": "X40-question", "utc": "2026-12-28T09:26:26.746771+00:00", "root": "2", "oid": 1, "sources": {"quantity": "question:1"}, "subject": "warehouse-b", "credential_version": 1, "result": "accepted", "submitted": 1, "stale": 409, "wrong_user": 404, "repeated": 409}
+{"case": "X40-trial", "utc": "2026-12-28T09:26:28.077408+00:00", "simulated": 0, "read_only": 0, "expired": 0, "live": 2, "drop": 3, "total": 3}

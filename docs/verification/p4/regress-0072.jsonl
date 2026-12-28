@@ -1,0 +1,7 @@
+{"test": "tests/P3-09/operations/api.py", "head": "7e544486c2e64e401ba969661fac1bf44e61354b", "utc": "2026-12-28T09:25:21.936107+00:00", "exit": 0, "elapsed_s": 12.11, "schemas": []}
+{"test": "tests/P3-09/operations/faults.py", "head": "7e544486c2e64e401ba969661fac1bf44e61354b", "utc": "2026-12-28T09:25:21.936107+00:00", "exit": 0, "elapsed_s": 21.985, "schemas": []}
+{"test": "tests/P3-10/inherit/verify_pending.py", "head": "7e544486c2e64e401ba969661fac1bf44e61354b", "utc": "2026-12-28T09:25:34.048716+00:00", "exit": 0, "elapsed_s": 31.422, "schemas": ["0072_mcp_intent.sql"]}
+{"test": "tests/P1-22/protocol.py", "head": "7e544486c2e64e401ba969661fac1bf44e61354b", "utc": "2026-12-28T09:25:43.911586+00:00", "exit": 0, "elapsed_s": 1.281, "schemas": []}
+{"test": "tests/P3-05/barriers.py", "head": "7e544486c2e64e401ba969661fac1bf44e61354b", "utc": "2026-12-28T09:25:45.193279+00:00", "exit": 0, "elapsed_s": 21.094, "schemas": ["0072_mcp_intent.sql"]}
+{"test": "tests/P3-06/modes.py", "head": "7e544486c2e64e401ba969661fac1bf44e61354b", "utc": "2026-12-28T09:26:05.464430+00:00", "exit": 0, "elapsed_s": 34.296, "schemas": ["0072_mcp_intent.sql"]}
+{"test": "tests/P3-02/server/children.py", "head": "7e544486c2e64e401ba969661fac1bf44e61354b", "utc": "2026-12-28T09:26:06.286595+00:00", "exit": 0, "elapsed_s": 31.422, "schemas": ["0072_mcp_intent.sql"]}
