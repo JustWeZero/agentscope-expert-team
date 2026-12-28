@@ -91,8 +91,8 @@ def _tools(turn, expert, prompt, state, generations):
         """SELECT request_id,step_no,reply_id,call_id,source_id,source_version,input_hash,
                   started_at IS NOT NULL,result_hash,consumed_by,wait_version,ordinal
            FROM tool_call WHERE scope_id=%s AND task_id=%s AND attempt_no=%s
-             AND call_path='root' ORDER BY step_no,ordinal""",
-        turn.key,
+             AND call_path='root' AND step_no>=%s ORDER BY step_no,ordinal""",
+        (*turn.key,prompt.step_no),
     ).fetchall()
     assistants = [m for m in transcript if m["role"] == "assistant"]
     frames = [
@@ -167,6 +167,13 @@ def restore(turn, checkpoint, expert, prompt, budget, lookup=None):
     saved = checkpoint.restore()
     with turn.authorized():
         requests = _requests(turn)
+        offset = turn.decision.previous_step if getattr(turn, "decision", None) else 0
+        if offset:
+            if not saved or not any(r.step == offset and r.number == turn.decision.previous_request for r in requests):
+                raise Blocked("missing prior decision")
+            requests = [r for r in requests if r.step > offset]
+            prompt = prompt.model_copy(update={"purpose":"continuation","step_no":offset+1,
+                                              "request_no":turn.decision.previous_request+1})
         guides = {}
         if turn.instance_id is not None:
             from app.instances.guidance import sealed
@@ -184,6 +191,12 @@ def restore(turn, checkpoint, expert, prompt, budget, lookup=None):
             return Resume(prompt)
         if steps != [(i,) for i in range(1, len(steps) + 1)]:
             raise Blocked("missing step")
+        if offset and not requests:
+            if saved.step != offset or saved.state.pending or saved.state.watermark != int(turn.msg.event_id):
+                raise Blocked("stale decision")
+            budget.restore(saved, len(steps))
+            turn.files = saved.files
+            return Resume(prompt, saved)
         generations = [m for m in requests if m.purpose != "summary"]
         if saved:
             state = saved.state
@@ -208,7 +221,7 @@ def restore(turn, checkpoint, expert, prompt, budget, lookup=None):
     if not saved:
         return Resume(prompt)
     turn.files = saved.files
-    step = 1
+    step = offset + 1
     exchanges = []
     summaries = []
     first_number = prompt.request_no

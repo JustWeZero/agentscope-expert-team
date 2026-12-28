@@ -105,6 +105,11 @@ class Turn:
         self.compaction = None
         self.instance_id = None
         self.has_sources = False
+        self.decision = None
+        self.summary_inputs = ()
+        self.deferred = False
+        self.stopped = False
+        self.delegated = False
         self.files: dict[str, bytes] = {}
 
     @contextmanager
@@ -114,6 +119,10 @@ class Turn:
                 from app.goals.runtime import require
 
                 require(self.db, scope.scope_id, int(self.msg.root_id))
+            if self.summary_inputs:
+                from app.team.summary import verify
+
+                verify(self)
             yield scope
 
     def _initial(self, scope):
@@ -199,6 +208,7 @@ class Turn:
         if not assignment:
             raise Blocked("binding_invalid")
         instruction, self.instance_id, self.limit = assignment
+        self.delegated = True
         self.roots = []
         return Prompt(step_no=1, request_no=1, purpose="initial", message=instruction)
 
@@ -257,6 +267,11 @@ class Turn:
                     ):
                         raise Blocked("unsupported_image")
             prompt = Prompt.model_validate({**prompt.model_dump(), **data})
+        if not self.delegated and self.instance_id is not None:
+            from app.team.decision import prepare
+
+            with self.authorized():
+                prompt = prepare(self, prompt)
         return expert, prompt
 
     def _record(
@@ -306,11 +321,15 @@ class Turn:
         )
 
     def reasoning(self, part):
+        if self.decision:
+            return
         with self.authorized() as scope:
             load(self.db, scope, self.msg, self.broker)
             self._record("expert.reasoning", part)
 
     def progress(self, frame):
+        if self.decision:
+            return
         if (
             frame.is_last
             or len(frame.content) != 1
@@ -337,6 +356,28 @@ class Turn:
                 ).fetchone()
             ):
                 raise PermissionError
+            if self.decision:
+                from app.team.decision.commit import commit
+                from app.identity import Rejected
+
+                try:
+                    action = commit(self, request_id, answer)
+                except Rejected as exc:
+                    raise Blocked("binding_revoked") from exc
+                if action == "waiting":
+                    self.deferred = True
+                    return
+                if action == "stop":
+                    self.stopped = True
+                    self._record("task.failed", reason="budget_exhausted")
+                    self.close("failed")
+                    return
+            if self.delegated:
+                from app.tasks.edges import defer
+
+                if defer(self):
+                    self.deferred = True
+                    return
             if self.compaction:
                 self.db.execute(
                     """INSERT INTO context_summary(scope_id,root_id,through_root,body,request_id)

@@ -65,7 +65,7 @@ def packages(page):
     return center
 
 
-def drive(state, ticket):
+def drive(state, ticket, expected="done"):
     grant = queue.check(state.db, ticket.holder, ticket)
     assert grant
     handle = Handle(
@@ -100,7 +100,8 @@ def drive(state, ticket):
                     limits={"max_steps": 16},
                 )
             )
-            assert result == "done", result
+            assert result == expected, result
+            return result
 
 
 def execute(state, holder, trial):

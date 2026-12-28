@@ -49,27 +49,7 @@ def next_prompt(turn, prompt, text, step, number, through):
     )
 
 
-def restore(turn, checkpoint, prompt, budget):
-    if turn.instance_id is None or turn.epoch == 1:
-        return None
-    with turn.authorized():
-        row = turn.db.execute(
-            """SELECT g.step_no,g.request_id,g.through_input_id,m.request_no,m.response_hash,
-                      EXISTS (SELECT FROM model_call later WHERE (later.scope_id,later.task_id,later.attempt_no,later.call_path)=
-                              (m.scope_id,m.task_id,m.attempt_no,m.call_path) AND later.request_no>m.request_no)
-               FROM guide_finalization g JOIN model_call m USING(scope_id,task_id,attempt_no,step_no,request_id)
-               WHERE (g.scope_id,g.task_id,g.attempt_no)=(%s,%s,%s) AND m.call_path='root' AND m.outcome='completed'
-               ORDER BY g.step_no DESC LIMIT 1""",
-            turn.key,
-        ).fetchone()
-    if not row:
-        return None
-    step, request_id, through, number, digest, later = row
-    if later:
-        raise Blocked("already_registered")
-    saved = checkpoint.restore()
-    if not saved or saved.step != step:
-        raise CheckpointError("missing final candidate")
+def sealed_text(turn, saved, request_id, digest):
     state = saved.state
     if (
         state.pending
@@ -95,6 +75,33 @@ def restore(turn, checkpoint, prompt, budget):
         raise CheckpointError("missing final text")
     if sha256(text.encode()).digest() != digest:
         raise CheckpointError("unverified final text")
+
+    return text
+
+
+def restore(turn, checkpoint, prompt, budget):
+    if turn.instance_id is None or turn.epoch == 1:
+        return None
+    with turn.authorized():
+        row = turn.db.execute(
+            """SELECT g.step_no,g.request_id,g.through_input_id,m.request_no,m.response_hash,
+                      EXISTS (SELECT FROM model_call later WHERE (later.scope_id,later.task_id,later.attempt_no,later.call_path)=
+                              (m.scope_id,m.task_id,m.attempt_no,m.call_path) AND later.request_no>m.request_no)
+               FROM guide_finalization g JOIN model_call m USING(scope_id,task_id,attempt_no,step_no,request_id)
+               WHERE (g.scope_id,g.task_id,g.attempt_no)=(%s,%s,%s) AND m.call_path='root' AND m.outcome='completed'
+               ORDER BY g.step_no DESC LIMIT 1""",
+            turn.key,
+        ).fetchone()
+    if not row:
+        return None
+    step, request_id, through, number, digest, later = row
+    if later:
+        raise Blocked("already_registered")
+    saved = checkpoint.restore()
+    if not saved or saved.step != step:
+        raise CheckpointError("missing final candidate")
+    state = saved.state
+    text = sealed_text(turn, saved, request_id, digest)
 
     with turn.authorized():
         steps = turn.db.execute(
