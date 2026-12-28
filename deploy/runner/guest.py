@@ -442,6 +442,10 @@ def agent_session(report):
                 consumed.append(event.tool_call_id)
             elif isinstance(event, (RequireExternalExecutionEvent, ReplyEndEvent)):
                 events.append(event.model_dump(mode="json"))
+        # AgentScope can turn cancellation into a final interrupted event.
+        # A cancelled drive has no completed result to validate or publish.
+        if asyncio.current_task().cancelling():
+            raise asyncio.CancelledError
         if len(events) > 1:
             require(
                 all(
