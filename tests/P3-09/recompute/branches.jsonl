@@ -1,0 +1,15 @@
+{"case": "schema", "utc": "2026-12-28T07:49:00.360289+00:00", "last": "0060_recompute.sql", "count": 60}
+{"case": "verified", "protocol": "chat", "images": true, "posts": 2}
+{"case": "rejected", "utc": "2026-12-28T07:49:13.672795+00:00", "variant": "wrong_attempt", "children": 0, "downstream": 0}
+{"case": "rejected", "utc": "2026-12-28T07:49:14.511350+00:00", "variant": "unknown_task", "children": 0, "downstream": 0}
+{"case": "rejected", "utc": "2026-12-28T07:49:18.027233+00:00", "variant": "superseded", "children": 0, "downstream": 0}
+{"case": "rejected", "utc": "2026-12-28T07:49:18.881781+00:00", "variant": "already_aligned", "children": 0, "downstream": 0}
+{"case": "recompute", "utc": "2026-12-28T07:49:19.743294+00:00", "dependent_already_aligned": true, "dependency": "direct", "replaced": 2, "reused": 2, "original_results": 4, "anchor_calls": 1, "unrelated_calls": 1, "new_number": false, "read_only": true, "writes": 0, "reason_saved": true, "audited_rounds": 1}
+{"case": "rejected", "utc": "2026-12-28T07:49:26.792997+00:00", "variant": "other_root", "children": 0, "downstream": 0}
+{"case": "rejected", "utc": "2026-12-28T07:49:31.347343+00:00", "variant": "superseded", "children": 0, "downstream": 0}
+{"case": "rejected", "utc": "2026-12-28T07:49:32.410480+00:00", "variant": "already_aligned", "children": 0, "downstream": 0}
+{"case": "recompute", "utc": "2026-12-28T07:49:33.163570+00:00", "dependent_already_aligned": true, "dependency": "selected", "replaced": 2, "reused": 2, "original_results": 4, "anchor_calls": 1, "unrelated_calls": 1, "new_number": true, "read_only": true, "writes": 0, "reason_saved": true, "audited_rounds": 2}
+{"case": "rejected", "utc": "2026-12-28T07:49:37.909288+00:00", "variant": "unknown", "children": 0, "downstream": 0}
+{"case": "rejected", "utc": "2026-12-28T07:49:43.909108+00:00", "variant": "written", "children": 0, "downstream": 0}
+{"case": "original_write", "utc": "2026-12-28T07:49:44.477053+00:00", "writes": 1, "replayed": 0}
+{"case": "PASS", "utc": "2026-12-28T07:49:46.064129+00:00"}
