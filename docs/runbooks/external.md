@@ -74,6 +74,10 @@ npm.cmd --offline --prefix web run build
 .venv/Scripts/python.exe -B tests/e2e/external/mixed.py
 .venv/Scripts/python.exe -B tests/e2e/external/mixed_jobs.py
 .venv/Scripts/python.exe -B tests/e2e/external/mixed_ui.py
+.venv/Scripts/python.exe -B tests/e2e/external/mixed_denials.py
+.venv/Scripts/python.exe -B tests/e2e/external/mixed_package.py
+.venv/Scripts/python.exe -B tests/e2e/external/mixed_questions.py
+.venv/Scripts/python.exe -B tests/e2e/external/mixed_timing.py
 ```
 
 用 M3 双仓作为对照，保留甲仓原生专家，将乙仓分别换成只读 `stock_agent` 和声明 `transfer`、`status`、`read`、`stop` 的独立服务。对照同目录各脚本同名的 JSONL 记录，按根任务、子任务、操作号和结果引用关联任务图、对端请求和回执。只读查询只发送日期，写入只发送数量与平台操作号，关联动作只发送原号。分别统计直用、试跑、委派的调度等待和服务调用。一个逻辑写入多次提交、越权外发、未知后重交或未授权动作均应判为失败。
