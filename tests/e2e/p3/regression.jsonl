@@ -1,0 +1,27 @@
+{"test": "tests/P3-10/batches/race.py", "exit": 0, "elapsed_s": 33.3, "schemas": ["0065_receipt_batches.sql"]}
+{"test": "tests/P3-05/barriers.py", "exit": 0, "elapsed_s": 34.2, "schemas": ["0065_receipt_batches.sql"]}
+{"test": "tests/P3-06/variables.py", "exit": 0, "elapsed_s": 24.3, "schemas": ["0065_receipt_batches.sql"]}
+{"test": "tests/P3-06/modes.py", "exit": 0, "elapsed_s": 39.4, "schemas": ["0065_receipt_batches.sql"]}
+{"test": "tests/P3-06/exhaustion.py", "exit": 0, "elapsed_s": 26.8, "schemas": ["0065_receipt_batches.sql"]}
+{"test": "tests/P3-09/recompute/races.py", "exit": 1, "elapsed_s": 29.4, "schemas": ["0065_receipt_batches.sql"], "error": "guard_task rejected claim (invalid lease)"}
+{"test": "tests/P3-11/onsite.py", "exit": 0, "elapsed_s": 38.2, "schemas": []}
+{"test": "tests/P3-10/files10.py", "exit": 0, "elapsed_s": 45.4, "schemas": ["0065_receipt_batches.sql"]}
+{"test": "tests/P3-10/disposition.py", "exit": 0, "elapsed_s": 43.8, "schemas": ["0065_receipt_batches.sql"]}
+{"test": "tests/P3-03/server/boundaries.py", "exit": 0, "elapsed_s": 13.4, "schemas": []}
+{"test": "tests/P3-03/server/revisions.py", "exit": 0, "elapsed_s": 17.0, "schemas": []}
+{"test": "tests/P3-09/operations/faults.py", "exit": 0, "elapsed_s": 38.9, "schemas": []}
+{"test": "tests/P3-09/operations/api.py", "exit": 0, "elapsed_s": 14.8, "schemas": []}
+{"test": "tests/P3-02/server/children.py", "exit": 0, "elapsed_s": 44.1, "schemas": ["0065_receipt_batches.sql"]}
+{"test": "tests/e2e/p2/authority.py", "exit": 0, "elapsed_s": 37.9, "schemas": ["0065_receipt_batches.sql"]}
+{"test": "tests/P3-10/web/reopen10.py", "exit": 0, "elapsed_s": 67.3, "schemas": ["0065_receipt_batches.sql"]}
+{"test": "tests/P3-07/browser07.py", "exit": 0, "elapsed_s": 53.9, "schemas": ["0065_receipt_batches.sql"]}
+{"test": "tests/P3-09/recompute/races.py", "exit": 1, "elapsed_s": 32.6, "schemas": ["0066_goal_dependencies.sql"], "error": "injection fixture excluded public from search_path"}
+{"test": "tests/P3-10/inherit/reopen.py", "exit": 0, "elapsed_s": 127.8, "schemas": ["0066_goal_dependencies.sql"]}
+{"test": "tests/P3-10/inherit/transitive.py", "exit": 0, "elapsed_s": 29.9, "schemas": ["0066_goal_dependencies.sql"]}
+{"test": "tests/P3-10/inherit/verify_pending.py", "exit": 0, "elapsed_s": 35.7, "schemas": ["0066_goal_dependencies.sql"]}
+{"test": "tests/P3-09/recompute/races.py", "exit": 1, "elapsed_s": 27.3, "schemas": ["0066_goal_dependencies.sql"], "error": "injection fixture lacked ready_at permission"}
+{"test": "tests/P3-09/recompute/races.py", "exit": 0, "elapsed_s": 49.6, "schemas": ["0066_goal_dependencies.sql"]}
+{"case": "pinned", "stale": 7, "status": "PASS"}
+{"case": "PASS", "reply_fields": 6, "inactive": 0, "filtered": 5}
+{"test": "python -m pytest -q", "summary": "172 passed in 72.83s (0:01:12)"}
+{"test": "npm --prefix web --offline run build", "summary": "✓ built in 4.85s"}

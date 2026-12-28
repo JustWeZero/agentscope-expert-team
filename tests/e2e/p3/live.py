@@ -2,9 +2,9 @@
 
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
-from concurrent.futures import ThreadPoolExecutor
 
 from warehouses import (
     DATE,
@@ -28,23 +28,23 @@ def publish(state, **definition):
     tag = user.get(path + "/draft").raise_for_status().headers["etag"]
     write(user, path + "/releases", {"name": "盘点第一版"}, tag=tag)
     release = request(user, path + "/releases")["releases"][0]
-    return aid, dict(resource_id=release["resource_id"], version=1)
+    return aid, {"resource_id": release["resource_id"], "version": 1}
 
 
 def setup(state):
-    body = dict(
-        provider="local-vllm",
-        model="Qwen3.5-9B",
-        protocol="chat",
-        stream=True,
-        context_limit=2048,
-        temperature=0.0,
-        max_output_tokens=512,
-        credential=Path(os.environ["AET_TEST_VLLM_KEY_FILE"]).read_text().strip(),
-    )
+    body = {
+        "provider": "local-vllm",
+        "model": "Qwen3.5-9B",
+        "protocol": "chat",
+        "stream": True,
+        "context_limit": 2048,
+        "temperature": 0.0,
+        "max_output_tokens": 512,
+        "credential": Path(os.environ["AET_TEST_VLLM_KEY_FILE"]).read_text().strip(),
+    }
     entry = request(state.owner, "space-models", body, 201)
     path = "space-models/" + entry["id"]
-    revision = dict(version=entry["version"])
+    revision = {"version": entry["version"]}
     check = (
         state.owner.post(path + "/verify", json=revision, timeout=160)
         .raise_for_status()
@@ -59,30 +59,30 @@ def setup(state):
         name="库存专员",
         kind="native",
         tools=[{"name": "ask_user"}],
-        instructions='独立任务直接说你好。盘点只输出原始 JSON，格式 {"conditions":{"日期":"YYYY-MM-DD"},"数量":0}，实际使用 conditions 对象嵌套日期，数量在顶层。乙仓按步骤输入日期查表，2026-12-01为12件，2026-12-02为10件。甲仓：没有任何工具结果时调用一次 ask_user 询问甲仓日期；已经收到工具结果后必须直接输出 JSON，禁止再次调用工具。凡是得到工具答复的一定是甲仓，数量固定7件，绝对不要套用乙仓数据，日期只用工具答复。',
+        instructions='按以下优先顺序执行第一条匹配的规则。1. 对话中已有 ask_user 的工具结果：甲仓的盘点日期已经确认，直接按答复中的日期和数量7输出 JSON，禁止重复提问。2. 甲仓尚无工具结果：调用 ask_user 询问甲仓盘点日期。3. 乙仓：只按输入日期查表，2026-12-01为12件，2026-12-02为10件，直接输出 JSON。4. 独立任务直接说你好。盘点只输出原始 JSON，格式 {"conditions":{"日期":"YYYY-MM-DD"},"数量":0}，实际使用 conditions 对象嵌套日期，数量在顶层。',
     )
-    ref = dict(origin="personal", id=aid, version=1)
+    ref = {"origin": "personal", "id": aid, "version": 1}
     _, sup = publish(
         state,
         name="盘点主管",
         kind="supervisor",
         candidates=[ref],
         instructions='首次必须同时派工给同一库存专员核对甲仓、乙仓。首项 key 甲仓，additional_steps 里一项 key 乙仓。两项的 inputs 都填 {"日期":"2026-12-01"}，instruction 分别写清仓名。甲仓日期须专员询问用户确认。已有进行中任务时只等待。拿到两份回执后，若实际日期不同，必须用甲仓回执为 basis 输出 recompute。日期一致后只输出日期开头的中文比较结论，含两仓各自数量和差值，用阿拉伯数字。',
-        team=dict(
-            common_conditions=["日期"],
-            steps=[
-                dict(
-                    key=k,
-                    candidate=ref,
-                    allowed_tools=["ask_user"] if k == "甲仓" else [],
-                    read_only=k == "乙仓",
-                    output_fields=["数量"],
-                )
+        team={
+            "common_conditions": ["日期"],
+            "steps": [
+                {
+                    "key": k,
+                    "candidate": ref,
+                    "allowed_tools": ["ask_user"] if k == "甲仓" else [],
+                    "read_only": k == "乙仓",
+                    "output_fields": ["数量"],
+                }
                 for k in ("甲仓", "乙仓")
             ],
-        ),
+        },
     )
-    return sup | dict(mode="supervisor"), expert | dict(mode="mention")
+    return sup | {"mode": "supervisor"}, expert | {"mode": "mention"}
 
 
 def exercise(state, date):
@@ -147,12 +147,10 @@ def exercise(state, date):
             user,
             f"tasks/{root}/replies",
             reply
-            | dict(
-                command="reply",
-                answer="已确认甲仓盘点日期为"
-                + date
-                + "，请直接出具盘点记录，不要再询问。",
-            ),
+            | {
+                "command": "reply",
+                "answer": "甲仓盘点日期确认是" + date + "。",
+            },
         )
     last = run(state, claim(state, root), "done")
     assert last["task"] == first["task"] and first["pid"] != last["pid"]
@@ -224,7 +222,7 @@ def exercise(state, date):
 
 if __name__ == "__main__":
     base = "http://127.0.0.1:" + os.environ["AET_TEST_VLLM_PORT"] + "/v1"
-    config = json.dumps([dict(id="local-vllm", base=base, label="本地盘点模型")])
+    config = json.dumps([{"id": "local-vllm", "base": base, "label": "本地盘点模型"}])
     for date in ("2026-12-02", DATE):
         with members() as state, patch.dict(os.environ, AET_MODEL_TARGETS=config):
             exercise(state, date)
