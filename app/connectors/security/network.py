@@ -95,7 +95,8 @@ def target(endpoint: str) -> Target:
 
 
 class BoundedStream(httpx2.AsyncByteStream):
-    def __init__(self, stream, secret):
+    def __init__(self, stream, secret, *, limit=LIMIT):
+        self.limit = limit
         self.stream = stream
         self.secret = secret
 
@@ -104,7 +105,7 @@ class BoundedStream(httpx2.AsyncByteStream):
         pending = bytearray()
         async for chunk in self.stream:
             total += len(chunk)
-            if total > LIMIT:
+            if total > self.limit:
                 raise unavailable()
             pending.extend(chunk)
             if self.secret and self.secret in pending:
@@ -121,7 +122,8 @@ class BoundedStream(httpx2.AsyncByteStream):
 
 
 class Transport(httpx2.AsyncHTTPTransport):
-    def __init__(self, site, destination, token):
+    def __init__(self, site, destination, token, *, limit=LIMIT):
+        self.limit = limit
         context = ssl.create_default_context(cadata=site.ca) if site.certificate else False
         super().__init__(verify=context, trust_env=False, retries=0)
         self.site = site
@@ -165,7 +167,7 @@ class Transport(httpx2.AsyncHTTPTransport):
                 self.initialized = True
                 if self.secret and any(self.secret in value for _, value in response.headers.raw):
                     raise unavailable()
-                response.stream = BoundedStream(response.stream, self.secret)
+                response.stream = BoundedStream(response.stream, self.secret, limit=self.limit)
                 return response
             except Exception:
                 await response.aclose()
