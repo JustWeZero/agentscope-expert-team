@@ -41,8 +41,25 @@ def verify(db, endpoint):
         with pytest.raises(SecurityError):
             store(db, member, endpoint, secrets.token_hex(24), shared=True)
         personal = store(db, member, endpoint, secrets.token_hex(24))
+        cid = db.execute(
+            """INSERT INTO mcp_connection(org_id,workspace_id,scope_id,name,draft,report)
+               VALUES (1,1,2,'private','{}','{}') RETURNING id"""
+        ).fetchone()[0]
+        db.execute(
+            """INSERT INTO mcp_publication(connection_id,version,org_id,workspace_id,scope_id,name,draft,report)
+               SELECT id,1,org_id,workspace_id,scope_id,name,draft,report FROM mcp_connection WHERE id=%s""",
+            (cid,),
+        )
+        db.execute("""INSERT INTO mcp_receipt VALUES (2,sha256('key'),sha256('body'),'{"pending":true}')""")
+        db.execute("""UPDATE mcp_receipt SET response='{"value":1}' WHERE scope_id=2""")
+        with pytest.raises(psycopg.errors.CheckViolation), db.transaction():
+            db.execute("""UPDATE mcp_receipt SET response='{}' WHERE scope_id=2""")
     db.execute("SET ROLE aet_runner")
+    with scoped(db, admin):
+        assert not db.execute("SELECT lock_mcp_publication(%s,1)", (cid,)).fetchone()[0]
+        assert db.execute("SELECT count(*) FROM mcp_publication").fetchone() == (0,)
     with scoped(db, member):
+        assert db.execute("SELECT lock_mcp_publication(%s,1)", (cid,)).fetchone()[0]
         assert check(db, member, endpoint, service, 1, shared=True)
         assert check(db, member, endpoint, personal, 1)
         for cid, shared in [(private, False), (service, False), (personal, True)]:
@@ -53,6 +70,11 @@ def verify(db, endpoint):
         assert db.execute("SELECT count(*) FROM mcp_credential").fetchone() == (0,)
         with pytest.raises(SecurityError):
             check(db, other, endpoint, service, 1, shared=True)
+    db.execute("RESET ROLE")
+    db.execute("UPDATE mcp_publication SET disabled_at=clock_timestamp() WHERE connection_id=%s", (cid,))
+    db.execute("SET ROLE aet_runner")
+    with scoped(db, member):
+        assert not db.execute("SELECT lock_mcp_publication(%s,1)", (cid,)).fetchone()[0]
     db.execute("RESET ROLE")
     db.execute("UPDATE membership SET enabled=false WHERE scope_id=2")
     db.execute("SET ROLE aet_runner")
