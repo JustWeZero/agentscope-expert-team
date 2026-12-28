@@ -1,6 +1,6 @@
 {"case": "verified", "protocol": "chat", "images": false, "posts": 2}
-{"case": "editor", "origin": "personal", "supervisor": "\u4e2a\u4eba\u76d8\u70b9\u4e3b\u7ba1", "worker": {"origin": "personal", "id": "2", "version": 1}, "version": 1, "allowed": ["stock"], "fields": ["date"], "reopened": true, "selected_again": true, "edited": true, "purpose": "\u6309\u4ed3\u5e93\u67e5\u8be2", "modes": ["text/plain", "image/png"]}
+{"case": "editor", "origin": "personal", "supervisor": "个人盘点主管", "worker": {"origin": "personal", "id": "2", "version": 1}, "version": 1, "allowed": ["stock"], "fields": ["date"], "reopened": true, "selected_again": true, "edited": true, "purpose": "按仓库查询", "modes": ["text/plain", "image/png"]}
 {"case": "worker-preview", "origin": "personal", "protocol": "A2A", "fields": ["date"], "skill": "stock"}
-{"case": "editor", "origin": "shared", "supervisor": "\u7a7a\u95f4\u5171\u4eab\u76d8\u70b9\u4e3b\u7ba1", "worker": {"origin": "shared", "id": "1", "version": 1}, "version": 1, "allowed": ["stock"], "fields": ["date"], "reopened": true, "selected_again": true, "edited": true, "purpose": "\u6309\u4ed3\u5e93\u67e5\u8be2", "modes": ["text/plain", "image/png"]}
+{"case": "editor", "origin": "shared", "supervisor": "空间共享盘点主管", "worker": {"origin": "shared", "id": "1", "version": 1}, "version": 1, "allowed": ["stock"], "fields": ["date"], "reopened": true, "selected_again": true, "edited": true, "purpose": "按仓库查询", "modes": ["text/plain", "image/png"]}
 {"case": "worker-preview", "origin": "shared", "protocol": "A2A", "fields": ["date"], "skill": "stock"}
 {"case": "editor-PASS", "chromium": "161.0.8219.4", "postgres": 150020, "reads": 8, "business": 0, "model_calls_after_setup": 0, "page_errors": []}

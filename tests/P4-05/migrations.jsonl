@@ -1,0 +1,17 @@
+{"case": "migration_interrupted", "utc": "2026-12-28 11:22:31.927338+00:00", "terminated": true, "error": "AdminShutdown"}
+{"case": "migration_recovered", "utc": "2026-12-28 11:22:35.177936+00:00"}
+{"case": "migration_drift", "utc": "2026-12-28 11:22:35.192766+00:00", "version": 1, "rejected": "Migration history mismatch at version 1.", "history_rows": 84}
+{"case": "migration_sequence_extension", "utc": "2026-12-28 11:22:38.695272+00:00"}
+{"case": "migration_command", "utc": "2026-12-28 11:22:42.367340+00:00", "run": 1, "phase": "empty", "ms": 3389.5741, "exit_code": 0}
+{"case": "migration_command", "utc": "2026-12-28 11:22:42.644453+00:00", "run": 1, "phase": "rerun", "ms": 231.804, "exit_code": 0}
+{"case": "migration_command", "utc": "2026-12-28 11:22:46.082287+00:00", "run": 2, "phase": "empty", "ms": 3284.2702, "exit_code": 0}
+{"case": "migration_command", "utc": "2026-12-28 11:22:46.328628+00:00", "run": 2, "phase": "rerun", "ms": 212.5555, "exit_code": 0}
+{"case": "migration_command", "utc": "2026-12-28 11:22:49.692325+00:00", "run": 3, "phase": "empty", "ms": 3202.5273, "exit_code": 0}
+{"case": "migration_command", "utc": "2026-12-28 11:22:49.947498+00:00", "run": 3, "phase": "rerun", "ms": 219.7364, "exit_code": 0}
+{"case": "migration_command", "utc": "2026-12-28 11:22:53.260734+00:00", "run": 4, "phase": "empty", "ms": 3163.8644, "exit_code": 0}
+{"case": "migration_command", "utc": "2026-12-28 11:22:53.510499+00:00", "run": 4, "phase": "rerun", "ms": 218.4046, "exit_code": 0}
+{"case": "migration_command", "utc": "2026-12-28 11:22:56.799641+00:00", "run": 5, "phase": "empty", "ms": 3108.1572, "exit_code": 0}
+{"case": "migration_command", "utc": "2026-12-28 11:22:57.043849+00:00", "run": 5, "phase": "rerun", "ms": 210.4708, "exit_code": 0}
+{"case": "migration_timing", "utc": "2026-12-28 11:22:57.043849+00:00", "phase": "empty", "command": "python -m app.storage.migrate", "samples_ms": [3389.5741, 3284.2702, 3202.5273, 3163.8644, 3108.1572], "median_ms": 3202.5273}
+{"case": "migration_timing", "utc": "2026-12-28 11:22:57.043849+00:00", "phase": "rerun", "command": "python -m app.storage.migrate", "samples_ms": [231.804, 212.5555, 219.7364, 218.4046, 210.4708], "median_ms": 218.4046}
+{"case": "PASS", "utc": "2026-12-28 11:22:57.572333+00:00", "shutdown": true}

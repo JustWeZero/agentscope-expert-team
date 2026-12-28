@@ -1,0 +1,68 @@
+Windows 11 · Python 3.12.10 · PowerShell · 0084
+使用项目虚拟环境。在工程根目录运行，使用隔离的 PostgreSQL 和 RustFS。真实模型用例由本机 AET_DEEPSEEK_KEY_FILE 提供密钥文件位置，日志不记录该值。
+$env:PYTHONPATH = $PWD.Path
+$env:PYTHONUTF8 = "1"
+$env:OPENBLAS_NUM_THREADS = "1"
+$env:AET_WEB_DIST = "$PWD/web/dist"
+python tests/P1-06/run.py --migrations
+environment
+migration_config
+migration_config
+migration_interrupted
+migration_recovered
+migration_drift
+migration_sequence_extension
+migration_command
+migration_command
+migration_command
+migration_command
+migration_command
+migration_command
+migration_command
+migration_command
+migration_command
+migration_command
+migration_timing {'phase': 'empty', 'command': 'python -m app.storage.migrate', 'samples_ms': [3389.5741, 3284.2702, 3202.5273, 3163.8644, 3108.1572], 'median_ms': 3202.5273, 'min_ms': 3108.1572, 'max_ms': 3389.5741, 'baseline': '无基线'}
+migration_timing {'phase': 'rerun', 'command': 'python -m app.storage.migrate', 'samples_ms': [231.804, 212.5555, 219.7364, 218.4046, 210.4708], 'median_ms': 218.4046, 'min_ms': 210.4708, 'max_ms': 231.804, 'baseline': '无基线'}
+PASS
+
+python -m pytest -q
+........................................................................ [ 24%]
+........................................................................ [ 48%]
+........................................................................ [ 72%]
+........................................................................ [ 96%]
+...........                                                              [100%]
+299 passed in 73.00s (0:01:12)
+
+node --test (rg --files tests -g '*.mjs')
+# tests 20
+# suites 0
+# pass 20
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 199.7951
+npm.cmd --offline --prefix web run build
+
+> agentscope-expert-team-web@0.1.0 build
+> vite build
+
+vite v6.4.6 building for production...
+transforming...
+✓ 1703 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.55 kB │ gzip:   0.39 kB
+dist/assets/index-oJRwWS91.css  109.19 kB │ gzip:  21.66 kB
+dist/assets/index-CQUGzBZ0.js   469.59 kB │ gzip: 153.88 kB
+✓ built in 1.98s
+
+python docs/verification/p4/regress.py
+python docs/verification/p4/regress.py tests/P4-05/editor_ui.py tests/P4-10/workspace.py tests/P4-02/verify.py tests/P4-03/verify.py tests/P4-04/check.py tests/P4-05/lifecycle.py tests/P4-05/continuation.py tests/P4-07/check.py tests/P4-07/shared_package.py tests/P1-22/web.py tests/e2e/external/bearer.py
+python docs/verification/p4/regress.py 'tests/P4-05/live_supervisor.py --browser' tests/P4-05/editor_ui.py tests/P4-05/access.py tests/P4-07/shared_package.py
+python tests/P4-05/live_supervisor.py
+python tests/P4-05/directed.py
+python tests/P4-05/wire/timing.py
+
+逐项启动记录见 regress.jsonl。独立主管批次见 live.jsonl。Chromium 提交和答复见 browser.jsonl。个人续聊、改卡、换凭据、撤权和反向补答见 controls.jsonl。

@@ -1,0 +1,9 @@
+{"case": "schema", "utc": "2026-12-28T11:27:36.333664+00:00", "last": "0084_a2a_outbound.sql", "count": 84}
+{"case": "same-name", "utc": "2026-12-28T11:27:42.445217+00:00", "version": 1, "labels": ["空间共享 · 个人乙仓 #2 · stock_agent", "个人乙仓 · stock_agent", "空间共享 · 个人乙仓 #4 · stock_agent"]}
+{"case": "map", "utc": "2026-12-28T11:27:43.572402+00:00", "before": "空间共享 · 个人乙仓 #2 · stock_agent · 第 1 版", "after": "空间共享 · 个人乙仓 #2 · stock_agent · 单项专家 · 第 1 版", "calls": 0, "methods": ["initialize", "notifications/initialized", "tools/list"], "elapsed_ns": 129293600}
+{"case": "direct", "utc": "2026-12-28T11:27:49.655243+00:00", "root": "1", "event": {"received_ns": 1798457267553133900, "method": "tools/call", "rpc_id": 3, "tool": "stock_agent", "arguments": {"date": "2026-12-01"}, "subject": "warehouse-b", "version": 1, "posted": false, "observation": "succeeded", "has_auth": true, "reply": "ok", "ref": "stock-B-2026-12-01", "http_status": 200, "handling_ns": 362200}, "result": {"quantity": 12, "ref": "stock-B-2026-12-01"}, "label": "空间共享 · 个人乙仓 #2 · stock_agent · 单项专家 · 第 1 版"}
+{"case": "browser", "utc": "2026-12-28T11:27:49.656244+00:00", "chromium": "161.0.8219.4", "errors": 0}
+{"case": "same-name", "utc": "2026-12-28T11:27:50.380810+00:00", "version": 2, "labels": ["空间共享 · 个人乙仓 #2 · stock_agent", "个人乙仓 · stock_agent", "空间共享 · 个人乙仓 #4 · stock_agent"]}
+{"case": "republish", "utc": "2026-12-28T11:27:51.657158+00:00", "old_preview": 409, "old_mapping": 409, "new_source": {"origin": "shared", "workspace_id": "1", "package_id": "2", "package_name": "个人乙仓", "version": 2, "tool": "stock_agent"}}
+{"case": "revoked", "utc": "2026-12-28T11:27:52.074848+00:00", "checks": {"draft": [404, "not_found"], "map": [409, "source_changed"], "preview": [409, "release_revoked"], "old_preview": [409, "release_revoked"], "old_trial": [404, "not_found"]}, "additional_calls": 0}
+{"case": "F-PASS", "utc": "2026-12-28T11:27:52.074848+00:00"}

@@ -1,0 +1,32 @@
+{"test": "tests/P1-22/protocol.py", "head": "8ee93132913d1d414680fa42f26acb454e1926cf", "utc": "2026-12-28T11:15:49.352404+00:00", "exit": 0, "elapsed_s": 1.281, "schemas": []}
+{"test": "tests/P1-22/integration.py", "head": "8ee93132913d1d414680fa42f26acb454e1926cf", "utc": "2026-12-28T11:15:49.352404+00:00", "exit": 0, "elapsed_s": 17.844, "schemas": []}
+{"test": "tests/P1-22/integration.py --drift", "head": "8ee93132913d1d414680fa42f26acb454e1926cf", "utc": "2026-12-28T11:15:50.632547+00:00", "exit": 0, "elapsed_s": 15.563, "schemas": []}
+{"test": "tests/P1-22/integration.py --lazy", "head": "8ee93132913d1d414680fa42f26acb454e1926cf", "utc": "2026-12-28T11:16:06.193071+00:00", "exit": 0, "elapsed_s": 21.484, "schemas": []}
+{"test": "tests/P2-01/options.py", "head": "8ee93132913d1d414680fa42f26acb454e1926cf", "utc": "2026-12-28T11:16:07.201613+00:00", "exit": 0, "elapsed_s": 14.5, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/P2-14/server/scopes.py", "head": "8ee93132913d1d414680fa42f26acb454e1926cf", "utc": "2026-12-28T11:16:21.703541+00:00", "exit": 0, "elapsed_s": 25.937, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/P2-14/server/lifecycle.py", "head": "8ee93132913d1d414680fa42f26acb454e1926cf", "utc": "2026-12-28T11:16:27.692196+00:00", "exit": 0, "elapsed_s": 27.86, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/P2-14/web/management.py", "head": "8ee93132913d1d414680fa42f26acb454e1926cf", "utc": "2026-12-28T11:16:47.644567+00:00", "exit": 0, "elapsed_s": 19.797, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/e2e/p2/authority.py", "head": "8ee93132913d1d414680fa42f26acb454e1926cf", "utc": "2026-12-28T11:16:55.547014+00:00", "exit": 0, "elapsed_s": 29.093, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/e2e/p2/member.py", "head": "8ee93132913d1d414680fa42f26acb454e1926cf", "utc": "2026-12-28T11:17:07.434905+00:00", "exit": 0, "elapsed_s": 68.391, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/P3-02/server/children.py", "head": "8ee93132913d1d414680fa42f26acb454e1926cf", "utc": "2026-12-28T11:17:24.632113+00:00", "exit": 0, "elapsed_s": 29.641, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/P3-05/barriers.py", "head": "8ee93132913d1d414680fa42f26acb454e1926cf", "utc": "2026-12-28T11:17:54.284814+00:00", "exit": 0, "elapsed_s": 28.078, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/P3-06/modes.py", "head": "8ee93132913d1d414680fa42f26acb454e1926cf", "utc": "2026-12-28T11:18:15.832509+00:00", "exit": 0, "elapsed_s": 34.484, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/P3-09/operations/api.py", "head": "8ee93132913d1d414680fa42f26acb454e1926cf", "utc": "2026-12-28T11:18:22.355031+00:00", "exit": 0, "elapsed_s": 13.156, "schemas": []}
+{"test": "tests/P3-09/operations/faults.py", "head": "8ee93132913d1d414680fa42f26acb454e1926cf", "utc": "2026-12-28T11:18:35.510760+00:00", "exit": 0, "elapsed_s": 22.704, "schemas": []}
+{"test": "tests/P3-10/inherit/verify_pending.py", "head": "8ee93132913d1d414680fa42f26acb454e1926cf", "utc": "2026-12-28T11:18:50.309903+00:00", "exit": 0, "elapsed_s": 40.25, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/e2e/p3/warehouses.py", "head": "8ee93132913d1d414680fa42f26acb454e1926cf", "utc": "2026-12-28T11:18:58.210213+00:00", "exit": 0, "elapsed_s": 60.156, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/P4-05/editor_ui.py", "head": "9e1009f903d5dbda4186d5cd094797bb44ebf571", "utc": "2026-12-28T11:23:21.688331+00:00", "exit": 0, "elapsed_s": 27.578, "schemas": []}
+{"test": "tests/P4-10/workspace.py", "head": "9e1009f903d5dbda4186d5cd094797bb44ebf571", "utc": "2026-12-28T11:23:21.688331+00:00", "exit": 0, "elapsed_s": 19.266, "schemas": []}
+{"test": "tests/P4-02/verify.py", "head": "9e1009f903d5dbda4186d5cd094797bb44ebf571", "utc": "2026-12-28T11:23:40.949652+00:00", "exit": 0, "elapsed_s": 17.484, "schemas": []}
+{"test": "tests/P4-03/verify.py", "head": "9e1009f903d5dbda4186d5cd094797bb44ebf571", "utc": "2026-12-28T11:23:49.267543+00:00", "exit": 0, "elapsed_s": 12.938, "schemas": []}
+{"test": "tests/P4-04/check.py", "head": "9e1009f903d5dbda4186d5cd094797bb44ebf571", "utc": "2026-12-28T11:23:58.433734+00:00", "exit": 0, "elapsed_s": 38.391, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/P4-05/lifecycle.py", "head": "9e1009f903d5dbda4186d5cd094797bb44ebf571", "utc": "2026-12-28T11:24:02.197202+00:00", "exit": 0, "elapsed_s": 26.781, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/P4-05/continuation.py", "head": "9e1009f903d5dbda4186d5cd094797bb44ebf571", "utc": "2026-12-28T11:24:28.982378+00:00", "exit": 0, "elapsed_s": 30.0, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/P4-07/check.py", "head": "9e1009f903d5dbda4186d5cd094797bb44ebf571", "utc": "2026-12-28T11:24:36.819464+00:00", "exit": 0, "elapsed_s": 35.672, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/P4-07/shared_package.py", "head": "9e1009f903d5dbda4186d5cd094797bb44ebf571", "utc": "2026-12-28T11:24:58.985917+00:00", "exit": 0, "elapsed_s": 29.844, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/P1-22/web.py", "head": "9e1009f903d5dbda4186d5cd094797bb44ebf571", "utc": "2026-12-28T11:25:12.496262+00:00", "exit": 0, "elapsed_s": 14.859, "schemas": []}
+{"test": "tests/e2e/external/bearer.py", "head": "9e1009f903d5dbda4186d5cd094797bb44ebf571", "utc": "2026-12-28T11:25:27.360097+00:00", "exit": 0, "elapsed_s": 56.172, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/P4-05/live_supervisor.py --browser", "head": "be13e6fe0a7f8ff5a2ddf8742655da987cba3731", "utc": "2026-12-28T11:26:32.156976+00:00", "exit": 0, "elapsed_s": 68.469, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/P4-05/editor_ui.py", "head": "be13e6fe0a7f8ff5a2ddf8742655da987cba3731", "utc": "2026-12-28T11:26:32.157675+00:00", "exit": 0, "elapsed_s": 32.875, "schemas": []}
+{"test": "tests/P4-05/access.py", "head": "be13e6fe0a7f8ff5a2ddf8742655da987cba3731", "utc": "2026-12-28T11:27:05.031158+00:00", "exit": 0, "elapsed_s": 22.125, "schemas": ["0084_a2a_outbound.sql"]}
+{"test": "tests/P4-07/shared_package.py", "head": "be13e6fe0a7f8ff5a2ddf8742655da987cba3731", "utc": "2026-12-28T11:27:27.149261+00:00", "exit": 0, "elapsed_s": 26.781, "schemas": ["0084_a2a_outbound.sql"]}
