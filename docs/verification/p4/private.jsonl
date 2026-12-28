@@ -1,0 +1,4 @@
+{"case": "schema", "utc": "2026-12-28T09:08:04.541167+00:00", "last": "0069_mcp_admission.sql", "count": 69}
+{"case": "X33-recheck", "utc": "2026-12-28T09:08:09.046556+00:00", "direct_targets_added": 0, "admin_draft": 404, "admin_version": 404, "stale_revision": 412, "output_drift": 409, "unchanged": true, "business": 0}
+{"case": "X33-repeat", "utc": "2026-12-28T09:08:09.460252+00:00", "attempts": 2, "calls": 1, "args": {"date": "2026-12-01"}, "result_ref": "stock-B-2026-12-01"}
+{"case": "X33-delete", "utc": "2026-12-28T09:08:11.921044+00:00", "task_after_delete": 404, "immutable_connection": true, "additional_business": 0}

@@ -25,6 +25,7 @@ from starlette.exceptions import HTTPException
 
 from app import events as subscription
 from app import identity, members, preferences, search
+from app.connectors.catalog import routes as connections
 from app.api import models
 from app.goals import api as goals_api
 from app.identity import Rejected, registration, tokens
@@ -760,6 +761,7 @@ app.include_router(models.routes(connect, current_identity))
 app.include_router(models.routes(connect, current_identity,shared=True))
 app.include_router(variables.routes(connect, current_identity))
 app.include_router(capabilities.routes(connect, current_identity))
+app.include_router(connections.routes(connect, current_identity))
 app.include_router(agents.routes(connect, require_session))
 app.include_router(shared.routes(connect,current_identity))
 app.include_router(distribution.routes(connect, require_session))
