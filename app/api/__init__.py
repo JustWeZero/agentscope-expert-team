@@ -681,7 +681,10 @@ def revise(
 
 @app.post("/api/v1/tasks/{root_id}/guides")
 def guide(
-    root_id: tasks.Id, body: tasks.GuideInput, key: CommandKey, request: Request
+    root_id: tasks.Id,
+    body: tasks.GuideInput | tasks.QuestionGuideInput,
+    key: CommandKey,
+    request: Request,
 ) -> tasks.InputReceipt:
     from app.instances.control import add_input
 

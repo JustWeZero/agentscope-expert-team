@@ -7,8 +7,10 @@ export function questionId(question) {
 }
 
 export function pendingFor(snapshot, principal) {
-  if (snapshot?.state !== 'waiting') return []
-  return snapshot.questions.filter(q => q.recipient_id === principal && q.root_id === snapshot.root_id
-    && q.revision_no === snapshot.revision_no && q.task_id === snapshot.task.task_id
-    && q.attempt_no === snapshot.task.attempt_no)
+  if (!['active', 'waiting'].includes(snapshot?.state)) return []
+  return snapshot.questions.filter(q => {
+    if (q.recipient_id !== principal || q.root_id !== snapshot.root_id || q.revision_no !== snapshot.revision_no) return false
+    if (q.task_id === snapshot.task.task_id) return q.attempt_no === snapshot.task.attempt_no
+    return snapshot.team_budget?.attempts.findLast(a => a.task_id === q.task_id)?.attempt_no === q.attempt_no
+  })
 }

@@ -6,7 +6,15 @@ from psycopg.rows import dict_row
 
 from app.identity import Rejected
 from app.instances import busy
-from contracts.tasks import AttemptState, FollowUp, Guide, InputReceipt, Retry, Revise
+from contracts.tasks import (
+    AttemptState,
+    FollowUp,
+    Guide,
+    InputReceipt,
+    QuestionGuideInput,
+    Retry,
+    Revise,
+)
 
 MAX_RETRIES = 3
 _INPUT = """SELECT input_id,root_id,kind,message,state,child_root_id,input_hash
@@ -245,11 +253,18 @@ def add_input(db, scope_id, root_id, body, key, *, admission_open):
         if digest != saved[-1]:
             raise Rejected(409, "idempotency_conflict", "消息键已用于其他任务输入。")
         return _input_receipt(saved)
-    row = _current(db, scope_id, root_id, body)
-    if row["root_state"] not in ("active", "waiting") or (
-        body.command == "guide" and row["root_state"] != "active"
-    ):
-        raise Rejected(409, "stale_action", "原任务目前无法接收此类输入。")
+    if isinstance(body, QuestionGuideInput):
+        from app.tasks.control import lock_question
+
+        _, epoch, instance = lock_question(db, scope_id, root_id, body)
+        if not instance or epoch != int(body.stop_epoch):
+            raise Rejected(409, "stale_action", "原问题目前无法接收追加指令。")
+    else:
+        row = _current(db, scope_id, root_id, body)
+        if row["root_state"] not in ("active", "waiting") or (
+            body.command == "guide" and row["root_state"] != "active"
+        ):
+            raise Rejected(409, "stale_action", "原任务目前无法接收此类输入。")
     if body.command == "follow_up":
         if row["entry_mode"] == "once":
             raise Rejected(409, "conversation_mismatch", "单次执行请另开后续问题。")
@@ -275,7 +290,7 @@ def add_input(db, scope_id, root_id, body, key, *, admission_open):
         (
             scope_id,
             root_id,
-            row["task_id"],
+            int(body.task_id),
             body.revision_no,
             body.attempt_no,
             int(body.stop_epoch),
