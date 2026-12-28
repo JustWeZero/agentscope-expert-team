@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, useId } from 'vue'
 import { ChartNoAxesCombined, Download, FileText, RefreshCw, X } from 'lucide-vue-next'
+import { matchesReference, pinnedResult } from '../delivery/sources'
 import MemoryPanel from '../memory/MemoryPanel.vue'
 import StructuredResult from './StructuredResult.vue'
 import { size, stamp } from '../files/useFiles'
@@ -63,17 +64,16 @@ function read(id) {
     const list = (await props.request(base.value)).items
     if (!valid()) return
     const ref = props.reference
-    items.value = ref ? list.filter(row => props.root === ref.root_id
-      && row.artifact_id === ref.ref && row.version === ref.version) : list
+    items.value = ref ? list.filter(row => props.root === ref.root_id && matchesReference(row, ref)) : list
     const selected = id ? items.value.find(row => row.artifact_id === id) : items.value[0]
     if (!selected) {
-      error.value = '此任务暂无可查看的成果，请检查来源与授权。'
+      error.value = ref ? '引用版本已不可用，请核对来源与授权。' : '此任务暂无可查看的成果，请检查来源与授权。'
       return
     }
     const body = selected.inline ?? (await props.request(path(selected) + '/content', null, null, 'GET', { as: 'text' })).text
     if (!valid()) return
     text.value = body
-    item.value = selected
+    item.value = pinnedResult(selected, ref)
   })
 }
 

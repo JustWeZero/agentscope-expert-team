@@ -12,7 +12,9 @@ const dialog = ref()
 const selected = ref()
 const text = ref('')
 const targetKey = ref('')
-const actions = computed(() => props.task.allowed_actions.filter(a => operations[a.command]))
+const actions = computed(() => props.task.allowed_actions.filter(a => operations[a.command]
+  && (a.command !== 'retry' || (!props.task.partial && props.task.state !== 'partial'
+    && !props.task.unmet_requirements?.length && props.task.retry_remaining > 0))))
 const revoked = computed(() => props.task.blocked?.code === 'release_revoked')
 const active = computed(() => selected.value && actions.value.some(row => matches(row, selected.value)))
 const operation = computed(() => operations[selected.value?.command])

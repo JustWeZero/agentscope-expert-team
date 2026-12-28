@@ -69,7 +69,7 @@ async function copy() {
 </script>
 
 <template>
-  <section class="verification" :aria-label="'外部写入 #' + item.operation_id">
+  <div role="region" class="verification" :aria-label="'外部写入 #' + item.operation_id">
     <CircleAlert aria-hidden="true" />
     <div>
       <strong>外部写入 #{{ item.operation_id }} · {{ labels[detail.observation] }}</strong>
@@ -118,7 +118,7 @@ async function copy() {
         </footer>
       </dialog>
     </Teleport>
-  </section>
+  </div>
 </template>
 
 <style scoped>

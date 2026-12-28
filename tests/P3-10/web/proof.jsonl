@@ -1,0 +1,13 @@
+{"run": "reopen10", "case": "reopen", "utc": "2026-12-28T08:04:15.366343+00:00", "ms": 2140.5, "source_file_version": 1, "latest_version": 2, "new_attachments": 1, "replays": 1, "new_roots": 1}
+{"run": "reopen10", "case": "complete", "utc": "2026-12-28T08:04:35.562815+00:00", "sources": 2, "final_opened": true, "old_state": "partial", "new_children": 1, "old_file_text_preserved": true}
+{"run": "reopen10", "case": "summary", "utc": "2026-12-28T08:04:37.172807+00:00", "status": "PASS"}
+{"run": "compare10", "case": "delivery", "utc": "2026-12-28T08:04:30.362090+00:00", "state": "failed", "gaps": 2, "sources": 0, "retry": false}
+{"run": "compare10", "case": "delivery", "utc": "2026-12-28T08:04:31.354745+00:00", "state": "partial", "gaps": 1, "sources": 2, "retry": false}
+{"run": "compare10", "case": "result_open", "utc": "2026-12-28T08:04:38.833967+00:00", "build": "base", "browser": "161.0.8219.4", "ms": [257.3, 344.4, 351.3, 223.8, 268.2], "p50": 268.2}
+{"run": "compare10", "case": "result_open", "utc": "2026-12-28T08:04:38.833967+00:00", "build": "candidate", "browser": "161.0.8219.4", "ms": [324.2, 290.1, 309.5, 260.4, 229.9], "p50": 290.1}
+{"run": "compare10", "case": "summary", "utc": "2026-12-28T08:04:40.471211+00:00", "status": "PASS"}
+{"run": "faults", "utc": "2026-12-28T08:03:11.372104+00:00", "case": "retry", "root": "1", "version": 1, "revision": 1, "attempts": [1, 2], "remaining": 2, "cancelled": true}
+{"run": "faults", "utc": "2026-12-28T08:03:14.624433+00:00", "case": "nonretryable", "case_name": "unknown", "root": "2", "reason": "model_unknown", "owner": "部署方", "remaining": 3}
+{"run": "faults", "utc": "2026-12-28T08:03:17.973300+00:00", "case": "nonretryable", "case_name": "rejected", "root": "3", "reason": "model_unavailable", "owner": "预置资源管理员", "remaining": 3}
+{"run": "faults", "utc": "2026-12-28T08:03:21.780217+00:00", "case": "nonretryable", "case_name": "revoked", "root": "4", "reason": "release_revoked", "owner": "预置资源管理员", "remaining": 3}
+{"run": "faults", "utc": "2026-12-28T08:03:26.837499+00:00", "case": "PASS", "shutdown": true}
