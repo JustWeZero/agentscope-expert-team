@@ -1,10 +1,11 @@
 """Validate an entire delegation graph before creating any task or delivery."""
 
-import json
 from dataclasses import dataclass, field
 from graphlib import CycleError, TopologicalSorter
 
+from app.checkpoints.payload import encode
 from app.identity import Rejected
+from app.results.selection import Pick, scalar
 from app.team import policy
 from contracts.agents import ResourceRef, TeamStep
 
@@ -36,6 +37,8 @@ class Assignment:
     # Negative keys reference new steps by proposal order until database IDs exist.
     prerequisites: dict[int, str] = field(default_factory=dict)
     replaces: int | None = None
+    reason: str | None = None
+    sources: dict[str, tuple[Pick, int]] = field(default_factory=dict)
 
 
 def existing(ref, prior: dict[int, Prior]):
@@ -52,17 +55,24 @@ def existing(ref, prior: dict[int, Prior]):
     return value
 
 
-def _instruction(step):
+def _instruction(step, inputs, common_conditions):
     if any(
-        isinstance(v, str) and (not v.strip() or "\x00" in v)
-        for v in step.inputs.values()
+        isinstance(v, str) and (not v.strip() or "\x00" in v) for v in inputs.values()
     ):
         raise Rejected(422, "invalid_input", "步骤输入不能为空。")
     value = step.instruction
-    if step.inputs:
-        value += "\n\n步骤输入\n" + json.dumps(
-            step.inputs, ensure_ascii=False, sort_keys=True
-        )
+    if common_conditions:
+        value += "\n\n请返回 JSON 对象，在顶层 conditions 对象中如实报告实际采用的共同条件，不明时填 null。"
+    if inputs:
+        try:
+            payload = encode(inputs)
+        except (ValueError, UnicodeError):
+            raise Rejected(422, "invalid_input", "步骤输入不是有效的 JSON。") from None
+        if len(payload) > 32000:
+            raise Rejected(
+                422, "input_too_large", "步骤输入编码后不能超过 32000 字节。"
+            )
+        value += "\n\n步骤输入\n" + payload.decode()
     if len(value) > 32000:
         raise Rejected(422, "invalid_input", "步骤指令和输入合计超过 32000 字。")
     return value
@@ -124,7 +134,9 @@ def _conflicts(plan, prior):
         writes[node] = objects
 
 
-def resolve_steps(batch: Batch, authority, prior: dict[int, Prior], *, read_only=False):
+def resolve_steps(
+    batch: Batch, authority, prior: dict[int, Prior], *, read_only=False, delivered=None
+):
     """Policy prerequisites become start barriers, never claims of a completed result."""
     content, options, targets = authority
     steps = [batch, *batch.additional_steps]
@@ -136,6 +148,20 @@ def resolve_steps(batch: Batch, authority, prior: dict[int, Prior], *, read_only
     assignments = []
     for step in steps:
         links = _links(step, len(steps), prior)
+        inputs = step.inputs.copy()
+        sources = {}
+        for name, pick in step.inputs.items():
+            if not isinstance(pick, Pick):
+                continue
+            if not step.reason:
+                raise Rejected(422, "reason_required", "请说明引用成果调整分工的原因。")
+            upstream = existing(pick, prior)
+            result = (delivered or {}).get((upstream.task_id, upstream.attempt))
+            if not result or upstream.state != "done":
+                raise Rejected(403, "source_unavailable", "成果尚未投递或已失效。")
+            inputs[name] = scalar(result.document, pick)
+            sources[name] = (pick, result.artifact_id)
+            links[upstream.task_id] = "start_after"
         previous = by_key.get(step.key)
         replacement = None
         if step.replaces:
@@ -171,7 +197,7 @@ def resolve_steps(batch: Batch, authority, prior: dict[int, Prior], *, read_only
                     links[upstream.task_id] = "start_after"
                 required.add(key)
         permission = policy.authorize(
-            content, options, step.key, step.candidate, required, step.inputs
+            content, options, step.key, step.candidate, required, inputs
         )
         target = targets.get(step.candidate)
         if target is None or target[1] != step.candidate.version:
@@ -184,11 +210,13 @@ def resolve_steps(batch: Batch, authority, prior: dict[int, Prior], *, read_only
             Assignment(
                 permission,
                 target,
-                _instruction(step),
-                step.inputs,
+                _instruction(step, inputs, content.team.common_conditions),
+                inputs,
                 frozenset(step.writes),
                 links,
                 replacement,
+                step.reason,
+                sources,
             )
         )
     _conflicts(assignments, prior)

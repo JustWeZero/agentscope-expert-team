@@ -1,12 +1,12 @@
 """A checkpoint, an accepted batch and its input cursor share one lease transaction."""
 
-import json
-
 from pydantic import ValidationError
 
 from app.identity import Rejected
 from app.team import batch, budget
 from app.team.policy import Evidence, assess
+from app.team.replan import adopted
+from contracts.models.chat import parse_json
 
 from . import _receipts, resolve
 
@@ -15,7 +15,7 @@ def _action(text):
     if not text.lstrip().startswith("{"):
         return "deliver", None
     try:
-        raw = json.loads(text)
+        raw = parse_json(text)
     except (ValueError, RecursionError):
         return "revise", "请检查 JSON 的括号，additional_steps 必须放在最外层对象内部。"
     if not isinstance(raw, dict) or "action" not in raw:
@@ -51,7 +51,7 @@ def _dispatch(turn, request_id, proposal):
         )
 
 
-def _evidence(turn, receipts):
+def _evidence(turn, receipts, common_conditions):
     from contracts.agents import ResourceRef
 
     delivered = {}
@@ -59,7 +59,7 @@ def _evidence(turn, receipts):
         if state != "done" or not text:
             continue
         try:
-            outputs = json.loads(text)
+            outputs = parse_json(text)
         except (ValueError, RecursionError):
             outputs = {}
         row = turn.db.execute(
@@ -73,7 +73,7 @@ def _evidence(turn, receipts):
             continue
         delivered[key] = Evidence(
             ResourceRef.model_validate(candidate),
-            row[0],
+            adopted(row[0], outputs, common_conditions),
             outputs if isinstance(outputs, dict) else {},
         )
     return delivered
@@ -130,7 +130,9 @@ def commit(turn, request_id, answer):
     elif action in ("wait", "deliver") and pending:
         action, meaningful = "wait", True
     elif action == "deliver":
-        gaps = assess(doc, options, _evidence(turn, receipts))
+        gaps = assess(
+            doc, options, _evidence(turn, receipts, doc.team.common_conditions)
+        )
         if gaps:
             feedback = "；".join(gaps)
             action, immediate = "revise", True

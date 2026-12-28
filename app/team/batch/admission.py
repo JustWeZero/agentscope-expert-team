@@ -6,6 +6,7 @@ from hashlib import sha256
 from psycopg.types.json import Jsonb
 
 from app.identity import Rejected
+from app.results.selection import delivered
 from app.tasks import edges
 from app.team.permissions import freeze
 from contracts.agents import ResourceRef
@@ -101,7 +102,7 @@ def _instantiate(db, index, parent, cid, epoch, position, step, prior):
     freeze(db, sid, tid, step.permission, instruction=step.instruction)
     db.execute(
         """INSERT INTO delegation_step(scope_id,root_id,revision_no,action_id,position,task_id,
-              inputs,writes,replaces,replaced_attempt) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+              inputs,writes,replaces,replaced_attempt,reason) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
         (
             *index,
             position,
@@ -110,6 +111,7 @@ def _instantiate(db, index, parent, cid, epoch, position, step, prior):
             sorted(step.writes),
             step.replaces,
             prior[step.replaces].attempt if step.replaces else None,
+            step.reason,
         ),
     )
     return tid
@@ -128,6 +130,24 @@ def _emit(db, sid, root, rev, epoch, prior, ids, tid, step):
                   VALUES (%s,%s,%s,%s,1,%s)""",
             (sid, upstream, attempt, tid, phase),
         )
+    if step.sources:
+        with db.cursor() as cursor:
+            cursor.executemany(
+                """INSERT INTO selected_input(scope_id,target_id,field_name,source_id,source_attempt,artifact_id,pointer)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+                [
+                    (
+                        sid,
+                        tid,
+                        name,
+                        int(pick.task_id),
+                        pick.attempt_no,
+                        artifact,
+                        pick.pointer,
+                    )
+                    for name, (pick, artifact) in step.sources.items()
+                ],
+            )
     key = (sid, tid, 1)
     ready = edges.status(db, key, "start_after")
     if ready == "blocked" or edges.status(db, key) == "blocked":
@@ -175,7 +195,17 @@ def accept(db, sid: int, root_id: int, parent_task_id: int, proposal: Batch, res
             return {"task_ids": [str(r[0]) for r in rows]}
         authority = resolve(db, sid, root_id, parent_task_id, proposal.revision_no)
         prior = _prior(db, sid, root_id, proposal.revision_no)
-        steps = resolve_steps(proposal, authority, prior, read_only=read_only)
+        results = delivered(
+            db,
+            sid,
+            root_id,
+            proposal.revision_no,
+            parent_task_id,
+            [proposal, *proposal.additional_steps],
+        )
+        steps = resolve_steps(
+            proposal, authority, prior, read_only=read_only, delivered=results
+        )
         validate_delegations(
             db,
             sid,
