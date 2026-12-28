@@ -1,0 +1,6 @@
+{"case": "schema", "utc": "2026-12-28T07:25:56.439293+00:00", "last": "0056_supervisor_clock.sql", "count": 56}
+{"case": "verified", "protocol": "chat", "images": true, "posts": 2}
+{"case": "delegated_denied", "utc": "2026-12-28T07:26:03.454662+00:00", "calls": 0, "variables": 0, "tools": []}
+{"case": "delegated_allowed", "utc": "2026-12-28T07:26:07.180908+00:00", "calls": 1, "child_variables": 1, "redemptions": 2, "foreign_denied": 4, "pending": 0}
+{"case": "supervisor", "utc": "2026-12-28T07:26:07.180908+00:00", "decisions": ["delegate", "delegate", "deliver"], "receipts": ["failed", "done"], "state": "done"}
+{"case": "PASS", "utc": "2026-12-28T07:26:07.180908+00:00"}
