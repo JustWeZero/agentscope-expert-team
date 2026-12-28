@@ -20,7 +20,27 @@ python tests/P4-02/preview.py
 
 主线没有个人外部专家连接和空间智能体接入中心。连接检测含凭据、身份、能力和草稿校验，这项交互无基线。个人能力包数据只用于已有路径的回归比较。
 
-## X33 待验场景
+## 候选版验证
+
+后端 `85d714c`、页面和字段差异 `f24de31`，临时应用主代理的路由注册、工作台入口和超时配置。数据库迁移到 0069，API 连接使用 `aet_identity`，任务使用 `aet_tasks`。按上面的命令构建页面，保留环境变量并执行下列命令。
+
+```powershell
+python -m pytest -q tests/P4-02
+python tests/P4-02/verify.py
+python tests/P4-02/browser.py
+python tests/P4-02/preview.py
+```
+
+- [能力和试跑反例](test_catalog.py)共 11 项通过。检查工具存在性、生命周期声明、未授权参数及操作号来源。
+- [服务端实测](verify.jsonl)来自 [verify.py](verify.py)。使用独立进程的内网测试仓和临时私有 CA，未调用模型。使用同一消息键试跑两次，对端只收到一次 `stock_agent`，输入仅 `date=2026-12-01`，结果数量 12。带业务写入的试跑返回 403。该入口只允许已配置的只读查询。
+- [浏览器实测](browser.jsonl)来自 [browser.py](browser.py)。Chromium 161.0.8219.4 普通成员页面，单用户、单连接、一个工具，每次从点击只读检测到工具名及完成提示同时出现。首次 133.8 ms，随后五次中位数 134.4 ms，范围 134 至 135.8 ms。每次 HTTP 200，逐次确认初始化、初始化完成通知、工具列表各一次，业务调用为零。
+- [原个人能力包复测](candidate.jsonl)首次 54.4 ms，随后五次中位数 38.6 ms，范围 29.1 至 51 ms。六次业务调用为零。中位数未超复查线，样本范围重叠，不据此推断速度变化。
+
+## X33 操作与反例
+
+下表列出验收依据。X33-01 至 04 已在独立环境执行。X33-05 已核对无历史副本删除、试跑或发布历史阻止删除，以及同一主体删除空会话 204 后版本仍可读。含外部专家调用的会话、绑定引用及 X33-06 需随 P4-07、P4-10 和 P4-09 联测。
+
+现场复核了[桌面](catalog-1280.png)、[窄屏](catalog-390.png)、[参数增加 site 后提示差异](changes.png)、[重复连接与空凭据副本](copy.png)和[仅提交不可核实](submit.png)。
 
 | 编号 | 操作和反例 | 验收依据 |
 |---|---|---|
@@ -30,3 +50,19 @@ python tests/P4-02/preview.py
 | X33-04 | 试跑只读查询，发布多个版本，恢复历史版本 | 查询只调用一次，核对参数与结果。恢复产生新草稿，原发布版不变 |
 | X33-05 | 删除未使用副本、有历史连接、被定义引用的连接和相关会话 | 可删除未使用副本。删除有历史或引用的连接返回 409。会话独立可删 |
 | X33-06 | 在个人编辑器绑定能力，直接使用与主管委派 | 与 P4-07、P4-10、P4-09 联测，按调用身份、版本和对端记录核对 |
+
+## 测试环境接入
+
+从工程根目录将 `tests/P4-02` 和 `tests/e2e/external` 加入测试脚本的模块搜索路径。[connections.py](connections.py) 提供 `targets` 和 `publish`。调用方保管临时库的 `AET_MASTER_KEY`，在同一轮 API、执行器与重启间使用同一值。测试脚本仅生成本轮临时凭据。
+
+```python
+from connections import publish, targets
+from warehouse import warehouse
+
+with warehouse("query") as peer, targets(peer) as env:
+    ref = publish(api, peer, name="乙仓", mode="query")
+```
+
+这里的 `api` 是已登录的 `lab.client`。若复用 P1-22 测试环境，在它配置完原端点后进入 `targets`。多个测试服务同时传给 `targets(*peers)`。测试服务和 API 在不同进程运行时，先进入 `targets`，再启动 API 与执行器。子进程默认继承测试环境，显式指定环境时将 `env` 合入本轮测试配置。已运行的独立进程不会自动获取新端点。该帮助函数只设置回环端点清单 `AET_MCP_ENDPOINTS`。真实 HTTPS 部署的证书和网络策略见[凭据命令](../../ops/credentials/README.md)。
+
+`publish` 返回含来源、资源号、版本、工具名和工具指纹的 `ConnectionRef` 字典。测试作业声明时，给 `warehouse` 和 `publish` 同时传 `jobs` 或 `submit`。前者绑定核实、读取、停止，后者仅声明提交。两者只允许业务字段 `quantity`，操作号交由平台注入。
