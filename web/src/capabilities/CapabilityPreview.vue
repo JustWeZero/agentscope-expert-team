@@ -25,13 +25,18 @@ defineProps({
       <dd>{{ capability.read_only ? '只读，不写入外部数据' : '允许执行 ' + capability.tool }}</dd>
       <dt>{{ fields ? '本次外发' : '可外发字段' }}</dt>
       <dd>{{ (fields || capability.fields).join('、') || '无' }}</dd>
-      <template v-if="!capability.read_only">
+      <template v-if="capability.protocol === 'A2A'">
+        <dt>上下文</dt><dd>{{ capability.continue_context ? '可续接同一目标或点名对话' : '只在原任务内补答' }}</dd>
+        <template v-if="capability.fields.includes('task')"><dt>子任务</dt><dd>task 可包含主管分配的子任务指令</dd></template>
+      </template>
+      <template v-else-if="!capability.read_only">
         <dt>关联字段</dt><dd>系统生成原操作号 operation_id，请勿手动填写。</dd>
       </template>
       <dt>文件版本</dt>
       <dd>{{ files.map(f => '#' + f.file_id + ' v' + f.version).join('、') || '不发送文件' }}</dd>
       <dt>结果核实</dt>
-      <dd>{{ capability.actions.includes('query') ? '可按原操作号查询' : '服务未提供按原操作号核实的途径' }}</dd>
+      <dd v-if="capability.protocol === 'A2A'">取得远端任务标识后可核实{{ capability.actions.includes('stop') ? '，可请求取消' : '' }}</dd>
+      <dd v-else>{{ capability.actions.includes('query') ? '可按原操作号查询' : '服务未提供按原操作号核实的途径' }}</dd>
     </dl>
   </section>
 </template>

@@ -106,14 +106,39 @@ def supervisor(state, a, b, c, files=False):
         "按仓名列出各仓阿拉伯数字库存，算出最高和最低库存差。禁止重算或重复委派。" + ("乙仓还必须在 inputs 填入 files 字段，值为 stock.txt，禁止给其他仓库。" if files else ""))
 
 
-def exercise(state, service, mcp, case, sup):
+def web_submit(page, goal):
+    from query_ui import click, expect
+
+    click(page, "选择对话目标")
+    picker = page.get_by_role("dialog", name="选择对话目标")
+    click(picker, "主管对话")
+    picker.locator(".option").filter(has_text="库存比较三仓").click()
+    click(picker, "确定")
+    page.get_by_label("消息", exact=True).fill(goal)
+    with page.expect_response("**/chat/preview") as preview:
+        click(page, "发送消息")
+    dialog = page.get_by_role("dialog", name="确认发送范围")
+    expect(dialog).to_contain_text("A2A 1.0 HTTP+JSON")
+    expect(dialog).to_contain_text("stock_agent")
+    dialog.screenshot(path=HERE / ".runtime/approval.png")
+    dialog.locator(".scope").evaluate("el => el.scrollTop = el.scrollHeight")
+    dialog.screenshot(path=HERE / ".runtime/authorized.png")
+    with page.expect_response(lambda r: r.url.endswith("/tasks") and r.request.method=="POST") as sent:
+        click(dialog, "确认发送")
+    return preview.value.json(), sent.value.json()
+
+
+def exercise(state, service, mcp, case, sup, page=None):
     remote = Remote(case)
     service.respond = remote
     user = state.user
     before = len(business(mcp))
     start = perf_counter()
     goal = DAY + (" 比较甲仓、乙仓和丙仓" if case=="B" else " 比较甲仓和乙仓") + "的库存，列出数量和最大差值。"
-    if case=="T":
+    if page:
+        plan, receipt = web_submit(page, goal)
+        assert service.token not in str(plan) and remote.count == 0 and before == len(business(mcp))
+    elif case=="T":
         user = state.owner
         plan = request(user, "trials/plan", dict(agent_id=sup["id"], revision=2, mode="live", message=goal), 201)
         receipt = write(user,"trials",dict(plan_id=plan["plan_id"],message=goal),201)
@@ -192,6 +217,12 @@ def exercise(state, service, mcp, case, sup):
     assert all(n in view["answer"] for n in ["甲","乙","7","19","12"])
     if case=="B":
         assert "丙" in view["answer"]
+    if page:
+        from query_ui import expect
+
+        expect(page.get_by_test_id("answer")).to_have_text(view["answer"], timeout=25000)
+        page.get_by_test_id("answer").scroll_into_view_if_needed()
+        page.get_by_test_id("dialogue").screenshot(path=HERE / ".runtime/delivery.png")
 
 
 def main():
@@ -213,6 +244,18 @@ def main():
         cases = sys.argv[1:] or ["A","B","C","D","H","T","U"]
         if "H" in cases:
             attachment = supervisor(state,a,b,None,files=True)
+        if cases == ["--browser"]:
+            from query_ui import session, sync_playwright
+
+            with sync_playwright() as play, play.chromium.launch() as browser:
+                page = session(state, browser, state.user)
+                page.set_viewport_size({"width": 1480, "height": 1600})
+                errors = []
+                page.on("pageerror", lambda exc: errors.append(str(exc)))
+                exercise(state, service, mcp, "B", three, page=page)
+                assert not errors
+                emit("A2A-browser", chromium=browser.version, errors=errors)
+            cases = []
         for case in cases:
             exercise(state,service,mcp,case,attachment if case=="H" else three if case=="B" else two)
         impact = request(state.owner, path+"/versions/1/impact")
@@ -222,8 +265,9 @@ def main():
         command(state.owner,path+"/versions/1/disable",draft=saved)
         request(state.user,"chat/preview",old,status=409)
         emit("A2A-disabled", cached=409)
-        calls = state.admin.execute("""SELECT task_id,attempt_no,request_id::text,outcome
+        calls = state.admin.execute("""SELECT task_id,attempt_no,request_id::text,outcome,mode,generation_id IS NOT NULL,provider_ms
                    FROM model_call ORDER BY task_id,attempt_no,request_no""").fetchall()
+        assert calls and all(call[3:6] == ("completed","live",True) for call in calls)
         emit("A2A-model-calls", provider=model.provider, requests=calls)
 
 
