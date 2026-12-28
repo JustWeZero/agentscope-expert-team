@@ -350,7 +350,7 @@ function close() {
 </template>
 
 <style scoped>
-.agent-card { overflow-wrap: anywhere; background: #eff7f6; border-radius: 10px; padding: 14px; display: grid; gap: 5px; }
+.agent-card { grid-column: 1 / -1; overflow-wrap: anywhere; background: #eff7f6; border-radius: 10px; padding: 14px; display: grid; gap: 5px; }
 button[aria-pressed="true"] { background: #d8eee9; color: #12473d; }
 .trigger, .row, header, h2, button, .check { display: flex; align-items: center; gap: 8px; }
 .trigger { width: 100%; justify-content: flex-start; }

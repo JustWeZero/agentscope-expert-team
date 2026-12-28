@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import secrets
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -24,14 +25,18 @@ def run():
     calls = []
     with (
         endpoint(calls) as remote,
-        patch.dict(os.environ, AET_MCP_ENDPOINTS=remote),
+        patch.dict(os.environ, AET_MCP_ENDPOINTS=remote, AET_MASTER_KEY=secrets.token_hex(32)),
         environment() as (url, _, setup_key),
         lab.client(url) as api,
         sync_playwright() as play,
     ):
         check(api.post("auth/setup", json=credentials("owner") | {"setup_key": setup_key}), 201)
         member = credentials("member")
-        check(api.post("auth/register", json=member), 201)
+        workspace = check(api.post("auth/register", json=member), 201).json()["workspace_id"]
+        check(api.post("settings/variables", json={
+            "scope": "personal", "name": "MCP_TOKEN", "value": secrets.token_hex(20),
+            "grants": [{"workspace_id": workspace, "host": "127.0.0.1"}],
+        }), 201)
         browser = play.chromium.launch(args=["--disable-background-networking"])
         page = browser.new_page()
         page.set_default_timeout(15000)
@@ -90,11 +95,13 @@ def run():
         expect(dialog.get_by_label("包名称")).to_have_value("reports")
         expect(dialog.get_by_label("已登记的 MCP 地址")).to_have_value(remote)
         assert not sent
+        dialog.get_by_label("鉴权方式").select_option("bearer")
+        dialog.get_by_label("凭据来源").select_option("variable")
         variable = dialog.get_by_label("凭据变量名称")
         variable.fill("MCP_TOKEN")
         dialog.get_by_role("button", name="预览", exact=True).click()
         expect(dialog.get_by_label("lookup", exact=True)).to_be_checked()
-        assert sent == [{"endpoint": remote}]
+        assert sent == [{"endpoint": remote, "credential_variable": "MCP_TOKEN"}]
         dialog.get_by_label("包名称").fill("loopback")
         install = dialog.get_by_role("button", name="安装能力包")
         expect(install).to_be_disabled()
@@ -114,6 +121,7 @@ def run():
         reports.get_by_role("button", name="刷新").click()
         dialog.get_by_role("button", name="预览", exact=True).click()
         expect(dialog.get_by_label("允许返回的字段")).to_have_value("status, number")
+        dialog.get_by_label("凭据来源").select_option("variable")
         address = dialog.get_by_label("已登记的 MCP 地址")
         address.fill(remote + "-changed")
         expect(dialog.get_by_role("button", name="保存刷新")).to_have_count(0)

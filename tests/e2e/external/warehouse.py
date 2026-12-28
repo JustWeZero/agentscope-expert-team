@@ -107,7 +107,7 @@ class Handler(BaseHTTPRequestHandler):
             event = dict(
                 received_ns=time.time_ns(), method=method, rpc_id=rpc.get("id"), tool=name,
                 arguments=args, subject=subject if authorized else None, version=version if authorized else None,
-                posted=False, observation="ok",
+                posted=False, observation="ok", has_auth="Authorization" in self.headers,
             )
             catalog = tools(mode, drift)
             if not authorized:
@@ -186,6 +186,10 @@ class Warehouse:
         digest = sha256(("Bearer " + self.token).encode()).digest()
         self.db.execute("UPDATE config SET subject=?, digest=?, version=version+1", (self.subject, digest))
         return self.token
+
+    def anonymous(self):
+        digest = sha256(b"").digest()
+        self.db.execute("UPDATE config SET digest=?, version=version+1", (digest,))
 
     def drift(self, change="schema"):
         assert change in ("none", "schema", "output", "description", "tools")

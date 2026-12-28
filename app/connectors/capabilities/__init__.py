@@ -10,7 +10,7 @@ from app.connectors import catalog, security
 from app.identity import Rejected
 from app.storage import Scope, scoped
 from app.tools.capabilities import CapabilityDenied
-from contracts.agents import ConnectionRef
+from contracts.agents import ConnectionRef, PackageSource
 from contracts.tasks import FileRef
 from contracts.tools.mcp import payload
 
@@ -51,6 +51,7 @@ class Capability:
     fields: tuple[str, ...]
     operations: dict[str, str]
     report: dict
+    package_source: PackageSource | None = None
 
     @property
     def tool(self):
@@ -86,13 +87,16 @@ class Capability:
 
     def preview(self):
         card = self.report.get("card")
-        return dict(
+        result = dict(
             **({"protocol": "A2A", "binding": card["binding"],
                 "skill": self.report["tools"][self.tool]["skill"]} if card else {}),
             endpoint=self.endpoint, subject=self.subject, protocol_version=self.protocol_version,
             tool=self.tool, version=self.ref.version, fields=list(self.fields), actions=list(self.actions),
             read_only=self.read_only, parameters=self.parameters, result=self.result,
         )
+        if self.package_source:
+            result.update(label=self.package_source.expert_label, package_source=self.package_source.model_dump())
+        return result
 
     def prepare(self, arguments: dict, *, action="submit", operation_id=None, files: tuple[FileRef, ...] = ()):
         if action not in self.operations:

@@ -12,7 +12,7 @@ const nodes = computed(() => selected.value.map((ref, i) => ({ ref, i, option: f
 const matches = computed(() => {
   const needle = query.value.trim().toLowerCase()
   const keys = new Set(selected.value.map(reference))
-  return props.options.filter(option => !keys.has(reference(option.ref))
+  return props.options.filter(option => !(option.protocol === 'A2A' && !option.ref.version) && !keys.has(reference(option.ref))
     && [describe(option), option.protocol, kinds[option.kind]?.name].join(' ').toLowerCase().includes(needle))
 })
 

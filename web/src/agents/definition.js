@@ -8,7 +8,7 @@ export const kinds = {
   external: { name: '外部专家', icon: Plug },
 }
 
-export const origins = { personal: '个人', package: '个人工具', shared: '空间共享', preset: '组织预置' }
+export const origins = { personal: '个人', package: '能力包', shared: '空间共享', preset: '组织预置' }
 
 export function emptyDraft(kind) {
   return {
@@ -40,6 +40,10 @@ export function version(ref) {
 }
 
 export function describe(option) {
+  if (option.package_source) {
+    const source = option.package_source
+    return [source.origin === 'personal' && '个人工具', option.label, version(source)].filter(Boolean).join(' · ')
+  }
   if (!option.ref.origin && !option.ref.package_id) return option.label
   return [origins[option.ref.origin], option.label, version(option.ref)].filter(Boolean).join(' · ')
 }

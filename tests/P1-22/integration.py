@@ -229,7 +229,7 @@ def expert(db, publisher, scope, remote, tool, skill):
 
 def run(*, lazy=False, drift=False):
     calls, token = [], secrets.token_hex(20)
-    authentication = {"required": False}
+    authentication = {"required": True}
     fixture = pending_fixture()
     with (
         endpoint(calls, guarded(token, authentication)) as remote,
@@ -251,7 +251,9 @@ def run(*, lazy=False, drift=False):
             "name": "MCP_TOKEN", "scope": "personal", "value": token,
             "grants": [{"workspace_id": account["workspace_id"], "host": "127.0.0.1"}],
         }), 201)
-        preview = check(member.post(URL + "/preview/remote", json={"endpoint": remote}), 200).json()
+        preview = check(member.post(URL + "/preview/remote", json={
+            "endpoint": remote, "credential_variable": "MCP_TOKEN",
+        }), 200).json()
         check(member.post(URL + "/preview/remote", json={"endpoint": "http://127.0.0.1:9/mcp"}), 422)
         candidate = check(member.post(URL + "/remote", json={
             "name": "loopback", "endpoint": remote, "fingerprint": preview["fingerprint"],
@@ -328,7 +330,6 @@ def run(*, lazy=False, drift=False):
             assert capabilities.definition(runner, consumer, tool).source_id != source
             assert capabilities.skill(runner, consumer, skill).text == "Private fixture instructions"
 
-        authentication["required"] = True
         authentication["changed"] = drift
         _, ticket = fixture["leases"]["start"](db, db, db, scope, release)
         with agent_process(db, ticket) as guest:
@@ -397,6 +398,7 @@ def run(*, lazy=False, drift=False):
         assert calls == ["fixture", "fixture"]
         record("revoked", additional_calls=0)
         enabled = check(member.patch(ref_path, json={"revision": 3, "enabled": True}), 200).json()
+        authentication["token"] = token
         republished = check(member.post(ref_path + "/publish", json={"revision": enabled["revision"]}), 200).json()
         current = tool.model_copy(update={"version": republished["active_version"]})
         assert current.version == 2 and agent_refs(peer) == ([current], [])

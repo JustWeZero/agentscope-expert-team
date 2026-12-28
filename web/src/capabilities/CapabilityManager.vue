@@ -19,7 +19,12 @@ const refreshing = ref(null)
 const endpoint = ref('')
 const label = ref('')
 const origin = computed(() => endpointError(endpoint.value) ? '' : new URL(endpoint.value).origin)
+const auth = ref('none')
+const source = ref('direct')
+const token = ref('')
 const credentialNames = ref({})
+const saved = computed(() => refreshing.value?.endpoint === endpoint.value.trim()
+  ? refreshing.value?.credential_variable : null)
 const preview = ref(null)
 const pending = ref(false)
 const error = ref('')
@@ -45,6 +50,9 @@ function reset(next, item = null) {
   refreshing.value = item
   endpoint.value = item?.endpoint || ''
   label.value = item?.name || ''
+  auth.value = item?.credential_variable ? 'bearer' : 'none'
+  source.value = 'direct'
+  token.value = ''
   credentialNames.value = item?.credential_variable ? { [origin.value]: item.credential_variable } : {}
   preview.value = null
   query.value = error.value = notice.value = ''
@@ -114,13 +122,31 @@ async function skillInstalled(items) {
     : '已安装并发布 ' + items.length + ' 个 Skill。可在智能体中心选用。'
 }
 
+function changeAuth() {
+  token.value = error.value = ''
+  preview.value = null
+}
+
+function remote() {
+  const address = endpoint.value.trim()
+  const problem = endpointError(address)
+  if (problem) throw new Error(problem)
+  const target = { endpoint: address }
+  if (auth.value === 'none') return target
+  if (source.value === 'variable') {
+    return { ...target, credential_variable: credentialNames.value[origin.value]?.trim() }
+  }
+  if (!token.value && saved.value) return { ...target, credential_variable: saved.value }
+  if (!/^[A-Za-z0-9._~+/-]+=*$/.test(token.value)) {
+    throw new Error('请只填写令牌内容，不要包含空格或 Bearer 前缀。')
+  }
+  return { ...target, bearer_token: token.value }
+}
+
 function inspectSource() {
   preview.value = null
   run(async () => {
-    const address = endpoint.value.trim()
-    const problem = endpointError(address)
-    if (problem) throw new Error(problem)
-    const result = await props.request(base + '/preview/remote', { endpoint: address })
+    const result = await props.request(base + '/preview/remote', remote())
     const prior = refreshing.value?.tools || []
     preview.value = {
       fingerprint: result.fingerprint,
@@ -147,8 +173,7 @@ function install() {
   run(async () => {
     const { fingerprint } = preview.value
     const body = {
-      name: label.value.trim(), endpoint: endpoint.value.trim(), fingerprint,
-      credential_variable: credentialNames.value[origin.value]?.trim() || null,
+      ...remote(), name: label.value.trim(), fingerprint,
       selected: included.value.map(selection),
     }
     const item = refreshing.value
@@ -251,7 +276,7 @@ function remove(item) {
               <p class="sub">
                 {{ item.can_manage === false ? '成员 #' + item.owner_id + ' 发布' : '我安装的' }}
                 <span v-if="item.shared" class="shared"> · 空间共享</span>
-                <span v-if="item.endpoint"> · {{ item.endpoint }}</span>
+                <span v-if="item.endpoint"> · {{ item.endpoint }} · {{ item.credential_variable || item.requires_credential ? 'Bearer Token' : '无鉴权' }}</span>
                 <span v-else-if="item.skill_source === 'zip'"> · Skill ZIP</span>
                 <span v-else-if="item.skill_source" :title="item.skill_source.path">
                   · GitHub · {{ item.skill_source.repository }} @ {{ item.skill_source.commit.slice(0, 8) }}
@@ -304,20 +329,47 @@ function remove(item) {
           </div>
           <McpConfig v-if="view === 'json'" :packages="owned" :disabled="pending" @choose="choose" />
           <template v-else>
-            <form @submit.prevent="preview ? install() : inspectSource()">
+            <form autocomplete="off" @submit.prevent="preview ? install() : inspectSource()">
               <label>已登记的 MCP 地址
                 <input v-model="endpoint" type="url" placeholder="https://tools.example.com/mcp" required
-                  maxlength="1024" :disabled="pending" @input="preview = null; error = ''" />
+                  maxlength="1024" :disabled="pending" @input="changeAuth" />
               </label>
               <p class="sub">请使用管理员已登记的地址。预览只读取工具定义，不执行工具。</p>
               <div class="pair">
                 <label>包名称<input v-model="label" :required="!!preview" maxlength="60" placeholder="例如，订单查询" :disabled="!!refreshing || pending" /></label>
-                <label>凭据变量名称（可选）
-                  <input v-model="credentialNames[origin]" pattern="[A-Z_][A-Z0-9_]{0,63}" maxlength="64"
-                    :disabled="pending || !origin" placeholder="SERVICE_TOKEN" autocomplete="off" />
+                <label>鉴权方式
+                  <select v-model="auth" :disabled="pending" @change="changeAuth">
+                    <option value="none">无鉴权</option>
+                    <option value="bearer">Bearer Token</option>
+                  </select>
                 </label>
               </div>
-              <p class="sub">需要鉴权时，填写已授权给该主机的运行变量名。请勿粘贴密钥。</p>
+              <template v-if="auth === 'bearer'">
+                <div class="pair">
+                  <label>凭据来源
+                    <select v-model="source" :disabled="pending" @change="changeAuth">
+                      <option value="direct">{{ saved ? '保留或替换令牌' : '直接填写' }}</option>
+                      <option value="variable">引用运行变量</option>
+                    </select>
+                  </label>
+                  <label v-if="source === 'direct'">令牌
+                    <input v-model="token" type="password" :required="!saved" maxlength="4096"
+                      :disabled="pending" :placeholder="saved ? '留空保留，填写则替换' : '只填写令牌内容'"
+                      autocomplete="off" spellcheck="false" @input="preview = null; error = ''" />
+                  </label>
+                  <label v-else>凭据变量名称
+                    <input v-model="credentialNames[origin]" pattern="[A-Z_][A-Z0-9_]{0,63}" maxlength="64"
+                      required :disabled="pending" placeholder="SERVICE_TOKEN" autocomplete="off"
+                      @input="preview = null; error = ''" />
+                  </label>
+                </div>
+                <p v-if="source === 'direct'" class="sub">
+                  只填令牌内容，系统会自动添加 Bearer 前缀。保存时新令牌将加密存为当前空间的个人运行变量，仅授权给该主机。
+                </p>
+                <p v-else class="sub">请填写已授权给该主机的运行变量名，系统会自动添加 Bearer 前缀。</p>
+                <p v-if="shared" class="sub">发布后不会共享个人令牌。其他成员需自行配置同名变量和主机授权。</p>
+              </template>
+              <p v-if="saved" class="sub">当前变量 {{ saved }}。更换凭据或取消鉴权不会删除原变量，可在运行变量中撤权。</p>
               <footer v-if="!preview">
                 <button class="solid" :disabled="pending">{{ pending ? '正在预览…' : '预览' }}</button>
               </footer>
@@ -403,7 +455,7 @@ footer { justify-content: flex-end; }
 footer .solid { padding-inline: 20px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 label { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); margin: 0; gap: 6px; font-size: 14px; }
-input {
+input, select {
   width: 100%;
   height: 38px;
   padding: 0 10px;
@@ -412,10 +464,11 @@ input {
   font: inherit;
   font-weight: 400;
   color: #142b30;
+  background: white;
 }
 input::placeholder { font-size: 14px; }
-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px #06756418; }
-input:disabled { color: var(--secondary); background: #f3f7f6; }
+input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px #06756418; }
+input:disabled, select:disabled { color: var(--secondary); background: #f3f7f6; }
 .files { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: 6px; }
 .files button { color: var(--accent); min-height: 30px; font-size: 13px; padding: 3px 6px; }
 @media (max-width: 620px) {
