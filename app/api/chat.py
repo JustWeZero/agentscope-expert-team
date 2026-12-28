@@ -49,7 +49,15 @@ def routes(connect, current_identity):
             scoped(db, user.scope),
             identity(connect, user) as auth,
         ):
-            return conversations.preview(db, auth, user, body)
+            result = conversations.preview(db, auth, user, body)
+            may_write = result["writable"] or any(
+                "MCP · " in target for target in result["permissions"]["external_targets"]
+            )
+            result["verification_notice"] = (
+                "若写入服务不支持按原操作号核实，断线后无法确认结果。请勿重复提交。"
+                if may_write and not body.read_only else None
+            )
+            return result
 
     @router.post("/attachments", status_code=201)
     def upload(request: Request, body: files.Upload):
