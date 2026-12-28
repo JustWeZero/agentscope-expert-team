@@ -112,7 +112,7 @@ def _pin(db, user, ref, source, report):
                VALUES(%s,%s,%s,%s,%s,%s,%s) RETURNING pin_id""",
             (*key, source.tool.spec.name, Jsonb(report), source.variable_id, source.version),
         ).fetchone()
-        audit(db, user, "api", "mcp.detect", True, int(ref.id), ref.version)
+        audit(db, user, "api", "mcp.map", True, pin, ref.version)
     return _option(_ref(pin, ref.version, source.tool.spec.name, report), source, report)
 
 
