@@ -55,7 +55,6 @@
 .signed button:disabled { cursor: default; }
 .signed .start:hover, .send:enabled:hover { background: #005547; }
 .signed aside h2 { font-size: 13px; color: #657c78; margin: 30px 12px 10px; font-weight: 500; }
-.signed nav { flex: 1; overflow-y: auto; }
 .recent-row { display: flex; align-items: center; padding-right: 4px; border-radius: 10px; }
 .recent-row.current { background: #dcefe8; }
 .recent-row > button:first-child { min-width: 0; padding-right: 4px; }
@@ -73,7 +72,6 @@
 .signed nav button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .signed nav i { flex: none; width: 6px; height: 6px; background: #099479; border-radius: 50%; }
 .signed nav svg { width: 16px; height: 16px; }
-.signed .identity { display: grid; grid-template-columns: minmax(0, 1fr); max-height: 68%; overflow-y: auto; border-top: 1px solid #dce6e3; margin-top: 10px; }
 .signed .spaces { grid-template-columns: minmax(0, 1fr); margin-top: 12px; gap: 3px; }
 .signed .space { min-height: 38px; background: none; border: 0; box-shadow: none; font-size: 14px; padding: 8px 12px; font-weight: 500; }
 .signed .space svg { width: 18px; height: 18px; }

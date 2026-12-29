@@ -23,7 +23,7 @@ from app.gateway import Turn
 from app.gateway.candidate import verified_turn, verify_feedback
 from app.models.broker import Broker, Connection
 from app.models.gateway import assistant_hash, register
-from app.runner.budget import Budget, Exhausted
+from app.runner.budget import Budget
 from app.runner.recovery import UnknownOperation, restore
 from app.runner.tools import invoke, seal
 from app.scheduler import queue
@@ -108,13 +108,19 @@ def seed(db):
     return expert, broker
 
 
-def prepare(db, expert, broker, *, duration=120):
+def prepare(db, expert, broker, *, duration=120, legacy=False):
     holder, ticket = leases["start"](db, db, db, ADMIN, expert, duration=duration)
     turn = Turn(db, holder, ticket, broker)
     cp = Checkpoints(db, holder, ticket, Objects())
     _, prompt = turn.read()
     budget = Budget(turn)
-    assert cp.begin(1, prompt.input_hash(), on_begin=budget.charge)
+    def charge_legacy(scope):
+        db.execute(
+            "INSERT INTO execution_budget(scope_id,task_id,max_steps,active_ms) VALUES (%s,%s,1,1000)",
+            turn.key[:2],
+        )
+
+    assert cp.begin(1, prompt.input_hash(), on_begin=charge_legacy if legacy else budget.charge)
     with turn.authorized():
         rid, status = register(db, turn.msg, turn.epoch, prompt, "deterministic")
         assert status == "sending"
@@ -125,6 +131,8 @@ def prepare(db, expert, broker, *, duration=120):
         )
     state = pending(turn, prompt, expert, rid)
     budget.stamp(state)
+    if legacy:
+        state.remaining = state.remaining_ms = 0
     return turn, cp, prompt, state, rid, budget
 
 
@@ -190,7 +198,7 @@ def test_upgrade_live_pending():
             patch("app.checkpoints.checkpoint_query", old["checkpoint_query"]),
             patch("app.checkpoints.read_checkpoint", old["read_checkpoint"]),
         ):
-            turn, cp, _, state, rid, _ = prepare(db, expert, broker, duration=3)
+            turn, cp, _, state, rid, _ = prepare(db, expert, broker, duration=3, legacy=True)
             binding = turn.tools["get"]
             assert cp.save(1, {}, state, request_id=rid, on_publish=legacy)
         assert migrate.migrate(db) == expected[16:]
@@ -199,7 +207,13 @@ def test_upgrade_live_pending():
             "SELECT request_id,writer_epoch FROM tool_call"
         ).fetchall() == [(rid, 1)]
         current, restored = takeover(db, turn, cp)
-        assert restored.restore().state == state
+        saved = restored.restore()
+        assert saved.state == state
+        with current.authorized() as scope:
+            ledger = Budget(current)
+            ledger.restore(saved, 1)
+            ledger.charge(scope)
+            assert ledger.used == 2
         with pytest.raises(PermissionError):
             cp.restore()
         sql = "UPDATE tool_call SET started_at=clock_timestamp(),writer_epoch=%s"
@@ -276,15 +290,15 @@ def receipt(lab):
     return current, vault, expert, prompt, before, result
 
 
-def test_exact_receipt_replay_and_durable_limits(receipt):
+def test_exact_receipt_replay_and_durable_count(receipt):
     turn, cp, expert, prompt, _, result = receipt
-    budget = Budget(turn, max_steps=100, active_ms=500000)
+    budget = Budget(turn)
     resumed = restore(turn, cp, expert, prompt, budget)
     assert resumed.snapshot.state == result
     assert resumed.snapshot.files == {"dir/map": b"first"}
     assert resumed.prompt.step_no == 3 and resumed.prompt.request_no == 2
-    assert budget.used == 2 and budget.max_steps == 12 and budget.active_ms == 180000
-    assert 0 < (budget.deadline - time.monotonic()) * 1000 < result.remaining_ms
+    assert budget.used == 2
+    assert result.remaining is None and result.remaining_ms is None
     assert not cp.save(2, resumed.snapshot.files, result)
     different = deepcopy(result)
     different.receipts["call-a"] = "changed"
@@ -341,7 +355,7 @@ def test_reject_changed_recovery_state(receipt, case):
     elif case == "watermark":
         state.watermark += 1
     elif case == "remaining":
-        state.remaining += 1
+        state.remaining = 1
     elif case == "time":
         state.remaining_ms = 0
     elif case == "wait":
@@ -354,7 +368,7 @@ def test_reject_changed_recovery_state(receipt, case):
         state.pending[0].input = "{}"
     with (
         patch.object(cp, "restore", return_value=altered),
-        pytest.raises(Exhausted if case == "time" else (Blocked, ValueError)),
+        pytest.raises((Blocked, ValueError)),
     ):
         restore(turn, cp, expert, prompt, Budget(turn))
 

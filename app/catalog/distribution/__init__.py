@@ -141,7 +141,7 @@ def _dependencies(db, user, content, targets, future):
         dependencies.append(f"模型 #{ref.id} v{ref.version}，仅限此版本调用")
         if ref.origin != "personal":
             missing.append("当前模型未授予跨空间分发权限。请绑定本人验证发布的模型。")
-    if content.connection:
+    if content.connection or content.job_connection:
         missing.append("外部连接的凭据与授权仅限原空间，不能随专家分发。")
     for tool in content.tools:
         dependencies.append(f"工具 {tool.name}")

@@ -20,3 +20,4 @@ GRANT EXECUTE ON FUNCTION team_clock_status(bigint,bigint),team_expire(bigint,bi
 GRANT SELECT ON team_expiry_candidates TO aet_scheduler;
 GRANT SELECT ON execution_binding TO aet_scheduler;
 GRANT SELECT(scope_id,resource_id,version) ON mcp_expert TO aet_scheduler;
+GRANT EXECUTE ON FUNCTION scan_execution_waits(integer) TO aet_scheduler;

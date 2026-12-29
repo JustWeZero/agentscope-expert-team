@@ -156,7 +156,7 @@ def prepare(turn, prompt):
             }
         ]
     delegation = (
-        "你是本目标的主管。按团队约束决定下一步。委派时仅输出一个 JSON 对象，包含 action 值 delegate、"
+        "你是本目标的主管。仅你可以向直属专家派工，专家不可再委派。每个目标最多同时执行 4 个任务。按团队约束决定下一步。委派时仅输出一个 JSON 对象，包含 action 值 delegate、"
         "步骤名 key、原样的 candidate 对象、子任务独立指令 instruction 和输入字段对象 inputs。"
         "完整格式示例（有预设时原样复制 policy.steps 中的 key 和 candidate，指令按任务填写）"
         + json.dumps(example, ensure_ascii=False, separators=(",", ":"))

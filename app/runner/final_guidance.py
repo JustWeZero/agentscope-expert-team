@@ -44,6 +44,8 @@ def next_prompt(turn, prompt, text, step, number, through):
             "tools": (),
             "exchanges": (),
             "final_draft": text,
+            "job_evidence": None,
+            "job_answers": (),
             "guides": guides,
         }
     )

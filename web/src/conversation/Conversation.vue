@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   ArrowUp, BookOpenText, ChevronDown, CircleAlert, CirclePause, CircleStop, LoaderCircle, Menu,
-  MessageSquare, Orbit, RefreshCw, SquarePen, X,
+  Orbit, RefreshCw, SquarePen, X,
 } from 'lucide-vue-next'
 import Workspace from '../login/Workspace.vue'
 import WorkspaceName from '../login/WorkspaceName.vue'
@@ -35,8 +35,10 @@ import TaskGraph from '../task-graph/TaskGraph.vue'
 import { operations } from '../instances/commands'
 import Inbox from '../questions/Inbox.vue'
 import Reply from '../questions/Reply.vue'
+import JobCard from '../job-card/JobCard.vue'
+import { answerParts } from '../job-card/references.js'
 import { pendingFor, questionId } from '../questions/key.js'
-import RecentActions from './RecentActions.vue'
+import Sidebar from './Sidebar.vue'
 import PersonalSearch from '../search/PersonalSearch.vue'
 import ContextMeter from './ContextMeter.vue'
 import TurnStats from './TurnStats.vue'
@@ -66,6 +68,7 @@ const goal = ref()
 watch(instanceContext, () => { instance.value = undefined; goal.value = undefined })
 function pinGoal(value) {
   goal.value = value
+  if (jobQuestion.value) newGoal.value = true
   instance.value = undefined
   nextTick(() => input.value?.focus())
 }
@@ -75,6 +78,33 @@ const draft = ref('')
 const settings = ref()
 const inbox = ref()
 const questions = computed(() => pendingFor(task.value, props.user.principal_id))
+const card = ref()
+const jobs = computed(() => card.value?.jobs.filter(job => job.root_id === task.value?.root_id) || [])
+const finalAnswer = computed(() => task.value?.state === 'done' || (task.value?.state === 'partial' && !!task.value.answer))
+const answer = computed(() => answerParts(task.value?.answer || '', jobs.value))
+const newGoal = ref(false)
+const jobQuestion = computed(() => questions.value.length > 0 && jobs.value.length > 0)
+watch(() => task.value?.root_id, () => { newGoal.value = false })
+watch(() => questions.value.length, count => { if (!count) newGoal.value = false })
+watch([jobQuestion, newGoal], ([pending, composing]) => {
+  if (!pending || composing) return
+  const form = document.activeElement?.closest('[data-testid="reply-form"]')
+    || thread.value?.querySelector('[data-testid="reply-form"]')
+  form?.scrollIntoView({ block: 'center' })
+}, { flush: 'post' })
+
+function locateJob(job) {
+  const row = document.getElementById('job-' + job.job_id)
+  row?.focus({ preventScroll: true })
+  row?.scrollIntoView({ block: 'center' })
+}
+
+async function changeComposer(show) {
+  newGoal.value = show
+  await nextTick()
+  if (show) input.value?.focus()
+  else thread.value?.querySelector('[data-testid="reply-form"] textarea')?.focus({ preventScroll: true })
+}
 const sendMode = ref(null)
 const effort = ref('default')
 const error = ref('')
@@ -511,6 +541,7 @@ async function send() {
 }
 
 async function insertPrompt(body) {
+  if (jobQuestion.value) newGoal.value = true
   draft.value = draft.value ? draft.value + '\n' + body : body
   menu.value = false
   await nextTick()
@@ -557,19 +588,8 @@ onBeforeUnmount(() => {
     </div>
     <PersonalSearch ref="search" :request="request" :disabled="!!locked" @expired="clearAccess"
       @select="navigate($event, undefined, true)" />
-    <h2>最近对话</h2>
-    <nav aria-label="最近对话">
-      <p v-if="!recent.length" class="hint">还没有对话</p>
-      <div v-for="item of recent" :key="item.conversation_id" class="recent-row"
-        :class="{ current: item.conversation_id === task?.conversation_id }">
-        <button :disabled="locked" :title="item.title" :aria-label="item.title"
-          :aria-current="item.conversation_id === task?.conversation_id ? 'page' : undefined" @click="navigate(item.root_id, item.conversation_id)">
-          <MessageSquare /><span>{{ item.title }}</span><i v-if="item.state === 'active'" aria-label="进行中" />
-        </button>
-        <RecentActions :item="item" :disabled="!!locked" :request="request" @changed="changed" @expired="clearAccess" />
-      </div>
-    </nav>
-    <div class="identity">
+    <Sidebar :recent="recent" :current="task?.conversation_id" :disabled="!!locked" :request="request"
+      @navigate="navigate" @changed="changed" @expired="clearAccess">
       <TaskMessages :space="space" :root="task?.root_id" :request="request" :disabled="!!locked" @expired="clearAccess" />
       <WorkFiles :space="space" :root="task?.root_id" :request="request" :disabled="!!locked" @expired="clearAccess" />
       <AgentCenter :space="space" :manage="space.kind !== 'personal' && user.managed_workspace_ids.includes(space.workspace_id)" :request="request" :disabled="!!locked" @expired="clearAccess" @changed="modelChanged" />
@@ -591,7 +611,7 @@ onBeforeUnmount(() => {
       <RegistrationManager v-if="['owner', 'admin'].includes(user.role)" :request="request"
         :disabled="!!pending" @expired="clearAccess" />
       <Workspace :user="user" :pending="pending" @select="emit('select', $event)" @logout="emit('logout')" />
-    </div>
+    </Sidebar>
   </aside>
   <div class="conversation">
     <div class="toolbar">
@@ -662,8 +682,16 @@ onBeforeUnmount(() => {
         <Reasoning v-if="task.reasoning && (running || task.state === 'done')" :key="task.root_id"
           :text="task.reasoning" :active="running && !querying && !task.progress" />
         <ToolActivity v-if="activity.length" :key="task.root_id" :turn="task" :request="request" @denied="resultDenied" />
-        <p v-if="task.state === 'done'" class="answer" data-testid="answer">{{ task.answer }}</p>
-        <div v-else-if="running && !questions.length">
+        <p v-if="finalAnswer" class="answer" data-testid="answer">
+          <template v-for="(part, i) in answer" :key="i">
+            <button v-if="part.job" type="button" class="job-link" @click="locateJob(part.job)">{{ part.text }}</button>
+            <template v-else>{{ part.text }}</template>
+          </template>
+        </p>
+        <JobCard ref="card" :key="'jobs-' + task.root_id" :root="task.root_id" :cursor="task.cursor" :request="request"
+          :pending="questions.length > 0" :final="finalAnswer"
+          :disabled="!!(locked || pendingReceipt || offline)" @expired="clearAccess" @changed="refresh" />
+        <div v-if="running && !questions.length">
           <p v-if="task.progress" class="answer progress" data-testid="progress">{{ task.progress }}</p>
           <p v-if="offline || (!querying && (!task.reasoning || task.progress))" role="status" class="activity">
             <LoaderCircle class="spinner" />{{ offline ? '连接中断，正在恢复…' : task.task.state === 'ready' ? '正在排队…' : task.context?.compressing ? '正在压缩上下文…' : activity.length ? '正在继续回答…' : '正在生成…' }}
@@ -671,17 +699,19 @@ onBeforeUnmount(() => {
         </div>
         <template v-else-if="waiting || questions.length">
           <p role="status" class="activity" data-testid="waiting">
-            <template v-if="questions.length">请补充信息，提交后任务会继续。</template>
+            <template v-if="jobQuestion">原问题待回复，作业结果会独立保留。</template>
+            <template v-else-if="questions.length">请补充原问题。其他等待项会继续按各自状态处理。</template>
             <template v-else>
               <CirclePause />{{ task.blocked?.reason || '工具结果待核实，任务已暂停。' }}系统不会自动重发。{{ task.blocked?.next_step }}
             </template>
           </p>
-          <Reply v-for="q in questions" :key="questionId(q)" :question="q" :disabled="!!(locked || pendingReceipt || offline)"
+          <Reply v-for="q in questions" v-show="!jobQuestion || !newGoal" :key="questionId(q)" :question="q"
+            :jobs="jobs" :disabled="!!(locked || pendingReceipt || offline || (jobQuestion && newGoal))"
             :epoch="task.stop_epoch" :guide="task.instance_id ? guideQuestion : undefined"
             @reply="action($event, 'tasks/' + task.root_id + '/replies')" />
         </template>
         <p v-else-if="task.state === 'cancelled'" class="activity" role="status"><CircleStop />已取消生成</p>
-        <div v-else-if="task.blocked && !task.unmet_requirements?.length" class="error" role="alert">
+        <div v-else-if="!finalAnswer && task.blocked && !task.unmet_requirements?.length" class="error" role="alert">
           <CircleAlert />
           <div>
             <p>{{ task.blocked.reason }}</p>
@@ -715,7 +745,9 @@ onBeforeUnmount(() => {
         <button :disabled="busy" @click="refresh"><RefreshCw />{{ pendingReceipt ? '查询收据' : '刷新' }}</button>
         <button v-if="receiptMissing && pendingReceipt" :disabled="busy" @click="dismissReceipt">停止查询</button>
       </div>
-      <div v-if="questions.length && paused" class="controls pause-controls">
+      <div v-if="questions.length && (paused || (jobQuestion && !newGoal))" class="controls pause-controls">
+        <button v-if="jobQuestion && !paused" type="button" class="insert" :disabled="!!locked"
+          @click="changeComposer(true)">另开新目标</button>
         <button v-if="canCancel" type="button" class="cancel" data-testid="cancel" :disabled="!!(locked || pendingReceipt)"
           @click="action(canCancel, 'tasks/' + task.root_id + '/cancel')"><CircleStop />取消任务</button>
       </div>
@@ -724,6 +756,10 @@ onBeforeUnmount(() => {
         <button class="insert" :disabled="!!locked" @click="navigate(null)">开始新对话</button>
       </div>
       <form v-else @submit.prevent="send">
+        <div v-if="jobQuestion" class="other-goal">
+          <strong>新目标 · 原问题仍待回复</strong>
+          <button type="button" class="insert" :disabled="!!locked" @click="changeComposer(false)">返回补答</button>
+        </div>
         <div v-if="!loading" class="target-controls">
           <ChatTools :target="expert" :mode="mode" :items="targets" :files="files" :unfinished="paused"
             :ongoing="!!task" :disabled="!!(locked || pendingReceipt)" :blocked="blocked" :uploading="uploading"
@@ -777,6 +813,8 @@ onBeforeUnmount(() => {
 .target-controls :deep(ul) { order: 1; width: 100%; }
 .controls > span:first-child { display: inline; }
 .pause-controls { justify-content: end; }
+.other-goal { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
+.job-link { display: inline; margin-right: 6px; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; font: inherit; }
 .controls { flex-wrap: wrap; }
 .insert { flex: none; gap: 4px; font-size: 13px; padding: 6px; color: var(--accent); }
 .insert:hover:enabled { background: #eef7f3; }

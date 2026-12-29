@@ -17,9 +17,10 @@ from .plan import Prior, resolve_steps
 
 def _parent(db, sid, root, parent, proposal):
     row = db.execute(
-        """SELECT r.conversation_id,p.read_only FROM task t
+        """SELECT r.conversation_id,p.read_only,sp.autonomous FROM task t
         JOIN root_task r USING(scope_id,root_id,revision_no,stop_epoch)
         JOIN conversation c USING(scope_id,conversation_id)
+        LEFT JOIN supervisor_plan sp ON (sp.scope_id,sp.task_id)=(t.scope_id,t.task_id)
         JOIN task_tool_policy p ON (p.scope_id,p.task_id)=(t.scope_id,t.task_id)
         WHERE (t.scope_id,t.root_id,t.task_id,t.revision_no,t.attempt_no,t.stop_epoch)=(%s,%s,%s,%s,%s,%s)
           AND (c.trial_id IS NULL OR EXISTS (
@@ -39,7 +40,9 @@ def _parent(db, sid, root, parent, proposal):
     ).fetchone()
     if not row:
         raise Rejected(409, "stale_action", "派工来源已变化或尝试已结束。")
-    return row
+    if not row[2]:
+        raise Rejected(403, "delegate_denied", "只有自主调度的主管可以向直属专家委派任务。")
+    return row[:2]
 
 
 def _prior(db, sid, root, rev):

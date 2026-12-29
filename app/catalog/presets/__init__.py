@@ -27,7 +27,6 @@ class Expert:
     input_description: str = ""
     output_description: str = ""
     max_output_tokens: int | None = None
-    timeout_seconds: int | None = None
     definition_hash: bytes | None = None
 
     def digest(self, fingerprint: bytes):

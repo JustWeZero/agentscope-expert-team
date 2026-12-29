@@ -19,6 +19,11 @@ from contracts.tools.native import SPECS
 
 _BUILTINS = {
     "ask_user": "询问发起人",
+    "start_job": "提交异步作业",
+    "read_job": "读取作业结果",
+    "start_job_child": "启动持久子调用",
+    "read_job_child": "读取子调用结果",
+    "yield_execution": "挂起并等待作业",
     "calculate": "计算",
     "current_date": "日期和时区",
     "inbox": "待答问题",
@@ -166,6 +171,8 @@ def _models(db, user):
 
 def _builtin(name):
     writes = {
+        "start_job": ["已绑定的 MCP 作业"],
+        "start_job_child": ["子调用的 MCP 作业"],
         "remember": ["本人的专家记忆"],
         "file_edit": ["本任务的文件版本"],
         "ask_user": ["本任务的待答问题"],

@@ -55,6 +55,8 @@ def main():
     b = proposal("B", submit_after=[{"index": 1}], writes=["账本"])
     c = proposal("C", start_after=[{"index": 2}])
     assert len(validate(a, b, c)) == 3
+    long_plan = [proposal(f"step-{n}") for n in range(39)]
+    assert len(validate(*long_plan, proposal("final", start_after=[{"index": 39}]))) == 40
     assert len(validate(proposal("A", inputs={"金额": 0, "跳过": False}))) == 1
     rejected("invalid_input", proposal("A", inputs={"无效": " "}))
     rejected("schema", proposal("A", inputs={"无效": [1]}))

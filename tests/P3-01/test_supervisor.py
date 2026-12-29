@@ -77,6 +77,19 @@ def test_graph_and_version():
         TeamBudget(retries=4)
 
 
+def test_team_plan_can_span_multiple_batches():
+    steps = [TeamStep(key=f"step-{n}", candidate=one) for n in range(40)]
+    assert TeamPolicy(steps=steps).steps == steps
+
+
+def test_fixed_team_policy_applies_to_legacy_releases():
+    legacy = TeamBudget(parallel=32, depth=8, attempt_seconds=1, active_seconds=2)
+    assert legacy == TeamBudget(parallel=1, depth=2) == TeamBudget()
+    assert legacy.model_dump() == {
+        "parallel": 4, "depth": 1, "per_expert": 8, "retries": 3, "queue_seconds": 900
+    }
+
+
 def test_dispatch_must_match_policy():
     validate_release(content, options)
     first = authorize(content, options, "collect", one, set(), {"sku": "0"})
@@ -89,7 +102,7 @@ def test_dispatch_must_match_policy():
         ("compare", two, set(), args[-1]),
         ("compare", two.model_copy(update={"version": 2}), *args[2:]),
         ("compare", two, {"collect"}, {"site": 0}),
-        (*args, TeamBudget(parallel=5)),
+        (*args, TeamBudget(per_expert=9)),
     ):
         with pytest.raises(Rejected):
             authorize(content, options, *proposal)

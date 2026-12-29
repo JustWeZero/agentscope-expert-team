@@ -97,6 +97,7 @@ GRANT SELECT ON work_deliveries,pending_writes TO aet_runner;
 GRANT SELECT(scope_id,conversation_id,trial_id,entry_mode) ON conversation TO aet_runner;
 GRANT SELECT ON result_files TO aet_runner;
 GRANT EXECUTE ON FUNCTION current_team_sources(bigint,bigint) TO aet_runner;
+GRANT EXECUTE ON FUNCTION published_source_available(bigint,bigint,integer) TO aet_runner;
 
 GRANT EXECUTE ON FUNCTION mcp_access(bigint,bigint,bigint,boolean) TO aet_runner;
 GRANT SELECT ON mcp_credential TO aet_runner;
@@ -110,3 +111,16 @@ GRANT SELECT ON mcp_package_pin,agent_mcp_operations TO aet_runner;
 GRANT EXECUTE ON FUNCTION mcp_package_variable(bigint,text,text) TO aet_runner;
 GRANT SELECT,INSERT,UPDATE(remote_task,remote_context,remote_question,question_id) ON a2a_exchange TO aet_runner;
 GRANT INSERT ON a2a_artifact TO aet_runner;
+
+GRANT SELECT,INSERT,UPDATE ON external_job TO aet_runner;
+GRANT SELECT,UPDATE ON job_rotation TO aet_runner;
+GRANT SELECT,INSERT,UPDATE ON job_connector,job_result_cache TO aet_runner;
+GRANT SELECT ON job_read_grant,job_poll_candidates TO aet_runner;
+GRANT EXECUTE ON FUNCTION issue_job_intent(bigint,bigint,jsonb,uuid,bytea),job_observation(uuid,text) TO aet_runner;
+GRANT EXECUTE ON FUNCTION job_result_allowed(uuid) TO aet_runner;
+GRANT SELECT,INSERT ON execution_wait,execution_wait_item,execution_child TO aet_runner;
+GRANT UPDATE(resumed_epoch) ON execution_wait TO aet_runner;
+GRANT UPDATE(job_id,delivered_step,delivered_wait_version) ON execution_child TO aet_runner;
+GRANT SELECT ON job_prefetch_candidates TO aet_runner;
+GRANT EXECUTE ON FUNCTION record_late_job(uuid,text,text,jsonb,bytea),job_repair_ready(uuid) TO aet_runner;
+GRANT SELECT,INSERT ON mcp_job_receipt TO aet_runner;

@@ -183,7 +183,7 @@ def create_three(page, url, name, emit, out=None):
         if kind == "supervisor":
             page.get_by_label("设为我的默认主管").check()
         button(page, "资源与限制").click()
-        page.get_by_label("超时时间（秒）").fill("120")
+        expect(page.get_by_label("超时时间（秒）")).to_have_count(0)
         if kind == "external":
             expect(page.get_by_label("外部连接", exact=True)).to_be_visible()
             expect(page.get_by_label("添加工具")).to_have_count(0)
@@ -203,11 +203,8 @@ def create_three(page, url, name, emit, out=None):
         assert draft.status == 200
         data = draft.json()
         content = data["content"]
-        assert (
-            data["kind"],
-            content["name"],
-            content["limits"]["timeout_seconds"],
-        ) == (kind, label, 120)
+        assert (data["kind"], content["name"]) == (kind, label)
+        assert "timeout_seconds" not in content["limits"]
         if kind == "native":
             assert content["tools"] == [{"name": "calculate"}, {"name": "remember"}]
             if out:

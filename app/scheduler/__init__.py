@@ -1,5 +1,6 @@
 """Private dispatch API. Run uvicorn app.scheduler:factory --factory."""
 
+import asyncio
 import logging
 import os
 import secrets
@@ -45,6 +46,7 @@ def create_app(
     sandbox_key: str | None = None,
     health: float = 15,
     lease: float = 30,
+    job_dsn: str | None = None,
 ) -> FastAPI:
     ttl = timedelta(seconds=health)
     duration = timedelta(seconds=lease)
@@ -62,12 +64,15 @@ def create_app(
         )
 
     def sweep(stop: Event):
+        from app.waits import resume
+
         while not stop.is_set():
             try:
                 with connect() as db:
                     while not stop.is_set():
                         queue.consume_cancels(db)
                         queue.expire_budgets(db)
+                        resume.scan(db)
                         db.execute(
                             "DELETE FROM executor WHERE expires_at<=clock_timestamp()"
                         )
@@ -84,7 +89,21 @@ def create_app(
         thread = Thread(target=sweep, args=(stop,), daemon=True)
         thread.start()
         try:
-            yield
+            async with asyncio.TaskGroup() as group:
+                if job_dsn:
+                    from app.scheduler import query
+                    from app.jobs.prefetch import sweep_cache
+
+                    def job_connect():
+                        return psycopg.connect(job_dsn, autocommit=True, application_name="aet-jobs", connect_timeout=3)
+
+                    jobs = [group.create_task(service(job_connect)) for service in (query.run, sweep_cache)]
+                try:
+                    yield
+                finally:
+                    if job_dsn:
+                        for task in jobs:
+                            task.cancel()
         finally:
             stop.set()
             thread.join(5)
@@ -236,4 +255,5 @@ def factory() -> FastAPI:
         os.environ["SCHEDULER_DATABASE_URL"],
         os.environ["WORKER_KEY"],
         sandbox_key=os.environ.get("SANDBOX_KEY"),
+        job_dsn=os.environ.get("JOB_DATABASE_URL"),
     )

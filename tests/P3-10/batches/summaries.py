@@ -8,7 +8,8 @@ from scenario07 import release, submit, write
 
 
 def run(state, timeout):
-    window = min(60, timeout / 2)
+    # Legacy definitions cannot shorten the independent receipt window.
+    window = 60
     _, rid = release(
         state,
         "只读主管",

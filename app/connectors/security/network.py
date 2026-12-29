@@ -28,6 +28,12 @@ class SecurityError(Rejected):
     pass
 
 
+class RateLimited(SecurityError):
+    def __init__(self, retry_after: str | None):
+        super().__init__(429, "mcp_rate_limited", "MCP 服务暂时限制请求频率。")
+        self.retry_after = retry_after
+
+
 def denied():
     return SecurityError(403, "mcp_destination", "请检查 MCP 端点、证书和部署方网络策略。")
 
@@ -154,6 +160,8 @@ class Transport(httpx2.AsyncHTTPTransport):
                 if request.method == "GET" and response.status_code == 405:
                     await response.aclose()
                     return httpx2.Response(405)
+                if response.status_code == 429:
+                    raise RateLimited(response.headers.get("Retry-After"))
                 if not response.is_success or response.headers.get("content-encoding", "identity") != "identity":
                     raise unavailable()
                 subject = response.headers.get("MCP-Subject")

@@ -218,7 +218,18 @@ async def execute(turn, frozen):
             if state not in ("succeeded", "failed", "accepted", "remote_cancelled"):
                 raise capabilities.ResultUnknown()
             receipt = None if state == "accepted" else request_id
-            ledger.observe(turn.db, op, ledger.Evidence(op, state, receipt))
+            if state == "accepted" and "query" in cap.actions:
+                from app.jobs import adopt
+                from app.storage import scoped
+
+                try:
+                    with scoped(turn.db, op.scope):
+                        adopt.save(turn.db, op, cap, args, request_id, result)
+                        ledger.observe_scoped(turn.db, op, ledger.Evidence(op, state))
+                except ValueError:
+                    raise capabilities.ResultUnknown() from None
+            else:
+                ledger.observe(turn.db, op, ledger.Evidence(op, state, receipt))
             if state in ("failed", "remote_cancelled"):
                 return "tool_denied"
         with turn.authorized() as active:

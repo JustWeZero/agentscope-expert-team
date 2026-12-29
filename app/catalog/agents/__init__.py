@@ -131,7 +131,7 @@ def catalog(
 def _selected(content: AgentContent) -> dict:
     return {
         "models": (content.model,) if content.model is not None else (),
-        "connections": (content.connection,) if content.connection is not None else (),
+        "connections": tuple(ref for ref in (content.connection, content.job_connection) if ref),
         "tools": content.tools,
         "skills": content.skills,
         "candidates": content.candidates,

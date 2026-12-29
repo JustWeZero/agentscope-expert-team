@@ -54,7 +54,6 @@ def _expert(definition, digest, resource, version, binding, model, model_version
         input_description=definition.input_description,
         output_description=definition.output_description,
         max_output_tokens=definition.limits.max_output_tokens,
-        timeout_seconds=definition.limits.timeout_seconds,
         definition_hash=digest,
     )
 
@@ -62,6 +61,18 @@ def _expert(definition, digest, resource, version, binding, model, model_version
 def binding_material(db, scope: Scope, definition: AgentContent):
     if definition.model is None:
         raise Rejected(409, "model_required", "请先选择已发布的模型版本。")
+    names = {tool.name for tool in definition.tools if isinstance(tool, NativeRef)}
+    if definition.job_connection or names.intersection({"start_job", "read_job", "start_job_child", "read_job_child"}):
+        from app.connectors import catalog
+
+        if not definition.job_connection or not {"start_job", "read_job"} <= names:
+            raise Rejected(409, "job_binding", "请绑定支持查询的 MCP 连接，同时选择提交和读取作业工具。")
+        if len(names.intersection({"start_job_child", "read_job_child"})) == 1:
+            raise Rejected(409, "job_binding", "请同时启用启动和读取子调用工具。")
+        ref = definition.job_connection
+        draft, report = catalog.resolve(db, scope, ref)
+        if "card" in report or not any(c["tool"] == ref.tool and c.get("query") for c in draft["capabilities"]):
+            raise Rejected(409, "job_binding", "请选择已绑定状态查询的 MCP 作业工具。")
     builtins = {}
     try:
         signature = _signature(db, scope, definition.model)

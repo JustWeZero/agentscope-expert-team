@@ -49,6 +49,8 @@ def pending(db, scope, *, root=None, conversation=None):
 def status(db, scope, root, operation, *, stop=False):
     args = (scope, root, operation)
     if stop:
+        if db.execute("SELECT 1 FROM external_job WHERE (scope_id,root_id,operation_id)=(%s,%s,%s)", args).fetchone():
+            raise Rejected(409, "job_managed", "请在作业卡片中停止该项跟踪。")
         db.execute("SELECT stop_operation_tracking(%s,%s,%s)", args)
     row = db.execute(
         """SELECT root_id,operation_id,observation,tracking,queryable,query_ref,marked_at,observed_at
@@ -64,6 +66,10 @@ def task_records(db, scope, root):
     records = pending(db, scope, root=root)
     if not db.execute("SELECT to_regclass('mcp_trace') IS NOT NULL").fetchone()[0]:
         return records
+    managed = {str(row[0]) for row in db.execute(
+        """SELECT operation_id FROM external_job WHERE (scope_id,root_id)=(%s,%s)
+           AND receipt_id IS NOT NULL""", (scope, root)
+    )}
     rows = db.execute(
         """SELECT o.root_id,o.operation_id,o.observation,o.tracking,o.queryable,o.query_ref,o.marked_at,o.observed_at
            FROM operation_status o JOIN mcp_trace h USING(scope_id,root_id,operation_id)
@@ -71,4 +77,4 @@ def task_records(db, scope, root):
              AND mcp_action_allowed(o.scope_id,o.root_id,o.operation_id,h.revision_no,'read')""",
         (scope, root),
     )
-    return records + [details(row) for row in rows]
+    return [record for record in records + [details(row) for row in rows] if record.operation_id not in managed]

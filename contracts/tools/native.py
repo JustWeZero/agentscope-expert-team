@@ -3,7 +3,7 @@
 import re
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, JsonValue, field_validator
 
 from contracts.tasks import Id, Wire
 
@@ -14,6 +14,20 @@ Name = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
 
 class NoArgs(Wire):
     pass
+
+
+class JobStart(Wire):
+    arguments: dict[str, JsonValue]
+
+
+class JobRead(Wire):
+    job_id: str = Field(pattern=r"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
+    cursor: str | None = Field(default=None, max_length=4096)
+
+
+class ChildRead(Wire):
+    child_id: str = Field(pattern=r"^child_[0-9a-f]{48}$")
+    cursor: str | None = Field(default=None, max_length=4096)
 
 
 class Ask(Wire):
@@ -89,6 +103,11 @@ class Command(File):
 
 
 SPECS = {
+    "start_job": (JobStart, "用已授权的持久连接启动作业，返回用于读取结果的本地句柄。"),
+    "read_job": (JobRead, "读取当前任务启动的作业。若作业未完成，保存本次执行并等待。"),
+    "start_job_child": (JobStart, "在隔离的子调用中启动持久作业，只返回子调用 ID。"),
+    "read_job_child": (ChildRead, "让指定子调用读取自己的作业并把结果返回给当前任务。"),
+    "yield_execution": (NoArgs, "保存当前步骤并释放执行资源，交由执行池续接。"),
     "ask_user": (Ask, "向当前任务的发起人提出一个问题，等待本人回答。"),
     "calculate": (Calculate, "计算带括号的十进制加减乘除。"),
     "current_date": (NoArgs, "查询服务器当前日期和时区。"),

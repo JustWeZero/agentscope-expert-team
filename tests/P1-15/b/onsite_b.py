@@ -73,7 +73,8 @@ def reply(self):
         chunk({"content": "已记住。"}, "stop")
     elif (
         last["role"] == "tool"
-        and s.scenario not in ("loop", "repeat")
+        and s.scenario != "repeat"
+        and (s.scenario != "loop" or len(s.book) - s.loop_start >= 7)
         and "invalid_arguments" not in last["content"]
     ):
         output = json.loads(last["content"])
@@ -261,8 +262,8 @@ class Probe:
             state = State.model_validate_json(self.store.get(key, digest, size))
             assert (
                 state.reply_id == calls[0][1]
-                and state.remaining == 12 - step
-                and state.remaining_ms > 0
+                and state.remaining is None
+                and state.remaining_ms is None
             )
             states.append(state)
         assert len(states) == events.count("step.completed") == len(rows) + 1

@@ -17,7 +17,7 @@ export function emptyDraft(kind) {
       ...(kind === 'supervisor' ? { team: newTeam() } : {}),
       name: '', responsibilities: '', instructions: '', input_description: '', output_description: '',
       model: null, connection: null, tools: [], skills: [], candidates: [],
-      limits: { max_output_tokens: null, timeout_seconds: null }, is_default: false,
+      limits: { max_output_tokens: null }, is_default: false,
     },
   }
 }
@@ -57,7 +57,7 @@ export function permissions(content, options) {
   const available = []
   let unavailable = 0
   const selected = {
-    models: [content.model].filter(Boolean), connections: [content.connection].filter(Boolean),
+    models: [content.model].filter(Boolean), connections: [content.connection, content.job_connection].filter(Boolean),
     tools: content.tools, skills: content.skills, candidates: content.candidates,
   }
   for (const [name, refs] of Object.entries(selected)) {

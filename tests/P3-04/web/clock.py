@@ -88,8 +88,8 @@ def exercise(browser, folder, output, action):
                 "主动执行",
                 "等用户",
                 "等外部作业",
-                "目标剩余主动时间",
-                "本次尝试剩余主动时间",
+                "并行上限",
+                "委派权限",
                 "本任务剩余重试",
             ):
                 expect(panel.get_by_text(label, exact=True)).to_be_visible()

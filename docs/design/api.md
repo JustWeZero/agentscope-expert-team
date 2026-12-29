@@ -314,7 +314,7 @@ P3-03 的普通新目标独立受理。P3-07 的定向补答沿用完整问题�
 
 个人及空间主管的草稿内容可携带 `team`。新建时默认 `mode=autonomous`。旧发布版未携带此字段时只读汇总，不自动升级。设置 `summary_only` 时不接受步骤或共同条件。
 
-- `budget` 的 parallel、depth、per_expert、retries 默认分别为 4、3、8、3。queue_seconds 和 attempt_seconds 默认各 900 秒，active_seconds 默认 1800 秒。
+- `budget` 的 parallel、depth 固定为 4、1。仅主管可向直属专家派工。per_expert、retries、queue_seconds 默认分别为 8、3、900。旧定义中的 attempt_seconds、active_seconds 和专家 limits.timeout_seconds 均不再生效。执行步数和主动时间不设上限。
 - `common_conditions` 列出分支必须一致的输入字段名。比较时保留标量类型，缺值、空字符串和非标量不算条件成立。
 - `steps` 为空时在已选候选中分配。显式指定步骤时按 key 唯一识别。candidate 必须是 candidates 中已发布的精确引用。required 默认开启，depends_on 只能引用已有步骤，拒绝循环。
 - 每步的 read_only 只能收紧权限。allowed_tools 省略或 null 表示继承，空数组表示全部禁止。input_fields、output_fields 和 required_files 规定必需输入、输出和文件，每个文件用 name 和 must_contain 列出名称与必含文本。

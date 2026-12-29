@@ -8,7 +8,7 @@ from contracts.agents import TeamBudget
 
 _FIELDS = tuple(TeamBudget.model_fields)
 _LIMITS = ",".join(_FIELDS)
-STOP_REASONS = {"queue", "attempt_active", "goal_active"}
+STOP_REASONS = {"queue"}
 
 
 def freeze(db, sid: int, root: int, budget: TeamBudget):
@@ -45,24 +45,20 @@ def validate_delegations(
     db, sid: int, root: int, revision: int, proposals: Sequence[tuple[int, int, int]]
 ):
     limits = _lock_goal(db, sid, root, revision)
-    depths = dict(
+    parents = dict(
         db.execute(
-            """WITH RECURSIVE tree(task_id,depth) AS (
-        SELECT t.task_id,0 FROM task t WHERE (t.scope_id,t.root_id,t.revision_no)=(%s,%s,%s)
-          AND NOT EXISTS(SELECT FROM task_edge e WHERE (e.scope_id,e.target_id,e.kind)=(t.scope_id,t.task_id,'delegate'))
-        UNION ALL
-        SELECT e.target_id,p.depth+1 FROM tree p JOIN task_edge e ON e.source_id=p.task_id
-        WHERE (e.scope_id,e.root_id,e.revision_no,e.kind)=(%s,%s,%s,'delegate')
-    ) SELECT task_id,depth FROM tree""",
-            (sid, root, revision, sid, root, revision),
+            """SELECT t.task_id, EXISTS (
+                SELECT FROM task_edge e WHERE (e.scope_id,e.target_id,e.kind)=(t.scope_id,t.task_id,'delegate')
+            ) FROM task t WHERE (t.scope_id,t.root_id,t.revision_no)=(%s,%s,%s)""",
+            (sid, root, revision),
         )
     )
     added = Counter()
     for parent, resource, _ in proposals:
-        if parent not in depths:
+        if parent not in parents:
             raise Rejected(409, "invalid_parent", "委派父任务必须属于同一目标及修订。")
-        if depths[parent] + 1 > limits.depth:
-            raise Rejected(409, "delegation_depth", "委派已达到目标深度额度。")
+        if parents[parent]:
+            raise Rejected(409, "delegation_depth", "只有主管可以委派任务，专家不能继续委派。")
         added[resource] += 1
     used = dict(
         db.execute(
@@ -124,14 +120,6 @@ def clock_status(db, sid, task):
     return db.execute("SELECT * FROM team_clock_status(%s,%s)", (sid, task)).fetchone()
 
 
-def active_limit(db, sid, root):
-    row = db.execute(
-        "SELECT active_seconds*1000 FROM team_budget WHERE (scope_id,root_id)=(%s,%s)",
-        (sid, root),
-    ).fetchone()
-    return row[0] if row else None
-
-
 def pause_dependency(db, sid, task):
     """Classify an already parked dependency before committing its state change."""
     db.execute("SELECT team_pause_dependency(%s,%s)", (sid, task))
@@ -162,7 +150,6 @@ def snapshot(db, sid, root):
             "user_ms": user,
             "external_ms": external,
         },
-        "active_remaining_ms": max(0, limits.active_seconds * 1000 - active),
         "attempts": [
             {
                 "task_id": str(task),
@@ -171,7 +158,6 @@ def snapshot(db, sid, root):
                 "active_ms": a,
                 "user_ms": u,
                 "external_ms": e,
-                "attempt_remaining_ms": max(0, limits.attempt_seconds * 1000 - a),
                 "retries_remaining": max(0, limits.retries - n + 1),
             }
             for task, n, q, a, u, e in attempts

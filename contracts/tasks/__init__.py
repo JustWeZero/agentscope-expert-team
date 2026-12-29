@@ -382,7 +382,6 @@ class TeamClock(Wire):
 class AttemptClock(TeamClock):
     task_id: Id
     attempt_no: Version
-    attempt_remaining_ms: int = Field(ge=0)
     retries_remaining: int = Field(ge=0, le=3)
 
 
@@ -397,7 +396,6 @@ class TeamBudgetStop(Wire):
 class TeamBudgetState(Wire):
     limits: dict[str, int]
     elapsed: TeamClock
-    active_remaining_ms: int = Field(ge=0)
     attempts: list[AttemptClock]
     stops: list[TeamBudgetStop]
 

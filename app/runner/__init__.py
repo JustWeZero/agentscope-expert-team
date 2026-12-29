@@ -12,19 +12,20 @@ from botocore.exceptions import BotoCoreError, ClientError
 from app.catalog.presets import load
 from app.catalog.space_models import for_execution
 from app.checkpoints import Blocked as CheckpointError
-from app.checkpoints import Checkpoints, State
+from app.checkpoints import Checkpoints, State, children
 from app.context import prepare
 from app.gateway import ModelRequest, Turn, failure, verified_state
 from app.gateway.candidate import verified_turn
 from app.models.gateway import assistant_message, prompt_size
-from app.team.budget import active_limit
 from app.tools import Denied, authorize, check_prompt, native, uses_gateway
+from app.waits import resume as wait_store
 from contracts.models import Blocked, Prompt
 
-from . import batch, final_guidance
-from .budget import Budget, Exhausted
+from . import batch, final_guidance, job_finish
+from .budget import Budget
 from .recovery import UnknownOperation, restore, restore_files
 from .tools import feedback, invoke, invoke_native, invoke_remote, seal
+from .waits import park_before_tools
 
 
 async def generate(
@@ -134,12 +135,7 @@ async def generate(
         if not created and budget.reserved != candidate.step_no:
             raise Blocked("already_registered")
         budget.reserved = None
-        budget.check()
-        try:
-            async with asyncio.timeout(budget.deadline - monotonic()):
-                return await _call(turn, gateway, candidate, progress, reasoning, renew)
-        except TimeoutError:
-            raise Exhausted from None
+        return await _call(turn, gateway, candidate, progress, reasoning, renew)
 
     def refresh_guidance(candidate):
         from app.instances.guidance import queued
@@ -153,7 +149,6 @@ async def generate(
             del turn.roots[:cut]
 
     summaries = []
-    budget.check_next()
     if prompt.retry_of is not None:
         return prompt, await request(prompt)
     track_guidance = turn.instance_id is not None and prompt.final_draft is None
@@ -201,19 +196,38 @@ async def _call(turn, gateway, prompt, progress, reasoning, renew):
 
 
 def _save_generation(
-    turn, checkpoint, prompt, state, request_id, text, previous, binding, budget
+    turn, checkpoint, prompt, state, request_id, text, previous, binding
 ):
     through = None
+    finishing = not state.pending and not turn.job_reviewed and "start_job" in turn.tools
+    if finishing:
+        with turn.authorized():
+            finishing = job_finish.needs_review(turn)
+        if finishing:
+            state.context["job_final"] = True
+
+    if turn.job_reviewed:
+        state.context["job_reviewed"] = True
+        state.context["job_partial"] = turn.job_partial
 
     def publish(scope):
         nonlocal through
         if prompt.tools:
             seal(turn, scope, state, prompt.step_no, request_id, previous, binding)
         if not state.pending:
-            budget.check()
+            if finishing:
+                turn.deferred = job_finish.park(turn, prompt.step_no, state)
+                return
+            for path in turn.job_delivery_paths:
+                children.delivered(turn, path, prompt.step_no)
             through = final_guidance.defer(turn, prompt.step_no, request_id)
             if through is None:
-                turn.publish(scope, answer=text, request_id=request_id)
+                turn.publish(
+                    scope,
+                    answer=text,
+                    request_id=request_id,
+                    root_state="partial" if turn.job_partial else None,
+                )
 
     saved = checkpoint.save(
         prompt.step_no,
@@ -223,11 +237,11 @@ def _save_generation(
         request_id=request_id,
         on_publish=publish,
     )
-    return saved, through
+    return saved, through, finishing
 
 
 async def execute(
-    pool, db, gateway, store, ticket, *, limits=None, lookup=None, read_concurrency=1
+    pool, db, gateway, store, ticket, *, lookup=None, read_concurrency=1
 ):
     turn = Turn(db, pool.holder, ticket, gateway.broker)
     checkpoint = Checkpoints(db, pool.holder, ticket, store)
@@ -241,45 +255,62 @@ async def execute(
             if not binding:
                 gateway = for_execution(db, scope, turn.msg, gateway)
                 turn.broker = gateway.broker
-                team_limit = active_limit(db, scope.scope_id, int(turn.msg.root_id))
         if binding:
             return await external.execute(turn, binding)
         expert, prompt = turn.read()
-        step_limits = dict(limits or {})
-        if team_limit is not None:
-            step_limits.setdefault("active_ms", team_limit)
-        budget = Budget(turn, **step_limits)
-        if expert.timeout_seconds is not None:
-            budget.active_ms = min(budget.active_ms, expert.timeout_seconds * 1000)
+        budget = Budget(turn)
         message = prompt.message
         store.client.head_bucket(Bucket=store.bucket)
         resume = restore(turn, checkpoint, expert, prompt, budget, lookup)
         if resume is None:
             return "done"
         prompt, saved, sealed = resume.prompt, resume.snapshot, resume.summaries
+        if turn.epoch > 1:
+            wait_store.claim(turn, saved)
+        turn.job_reviewed = bool(saved and saved.state.context.get("job_reviewed"))
+        turn.job_partial = bool(saved and saved.state.context.get("job_partial"))
+        turn.job_delivery_paths = ()
+        if saved and saved.state.context.get("job_final"):
+            prompt = await job_finish.continuation(
+                turn,
+                checkpoint,
+                prompt,
+                saved.step,
+                prompt.request_no - 1,
+            )
+            if prompt is None:
+                return "job_incomplete"
         previous = saved.state if saved and saved.state.pending else None
-        handle, _ = pool.call("open", ticket=wire)
-        if saved:
-            restore_files(pool, handle, saved)
-        request = pool.call(
-            "infer",
-            handle=handle,
-            name=expert.name,
-            instructions=expert.instructions,
-            message=message,
-            **({"tools": list(prompt.tools)} if prompt.tools else {}),
-            **({"agent_state": previous.agent_state} if previous else {}),
-        )
-        if previous:
-            ids = [p.id for p in previous.pending]
-            identity = {"call_id": ids[0]} if len(ids) == 1 else {"call_ids": ids}
-            if request != {"reply_id": previous.reply_id, **identity}:
-                return "invalid_candidate"
-        elif ModelRequest.model_validate(request).message != message:
+
+        def open_sandbox(saved, previous):
+            nonlocal handle
+            handle, _ = pool.call("open", ticket=wire)
+            if saved:
+                restore_files(pool, handle, saved)
+            request = pool.call(
+                "infer",
+                handle=handle,
+                name=expert.name,
+                instructions=expert.instructions,
+                message=message,
+                **({"tools": list(prompt.tools)} if prompt.tools else {}),
+                **({"agent_state": previous.agent_state} if previous else {}),
+            )
+            if previous:
+                ids = [p.id for p in previous.pending]
+                identity = {"call_id": ids[0]} if len(ids) == 1 else {"call_ids": ids}
+                return request == {"reply_id": previous.reply_id, **identity}
+            return ModelRequest.model_validate(request).message == message
+
+        if not open_sandbox(saved, previous):
             return "invalid_candidate"
         pool.call("renew", ticket=wire)
         while True:
             if previous:
+                if not previous.receipts and park_before_tools(
+                    turn, previous, prompt.step_no - 2
+                ):
+                    return "waiting"
                 if not previous.receipts and len(previous.pending) > 1:
                     previous = await batch.invoke(
                         turn,
@@ -302,12 +333,11 @@ async def execute(
                     if uses_gateway(binding):
                         previous = await invoke_remote(*args)
                     elif isinstance(binding, native.Native):
-                        previous = invoke_native(*args, pool=pool, handle=handle)
+                        previous = await invoke_native(*args, pool=pool, handle=handle)
                     else:
                         previous = invoke(*args)
                     if previous is None:
                         return "waiting"
-                budget.check_next()
                 with turn.authorized() as scope:
                     for pending in previous.pending:
                         authorize(turn, scope, turn.tools[pending.name])
@@ -375,7 +405,7 @@ async def execute(
                 pool.call("release", handle=handle)
                 handle = None
 
-            saved, through = _save_generation(
+            committed, through, finishing = _save_generation(
                 turn,
                 checkpoint,
                 prompt,
@@ -384,16 +414,31 @@ async def execute(
                 text,
                 previous,
                 binding,
-                budget,
             )
-            if not saved:
+            if not committed:
                 return "model_unknown"
+            if finishing:
+                if turn.deferred:
+                    return "waiting"
+                prompt = await job_finish.continuation(
+                    turn,
+                    checkpoint,
+                    prompt,
+                    prompt.step_no,
+                    prompt.request_no,
+                )
+                if prompt is None:
+                    return "job_incomplete"
+                previous = None
+                if not open_sandbox(checkpoint.restore(), previous):
+                    return "invalid_candidate"
+                continue
             if not state.pending:
+                turn.job_delivery_paths = ()
                 if through is None:
                     if turn.stopped:
                         return "decision_stopped"
                     return "waiting" if turn.deferred else "done"
-                budget.check_next()
                 with turn.authorized():
                     prompt = final_guidance.next_prompt(
                         turn, prompt, text, prompt.step_no, prompt.request_no, through
@@ -422,8 +467,6 @@ async def execute(
                     "guides": (),
                 }
             )
-    except Exhausted:
-        return "budget_exhausted"
     except UnknownOperation:
         return "tool_unknown"
     except Denied:
@@ -444,7 +487,7 @@ async def execute(
                 pool.call("release", handle=handle)
 
 
-def run_once(pool, db, gateway, store, *, limits=None, lookup=None, read_concurrency=1):
+def run_once(pool, db, gateway, store, *, lookup=None, read_concurrency=1):
     ticket = pool.claim()
     if ticket is None:
         return None
@@ -456,7 +499,6 @@ def run_once(pool, db, gateway, store, *, limits=None, lookup=None, read_concurr
             gateway,
             store,
             ticket,
-            limits=limits,
             lookup=lookup,
             read_concurrency=read_concurrency,
         )
@@ -464,6 +506,8 @@ def run_once(pool, db, gateway, store, *, limits=None, lookup=None, read_concurr
     if outcome == "decision_stopped":
         # The decision and terminal failure were sealed in the same transaction.
         outcome = "budget_exhausted"
+    elif outcome == "job_incomplete":
+        outcome = "model_incomplete"
     elif outcome not in ("done", "waiting"):
         try:
             turn = Turn(db, pool.holder, ticket, gateway.broker)
@@ -490,7 +534,6 @@ def serve(
     stop,
     on_result,
     *,
-    limits=None,
     lookup=None,
     read_concurrency=1,
 ):
@@ -502,7 +545,6 @@ def serve(
             db,
             gateway,
             store,
-            limits=limits,
             lookup=lookup,
             read_concurrency=read_concurrency,
         )

@@ -181,6 +181,7 @@ def test_broken_stream_then_resubscribe_without_resend(agent, binding):
     check_calls(agent, binding, [STREAM, SUBSCRIBE])
 
 
+@pytest.mark.parametrize("binding", BINDINGS)
 @pytest.mark.parametrize("bad", [
     {"artifactUpdate": {**delta("a", "9")["artifactUpdate"], "contextId": "wrong"}},
     {"statusUpdate": {**status("COMPLETED")["statusUpdate"], "taskId": "unrelated"}},
@@ -193,13 +194,14 @@ def test_broken_stream_then_resubscribe_without_resend(agent, binding):
         **message("progress"), "contextId": "unrelated"}}}},
     {"statusUpdate": {**IDS, "status": {"state": "TASK_STATE_UNKNOWN"}}},
 ])
-def test_invalid_stream_never_delivers_partial_outputs(agent, bad):
-    report = bind(agent, "HTTP+JSON", [[{"task": task("WORKING")}, bad, status("COMPLETED")]])
+def test_invalid_stream_never_delivers_partial_outputs(agent, binding, bad):
+    report = bind(agent, binding, [[{"task": task("WORKING")}, bad, status("COMPLETED")]])
     with pytest.raises(outbound.WireError) as error:
         run(outbound.send(report, agent.token, **INPUT, stream=True))
     assert error.value.submitted
-    assert error.value.result.state == "working" and not error.value.result.text
-    check_calls(agent, "HTTP+JSON", [STREAM])
+    assert error.value.result.state == "working"
+    assert not error.value.result.text and not error.value.result.attachments
+    check_calls(agent, binding, [STREAM])
 
 
 @pytest.mark.parametrize("state", ["FAILED", "CANCELED", "REJECTED", "AUTH_REQUIRED"])
@@ -261,6 +263,16 @@ def png(width, height):
     return output.getvalue()
 
 
+def file_stream(agent, part, raw):
+    def fragment(chunk, last):
+        artifact = {"artifactId": "file", "parts": [{**part, "raw": base64.b64encode(chunk).decode()}]}
+        return {"artifactUpdate": {**IDS, "artifact": artifact, "append": last, "lastChunk": last}}
+
+    return bind(agent, "HTTP+JSON", [[{"task": task("WORKING")},
+                                       fragment(raw[:17], False), delta("summary", "乙仓"),
+                                       fragment(raw[17:], True), status("COMPLETED")]])
+
+
 @pytest.mark.parametrize("mime,name,content", [
     ("text/plain", "inventory.txt", lambda: b"a" * 1024**2),
     ("image/png", "inventory.png", lambda: png(5000, 5000)),
@@ -269,18 +281,24 @@ def test_http_exact_attachment_limits_and_interleaved_bytes(agent, mime, name, c
     raw = content()
     attachment = outbound.Attachment(name, mime, raw)
     part = {"filename": name, "mediaType": mime}
-
-    def fragment(chunk, last):
-        artifact = {"artifactId": "file", "parts": [{**part, "raw": base64.b64encode(chunk).decode()}]}
-        return {"artifactUpdate": {**IDS, "artifact": artifact, "append": last, "lastChunk": last}}
-
-    report = bind(agent, "HTTP+JSON", [[{"task": task("WORKING")},
-                                       fragment(raw[:17], False), delta("summary", "乙仓"),
-                                       fragment(raw[17:], True), status("COMPLETED")]])
+    report = file_stream(agent, part, raw)
     result = run(outbound.send(report, agent.token, **INPUT, attachments=(attachment,), stream=True))
     assert result.attachments == (attachment,) and result.text == "乙仓"
     sent, = check_calls(agent, "HTTP+JSON", [STREAM])
     assert sent["message"]["parts"][-1] == {**part, "raw": base64.b64encode(raw).decode()}
+
+
+@pytest.mark.parametrize("mime,name,content", [
+    ("text/plain", "inventory.txt", lambda: b"a" * (1024**2 + 1)),
+    ("image/png", "inventory.png", lambda: png(5001, 5000)),
+])
+def test_http_rejects_oversized_streamed_file_and_summary(agent, mime, name, content):
+    report = file_stream(agent, {"filename": name, "mediaType": mime}, content())
+    with pytest.raises(outbound.WireError, match="a2a_attachment") as error:
+        run(outbound.send(report, agent.token, **INPUT, stream=True))
+    assert error.value.submitted
+    assert not error.value.result.text and not error.value.result.attachments
+    check_calls(agent, "HTTP+JSON", [STREAM])
 
 
 @pytest.mark.parametrize("mime,raw", [

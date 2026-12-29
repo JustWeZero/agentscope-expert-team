@@ -53,17 +53,31 @@ class NativeRef(Wire, frozen=True):
 
 class Limits(Wire):
     max_output_tokens: Annotated[int, Field(ge=1, le=1_000_000)] | None = None
-    timeout_seconds: Annotated[int, Field(ge=1, le=86_400)] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def read_legacy_timeout(cls, value):
+        if isinstance(value, dict) and "timeout_seconds" in value:
+            return {k: v for k, v in value.items() if k != "timeout_seconds"}
+        return value
 
 
 class TeamBudget(Wire):
-    parallel: int = Field(default=4, ge=1, le=32)
-    depth: int = Field(default=3, ge=1, le=32)
+    parallel: Literal[4] = 4
+    depth: Literal[1] = 1
     per_expert: int = Field(default=8, ge=1, le=1000)
     retries: int = Field(default=3, ge=0, le=3)
     queue_seconds: int = Field(default=900, ge=1, le=86400)
-    attempt_seconds: int = Field(default=900, ge=1, le=86400)
-    active_seconds: int = Field(default=1800, ge=1, le=86400)
+
+    @model_validator(mode="before")
+    @classmethod
+    def fixed_policy(cls, value):
+        # Published definitions and existing drafts can predate the fixed policy.
+        if isinstance(value, dict):
+            value = dict(value, parallel=4, depth=1)
+            value.pop("attempt_seconds", None)
+            value.pop("active_seconds", None)
+        return value
 
 
 FieldNames = Annotated[list[Name], Field(max_length=32)]
@@ -107,7 +121,7 @@ class TeamPolicy(Wire):
     mode: Literal["autonomous", "summary_only"] = "autonomous"
     budget: TeamBudget = Field(default_factory=TeamBudget)
     common_conditions: FieldNames = Field(default_factory=list)
-    steps: list[TeamStep] = Field(default_factory=list, max_length=32)
+    steps: list[TeamStep] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def valid_graph(self) -> Self:
@@ -132,6 +146,7 @@ class AgentContent(Wire):
     output_description: str = Field(default="", max_length=4_000)
     model: ResourceRef | None = None
     connection: ConnectionRef | ResourceRef | None = None
+    job_connection: ConnectionRef | None = Field(default=None, exclude_if=lambda value: value is None)
     tools: list[NativeRef | ToolRef] = Field(default_factory=list, max_length=32)
     skills: list[SkillRef] = Field(default_factory=list, max_length=32)
     candidates: list[ResourceRef] = Field(default_factory=list, max_length=32)
@@ -179,6 +194,8 @@ class AgentContent(Wire):
         return self
 
     def check_kind(self, kind: AgentKind) -> None:
+        if self.job_connection and (kind != "native" or self.job_connection.origin == "package"):
+            raise ValueError("jobs require a native expert and a published connection")
         if kind != "supervisor" and (self.is_default or self.candidates or self.team):
             raise ValueError("only a supervisor can be a default or have candidates")
         if kind == "external":

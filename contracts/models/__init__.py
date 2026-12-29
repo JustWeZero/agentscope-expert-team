@@ -33,6 +33,8 @@ class Prompt(Wire, frozen=True, revalidate_instances="always"):
     documents: tuple[tuple[str, str], ...] = Field(default=(), repr=False, exclude=True)
     guides: tuple[tuple[Id, Message], ...] = Field(default=(), max_length=8, repr=False)
     final_draft: Message | None = Field(default=None, repr=False)
+    job_evidence: Message | None = Field(default=None, repr=False)
+    job_answers: tuple[tuple[Message, Message], ...] = Field(default=(), repr=False)
 
     @field_validator("images")
     @classmethod
@@ -63,6 +65,12 @@ class Prompt(Wire, frozen=True, revalidate_instances="always"):
 
     @model_validator(mode="after")
     def check_tools(self):
+        if self.job_answers and not self.job_evidence:
+            raise ValueError("job answers require a result continuation")
+        if self.job_evidence and (
+            self.purpose != "continuation" or self.tools or self.exchanges
+        ):
+            raise ValueError("job evidence requires a text-only continuation")
         if self.final_draft is not None and (
             self.purpose != "continuation"
             or not self.guides
@@ -108,6 +116,10 @@ class Prompt(Wire, frozen=True, revalidate_instances="always"):
     def input_hash(self) -> bytes:
         # Preserve the 0013 digest for all existing no-tool requests.
         exclude = {"step_no", "request_no", "call_path", "retry_of"}
+        if self.job_evidence is None:
+            exclude.add("job_evidence")
+        if not self.job_answers:
+            exclude.add("job_answers")
         if not self.guides:
             exclude.add("guides")
         if self.final_draft is None:

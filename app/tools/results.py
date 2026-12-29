@@ -95,6 +95,8 @@ def native_result(name, data):
         error = disclose({"error": data.get("error", "tool_error")}, public=public)
         return Outcome(encode(data), error.detail, error=error.error)
     safe = clean(data)
+    if name in ("read_job", "read_job_child"):
+        return Outcome(encode(safe))
     projected = disclose({"value": safe}, public=public, chars=4096)
     return Outcome(
         encode(safe) if len(encode(safe)) <= 4096 else projected.model,

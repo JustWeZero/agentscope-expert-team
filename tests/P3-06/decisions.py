@@ -10,6 +10,10 @@ sys.path.insert(0, str(ROOT / "tests/e2e/p2"))
 from authority import RUN, create, emit, lab, members, request, response, submit
 from scopes import write
 
+from app.identity import Rejected
+from app.gateway import Turn
+from app.team import batch
+
 
 def supervisor(state, candidate, *, team=None, name="盘点主管"):
     user = state.user
@@ -73,7 +77,31 @@ def exercise(state):
     root, _ = submit(state, selection)
     drive(state, root, dict(action="delegate", **step("甲仓", ref)), "waiting")
     assert [s for _, s in rows(state, root)] == ["waiting", "ready"]
-    drive(state, root, "甲仓有七件")
+    read = Turn.read
+    denied = []
+
+    def try_redelegation(turn):
+        result = read(turn)
+        assert turn.delegated
+        # The worker holds a real, current lease. Even a valid-shaped proposal
+        # must be refused before consulting the candidate resolver.
+        msg = turn.msg
+        proposal = batch.Batch(
+            action_id="redelegate", revision_no=msg.revision_no,
+            attempt_no=msg.attempt_no, stop_epoch=msg.stop_epoch,
+            **step("再次派工", ref),
+        )
+        try:
+            with turn.authorized():
+                batch.accept(turn.db, turn.key[0], int(root), turn.key[1], proposal, None)
+        except Rejected as error:
+            denied.append(error.code)
+        return result
+
+    with patch.object(Turn, "read", try_redelegation):
+        drive(state, root, "甲仓有七件")
+    assert denied == ["delegate_denied"]
+    emit("worker_redelegation", denied=denied, tasks=len(rows(state, root)))
     assert [s for _, s in rows(state, root)] == ["ready", "done"]
     drive(state, root, "七件", resumed=True)
     assert "甲仓有七件" in str(state.model.book)

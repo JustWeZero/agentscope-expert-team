@@ -10,7 +10,7 @@ from contracts.tasks import Attempt, Counter, Key, Message, Version, Wire
 
 
 class Index(Wire):
-    index: Annotated[int, Field(ge=1, le=32)]
+    index: Annotated[int, Field(ge=1)]
 
 
 Reference = Index | Attempt
@@ -39,7 +39,7 @@ class Step(Wire):
 
 
 class Proposal(Step):
-    additional_steps: list[Step] = Field(default_factory=list, max_length=31)
+    additional_steps: list[Step] = Field(default_factory=list)
 
 
 class Batch(Proposal):

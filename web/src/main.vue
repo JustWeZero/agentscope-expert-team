@@ -25,6 +25,7 @@ const recovery = '组织或账号信息不完整。请联系部署方修复数�
 
 function requestTimeout(path) {
   if (path === 'mcp-tools/map' || /\/operations\/\d+\/(verify|read|remote-stop)$/.test(path)) return 65000
+  if (/^jobs\/[0-9a-f-]+\/(cancel|repair)$/.test(path)) return 65000
   if (/^(space-)?models\/.+\/verify$/.test(path)) return 180000
   if (/^(workspace\/)?agent-connections\/\d+\/(detect|publish|trial)$/.test(path)) return 65000
   return 15000

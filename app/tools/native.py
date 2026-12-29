@@ -55,6 +55,7 @@ class Native:
     version: int
     name: str
     read_only: bool = False
+    job_parameters: dict | None = None
 
     @property
     def source(self):
@@ -66,6 +67,10 @@ class Native:
 
     def declaration(self):
         item = declaration(self.name)
+        if self.job_parameters is not None:
+            schema = item["function"]["parameters"]
+            schema.pop("$defs", None)
+            schema["properties"]["arguments"] = self.job_parameters
         if self.read_only and self.name == "file_command":
             function = item["function"]
             function["description"] = "对指定版本执行行计数或摘要。"
@@ -118,6 +123,29 @@ def bind(db, sid, expert, names):
         )
 
 
+def _job_parameters(db, scope, expert):
+    row = db.execute(
+        """SELECT c.value->'fields',p.report->'tools'->(c.value->>'tool')->'parameters'
+           FROM frozen_agent a
+           CROSS JOIN LATERAL (SELECT a.definition::jsonb->'job_connection' AS ref) selected
+           JOIN mcp_publication p ON (p.connection_id,p.version)=
+               ((ref->>'id')::bigint,(ref->>'version')::integer)
+           CROSS JOIN LATERAL jsonb_array_elements(p.draft->'capabilities') c
+           WHERE (a.scope_id,a.resource_id,a.version)=(%s,%s,%s)
+             AND c.value->>'tool'=ref->>'tool'""",
+        (scope.scope_id, expert.resource_id, expert.version),
+    ).fetchone()
+    if not row:
+        raise Denied
+    fields, schema = row
+    return {
+        "type": "object",
+        "properties": {key: schema["properties"][key] for key in fields if key != "operation_id"},
+        "required": [key for key in schema.get("required", ()) if key in fields and key != "operation_id"],
+        "additionalProperties": False,
+    }
+
+
 def visible(db, scope, expert, policy=None):
     if not db.execute("SELECT to_regclass('public.native_binding')").fetchone()[0]:
         return {}
@@ -130,6 +158,7 @@ def visible(db, scope, expert, policy=None):
         (scope.scope_id, expert.resource_id, expert.version),
     )
     result = {}
+    parameters = None
     for name, rid, version, digest in rows:
         if name == PRESET_CHECK:
             probe = preset_probe.get()
@@ -141,7 +170,12 @@ def visible(db, scope, expert, policy=None):
             raise Denied
         if policy is None or policy.permits(name, native=True):
             limited = name == "file_command" and policy is not None and policy.read_only
-            result[name] = Native(rid, version, name, limited)
+            if name in ("start_job", "start_job_child"):
+                if parameters is None:
+                    parameters = _job_parameters(db, scope, expert)
+                result[name] = Native(rid, version, name, limited, parameters)
+            else:
+                result[name] = Native(rid, version, name, limited)
     return result
 
 
@@ -193,38 +227,41 @@ def calculate(expression):
         return {"error": "invalid_expression"}
 
 
-def question(turn, scope, call_id, query):
-    db = turn.db
-    ticket = (*turn.key[:2], call_id)
-    answer = db.execute(
+def question_answer(turn, scope, call_id):
+    row = turn.db.execute(
         """SELECT q.answer FROM native_question n JOIN question q USING
         (scope_id,root_id,revision_no,task_id,attempt_no,question_id)
-        WHERE n.scope_id=%s AND n.task_id=%s AND n.call_id=%s AND q.recipient_id=%s""",
-        (*ticket, scope.principal_id),
+        WHERE (n.scope_id,n.task_id,n.attempt_no,n.call_id,q.recipient_id)=(%s,%s,%s,%s,%s)""",
+        (*turn.key, call_id, scope.principal_id),
     ).fetchone()
-    if answer:
-        if not answer[0]:
-            raise Denied
-        return {"answer": answer[0]}
-    turn.close("waiting")
+    if row is None:
+        return None
+    if not row[0]:
+        raise Denied
+    return {"answer": row[0]}
+
+
+def question(turn, scope, call_id, query, version):
+    db = turn.db
     ids = (scope.scope_id, int(turn.msg.root_id), turn.msg.revision_no, *turn.key[1:])
     qid = db.execute(
         """INSERT INTO question(scope_id,root_id,revision_no,task_id,attempt_no,
-        recipient_id,text,wait_version) VALUES(%s,%s,%s,%s,%s,%s,%s,1) RETURNING question_id""",
-        (*ids, scope.principal_id, query.question),
+        recipient_id,text,wait_version) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) RETURNING question_id""",
+        (*ids, scope.principal_id, query.question, version),
     ).fetchone()[0]
     db.execute(
         "INSERT INTO native_question VALUES (%s,%s,%s,%s,%s,%s,%s)",
         (*ids, qid, call_id),
     )
-    return None
-
+    return qid
 
 def sealed_effect(turn, name, call_id):
     if name == "file_edit":
         from app.tools.managed import receipt
 
         return receipt(turn, call_id) is not None
+    if name in ("start_job", "read_job", "start_job_child", "read_job_child", "ask_user", "yield_execution"):
+        return True
     return name == "remember" and trial_effect_receipt(turn, call_id) is not None
 
 

@@ -99,7 +99,6 @@ def drive(state, ticket, expected="done"):
                     state.gateway,
                     state.store,
                     ticket,
-                    limits={"max_steps": 16},
                 )
             )
             assert result == expected, result

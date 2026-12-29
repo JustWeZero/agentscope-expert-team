@@ -6,7 +6,7 @@ from hashlib import sha256
 from uuid import UUID
 
 from app import operations, tools
-from app.checkpoints import Blocked, Snapshot
+from app.checkpoints import Blocked, Snapshot, blocking_operation_ids
 from app.gateway.candidate import last_assistant
 from app.gateway.mcp import sealed_dispatch
 from app.models.gateway import assistant_hash
@@ -39,13 +39,8 @@ class Resume:
 
 def verify_operations(turn, lookup):
     with turn.authorized() as scope:
-        pending = turn.db.execute(
-            """SELECT operation_id FROM operation
-               WHERE scope_id=%s AND task_id=%s AND receipt_ref IS NULL
-               ORDER BY operation_id""",
-            turn.key[:2],
-        ).fetchall()
-    for (op_id,) in pending:
+        pending = blocking_operation_ids(turn.db, turn.key[:2], replay_prepared=True)
+    for op_id in pending:
         original = operations.read(turn.db, scope, op_id)
         if original.receipt_ref:
             continue
@@ -98,7 +93,7 @@ def _tools(turn, expert, prompt, state, generations):
     frames = [
         (i, assistant, ordinal, call)
         for i, assistant in enumerate(assistants)
-        for ordinal, call in enumerate(assistant["tool_calls"])
+        for ordinal, call in enumerate(assistant.get("tool_calls", ()))
     ]
     if len(frames) != len(rows):
         raise Blocked("wrong number of tools")
@@ -268,7 +263,7 @@ def restore(turn, checkpoint, expert, prompt, budget, lookup=None):
         ):
             raise Blocked("model input changed")
         transcript = state.context["transcript"]
-        size = len(transcript[len(exchanges)]["tool_calls"])
+        size = len(transcript[len(exchanges)].get("tool_calls", ()))
         exchanges = transcript[: len(exchanges) + size + 1]
         if exchanges[-1]["role"] == "tool" or state.receipts:
             step += 1
@@ -289,7 +284,7 @@ def restore(turn, checkpoint, expert, prompt, budget, lookup=None):
         ):
             raise Blocked("wrong summary")
         step -= len(summaries)
-    if generations and not state.receipts:
+    if generations and state.pending and not state.receipts:
         step += 1
     return Resume(
         prompt.model_copy(

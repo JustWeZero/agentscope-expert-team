@@ -46,8 +46,9 @@ def author(page, out):
     for title in ("清点", "复核"):
         click(panel, "加入候选 " + title)
     click(panel, "团队约束")
-    expect(panel.get_by_label("并行上限")).to_have_value("4")
-    panel.get_by_label("并行上限").fill("2")
+    expect(panel).to_contain_text("最多并行 4 个任务")
+    expect(panel).to_contain_text("专家不能继续委派")
+    expect(panel.get_by_label("并行上限")).to_have_count(0)
     panel.get_by_label("共同条件").fill("批号，日期")
     click(panel, "添加步骤")
     steps = panel.locator(".team article")
@@ -98,7 +99,7 @@ def exercise(state, page, out):
 
     published = read()
     doc = AgentContent.model_validate(published["content"])
-    assert doc.team.budget.parallel == 2
+    assert doc.team.budget.parallel == 4 and doc.team.budget.depth == 1
     first, last = doc.team.steps
     assert first.candidate.id == one and last.candidate.id == two
     assert first.allowed_tools == ["calculate"] and first.read_only
@@ -124,7 +125,7 @@ def exercise(state, page, out):
     for args in [
         ("登记", last.candidate, set(), inputs),
         ("对照", last.candidate, set(), common),
-        ("登记", first.candidate, set(), inputs, TeamBudget(parallel=3)),
+        ("登记", first.candidate, set(), inputs, TeamBudget(per_expert=1000)),
     ]:
         try:
             authorize(doc, options(state), *args)

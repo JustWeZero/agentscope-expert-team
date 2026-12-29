@@ -94,9 +94,8 @@ def retry_remaining(db, scope_id, root_id):
 
 def _retry_source(db, scope_id, task, number):
     return db.execute(
-        """SELECT request_id,request_no FROM retryable_initial(%s,%s,%s)
-           WHERE NOT EXISTS (SELECT FROM team_clock_status(%s,%s) WHERE goal_remaining_ms<=0)""",
-        (scope_id, task, number, scope_id, task),
+        """SELECT request_id,request_no FROM retryable_initial(%s,%s,%s)""",
+        (scope_id, task, number),
     ).fetchone()
 
 

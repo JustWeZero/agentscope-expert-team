@@ -23,6 +23,9 @@ from pydantic import (
 )
 from starlette.exceptions import HTTPException
 
+from app.jobs import callback as job_callback
+from app.jobs import adopt, cancel as job_cancel
+from app.jobs.results.routes import routes as job_results
 from app import events as subscription
 from app import identity, members, preferences, search
 from app.connectors.catalog import routes as connections
@@ -32,7 +35,7 @@ from app.api import models
 from app.goals import api as goals_api
 from app.identity import Rejected, registration, tokens
 from app.members import avatar
-from app.operations import reconcile
+from app.operations import reconcile, repair
 from app.spaces import management
 from app.storage import scoped
 from app.tasks import commands, queries
@@ -138,7 +141,10 @@ def check_request(request: Request):
         headers = request.headers
         origin = headers.get("origin")
         if (
-            headers.get("x-requested-with") != "aet-web"
+            (headers.get("x-requested-with") != "aet-web" and not (
+                request.method == "POST" and origin is None and "cookie" not in headers
+                and re.fullmatch(r"/api/v1/job-callbacks/[1-9][0-9]*/[1-9][0-9]*", request.url.path)
+            ))
             or (
                 request.method in {"POST", "PUT", "PATCH"}
                 and headers.get("content-type", "").split(";")[0].strip().lower()
@@ -758,6 +764,11 @@ def receipt(receipt_id: uuid.UUID, request: Request) -> tasks.Receipt:
         return commands.receipt_by_id(db, s, receipt_id)
 
 
+app.include_router(job_callback.routes(connect))
+app.include_router(adopt.routes(connect, current_identity))
+app.include_router(job_cancel.routes(connect, current_identity))
+app.include_router(repair.routes(connect, current_identity))
+app.include_router(job_results(connect, current_identity))
 app.include_router(usage_api.routes(task_session))
 app.include_router(models.routes(connect, current_identity))
 app.include_router(models.routes(connect, current_identity,shared=True))

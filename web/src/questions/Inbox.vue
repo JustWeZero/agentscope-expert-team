@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ChevronRight, Inbox, LoaderCircle, X } from 'lucide-vue-next'
 import WorkspaceName from '../login/WorkspaceName.vue'
 import { questionId } from './key.js'
@@ -10,14 +10,26 @@ const props = defineProps({
 const emit = defineEmits(['select', 'expired'])
 const modal = ref()
 const questions = ref([])
+const jobs = ref([])
 const error = ref(false)
 const loading = ref(false)
 let generation = 0
+const byRoot = computed(() => {
+  const index = new Map()
+  for (const job of jobs.value) {
+    if (!index.has(job.root_id)) index.set(job.root_id, { expired: 0, ready: 0 })
+    const counts = index.get(job.root_id)
+    if (job.state === 'timed_out') counts.expired++
+    if (job.state === 'succeeded') counts.ready++
+  }
+  return index
+})
 
 function clear() {
   generation++
   modal.value?.close()
   questions.value = []
+  jobs.value = []
   error.value = false
   loading.value = false
 }
@@ -30,9 +42,15 @@ async function refresh() {
     if (id !== generation) return
     error.value = false
     questions.value = data.questions.filter(q => q.recipient_id === props.principal)
+    if (modal.value?.open && questions.value.length) {
+      const roots = new Set(questions.value.map(q => q.root_id))
+      const result = await props.request('jobs?waiting=true').catch(() => null)
+      if (id === generation) jobs.value = result?.jobs.filter(job => roots.has(job.root_id)) || []
+    }
   } catch (e) {
     if (id !== generation) return
     questions.value = []
+    jobs.value = []
     if (['forbidden', 'unauthenticated', 'recovery'].includes(e.code)) emit('expired')
     else error.value = true
   } finally {
@@ -75,7 +93,11 @@ defineExpose({ clear, refresh })
           <button type="button" :disabled="disabled" @click="select(q)">
             <span><small>{{ recent.find(r => r.conversation_id === q.conversation_id)?.title || '返回原对话' }}</small>
               <strong v-if="q.expert">{{ q.expert }} · #{{ q.task_id }}</strong>
-              {{ q.text }}</span>
+              {{ q.text }}
+              <small v-if="byRoot.get(q.root_id)?.expired || byRoot.get(q.root_id)?.ready">
+                已到期 {{ byRoot.get(q.root_id).expired }} 项 · 已保留成果 {{ byRoot.get(q.root_id).ready }} 项
+              </small>
+            </span>
             <ChevronRight aria-hidden="true" />
           </button>
         </li>

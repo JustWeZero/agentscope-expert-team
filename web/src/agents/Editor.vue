@@ -22,6 +22,8 @@ const content = computed(() => draft.value.content)
 const external = computed(() => draft.value.kind === 'external')
 const supervisor = computed(() => draft.value.kind === 'supervisor')
 const choices = computed(() => external.value ? props.options.connections : props.options.models)
+const jobChoices = computed(() => props.options.connections.filter(item =>
+  item.protocol === 'MCP' && item.capabilities.includes('query')))
 const route = computed(() => external.value ? 'connection' : 'model')
 const resource = computed(() => external.value ? '外部连接' : '模型')
 const current = computed(() => content.value[route.value])
@@ -40,6 +42,7 @@ function select(key) {
 function changeKind(kind) {
   if (kind === draft.value.kind) return
   draft.value.kind = kind
+  if (kind !== 'native') delete content.value.job_connection
   if (kind === 'supervisor') content.value.team = newTeam()
   if (kind !== 'supervisor') {
     delete content.value.team
@@ -105,6 +108,16 @@ async function submit(event) {
             <option v-for="opt in choices" :key="reference(opt.ref)" :value="reference(opt.ref)">{{ describe(opt) }}</option>
           </select>
         </label>
+        <label v-if="draft.kind === 'native' && (jobChoices.length || content.job_connection)">异步作业连接
+          <select aria-label="异步作业连接" :value="reference(content.job_connection)"
+            @change="content.job_connection = jobChoices.find(x => reference(x.ref) === $event.target.value)?.ref || null">
+            <option value="">不使用异步作业</option>
+            <option v-if="content.job_connection && !findOption(jobChoices, content.job_connection)"
+              :value="reference(content.job_connection)" disabled>原版本已不可用</option>
+            <option v-for="opt in jobChoices" :key="reference(opt.ref)" :value="reference(opt.ref)">{{ describe(opt) }}</option>
+          </select>
+          <span v-if="content.job_connection">请同时选择下方的“提交异步作业”和“读取作业结果”。</span>
+        </label>
         <MapTool v-if="external && current && !current.tool && !shared" :source="current"
           :request="request" @mapped="emit('mapped', $event)" />
         <p v-if="external && current?.tool" class="explanation">
@@ -120,10 +133,6 @@ async function submit(event) {
           <label v-if="!external">最大输出词元数
             <input type="number" min="1" max="1000000" step="1" placeholder="沿用模型设置" :value="content.limits.max_output_tokens"
               @input="content.limits.max_output_tokens = $event.target.value ? $event.target.valueAsNumber : null" />
-          </label>
-          <label>超时时间（秒）
-            <input type="number" min="1" max="86400" step="1" placeholder="沿用默认值" :value="content.limits.timeout_seconds"
-              @input="content.limits.timeout_seconds = $event.target.value ? $event.target.valueAsNumber : null" />
           </label>
         </div>
         <button class="next" type="button" @click="panel = supervisor ? 'candidates' : 'access'">

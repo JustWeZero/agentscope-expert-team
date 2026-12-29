@@ -140,6 +140,30 @@ def _model_result(raw: bytes, request_id: UUID):
     return request_id, sha256(text.encode()).digest(), state.reply_id
 
 
+def blocking_operation_ids(db, key, *, replay_prepared=False):
+    unresolved = db.execute(
+        """SELECT operation_id FROM operation WHERE (scope_id,task_id)=(%s,%s)
+           AND receipt_ref IS NULL ORDER BY operation_id""",
+        key,
+    ).fetchall()
+    ids = [operation_id for (operation_id,) in unresolved]
+    if (
+        not ids
+        or not db.execute("SELECT to_regclass('public.external_job')").fetchone()[0]
+    ):
+        return ids
+    protected_states = ["sending", "unknown"]
+    if not replay_prepared:
+        protected_states.append("prepared")
+    admitted = db.execute(
+        """SELECT operation_id FROM external_job WHERE operation_id=ANY(%s)
+           AND state<>ALL(%s) AND (state='prepared' OR receipt_id IS NOT NULL)""",
+        (ids, protected_states),
+    ).fetchall()
+    known = {operation_id for (operation_id,) in admitted}
+    return [operation_id for operation_id in ids if operation_id not in known]
+
+
 class Checkpoints:
     """One authenticated caller, one idle database connection, no automatic retries."""
 
@@ -369,11 +393,7 @@ class Checkpoints:
             current = self._head(path)
             if current != previous:
                 return self._replayed(current, step, contents)
-            if self.db.execute(
-                """SELECT 1 FROM operation WHERE scope_id=%s AND task_id=%s
-                    AND receipt_ref IS NULL""",
-                self.key[:2],
-            ).fetchone():
+            if blocking_operation_ids(self.db, self.key[:2]):
                 raise Blocked("unresolved external operation")
             self._publish(
                 ident, entries, writes, manifest_key, digest, len(body), receipt

@@ -66,3 +66,43 @@ python tests/P4-05/directed.py
 python tests/P4-05/wire/timing.py
 
 逐项启动记录见 regress.jsonl。独立主管批次见 live.jsonl。Chromium 提交和答复见 browser.jsonl。个人续聊、改卡、换凭据、撤权和反向补答见 controls.jsonl。
+
+2026-12-28 · 负责人审阅材料补测
+产品基线 19a0ce8301bde9a9cd40f20493e390dde1458ca0，含本轮工作区测试改动。
+Windows · Python 3.12.10 · Chromium 161.0.8219.4 · 全新 0084 库。仅回环对端和合成数据。
+工程根目录使用已安装的 Web 依赖、Playwright Chromium、Docker、PostgreSQL 与 RustFS 测试镜像。
+$env:PYTHONPATH = $PWD.Path
+$env:PYTHONUTF8 = '1'
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:AET_WEB_DIST = Join-Path $PWD 'tests/P4-05/.runtime/review-19a0/web'
+npm.cmd run build --prefix web -- --outDir ../tests/P4-05/.runtime/review-19a0/web
+Vite 生产构建成功，1703 个模块。以下浏览器脚本的截图均写入 tests/P4-05/.runtime 下。
+
+.venv/Scripts/python.exe -B tests/P4-05/connection_ui.py
+.venv/Scripts/python.exe -B tests/P4-05/editor_ui.py
+.venv/Scripts/python.exe -B tests/P4-05/directed.py --browser
+接入与混编在独立工作树取证，合并测试脚本后再以两套新库复跑，结果一致。
+connection-review/run.jsonl 第 2 至 4 行。成员个人与管理员空间均可发布和停用，越权 403，停用后旧提交 409，对端新增 0。
+editor/mixed/run.jsonl 第 4、6、8 行。两类主管三候选固定第 1 版，两个外部步骤只发 date，权限预览业务调用 0。
+directed/run.jsonl 第 1 至 3 行。普通成员通过待答提交北区，页面请求与原问题全部标识一致。旧答复 409，已完成单新增调用 0。
+
+.venv/Scripts/python.exe -B -m pytest -q tests/P4-05/wire tests/P4-01/test_security.py
+76 passed in 2.85s
+两种绑定遇到错任务、错上下文和无效流时均不交付。HTTP+JSON 对端分片发送 1,048,577 字节文本或 5001×5000 PNG 时均拒绝，含摘要在内无交付。每例仅提交一次。
+.venv/Scripts/python.exe -B -m pytest -q
+........................................................................ [ 23%]
+........................................................................ [ 46%]
+........................................................................ [ 69%]
+........................................................................ [ 92%]
+......................                                                   [100%]
+310 passed in 59.66s
+
+node --test (rg --files tests -g '*.mjs')
+# tests 20
+# suites 0
+# pass 20
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 176.3389

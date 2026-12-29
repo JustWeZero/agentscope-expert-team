@@ -240,6 +240,7 @@ def _execute(
 
 def _answer(db: Connection, s: int, body: Reply) -> int:
     from app.tasks.control import lock_question
+    from app.waits.resume import wake_answer
 
     task_id, root_id = int(body.task_id), int(body.root_id)
     cid, _, _ = lock_question(db, s, root_id, body)
@@ -257,6 +258,8 @@ def _answer(db: Connection, s: int, body: Reply) -> int:
             int(body.question_id),
         ),
     )
+    if wake_answer(db, s, task_id, body.attempt_no, body.wait_version):
+        return cid
     if not db.execute(
         """SELECT 1 FROM question WHERE scope_id=%s AND task_id=%s
            AND attempt_no=%s AND closed_at IS NULL""",

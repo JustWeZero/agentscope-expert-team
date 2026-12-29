@@ -3,6 +3,7 @@
 from hashlib import sha256
 
 from app import tools
+from app.checkpoints import children
 from app.gateway import mcp, variables
 from app.gateway.candidate import last_assistant
 from app.tools import discovery
@@ -10,6 +11,7 @@ from app.tools.batch import Invocation, execute
 from app.tools.capabilities import Binding as Remote
 from app.tools.capabilities import CapabilityDenied
 from app.tools.results import disclose, persist
+from .tools import DURABLE_NATIVE, durable_native
 
 
 def verify_update(cursor):
@@ -42,9 +44,31 @@ async def invoke(turn, checkpoint, budget, step, expected, limit):
     def authorize(item):
         pending = state.pending[item.ordinal]
         binding = bindings[item.ordinal]
+        from app.tools import native
+
         with turn.authorized() as scope:
-            budget.check()
             tools.authorize(turn, scope, binding)
+            if (
+                not created
+                and isinstance(binding, native.Native)
+                and binding.name in DURABLE_NATIVE
+            ):
+                renewed = turn.db.execute(
+                    """UPDATE tool_call SET writer_epoch=%s
+                       WHERE (scope_id,task_id,attempt_no,reply_id,call_id,input_hash,ordinal)
+                         =(%s,%s,%s,%s,%s,%s,%s)
+                         AND started_at IS NOT NULL AND finished_at IS NULL""",
+                    (
+                        turn.epoch,
+                        *turn.key,
+                        state.reply_id,
+                        item.id,
+                        inputs[item.ordinal],
+                        item.ordinal,
+                    ),
+                )
+                if renewed.rowcount == 1:
+                    return
             if (
                 not created
                 and tools.uses_gateway(binding)
@@ -90,6 +114,7 @@ async def invoke(turn, checkpoint, budget, step, expected, limit):
             turn._record("tool.started", step=step, call_id=pending.id)
 
     completed = []
+    deliveries = {}
 
     async def perform(item):
         from app.tools import native
@@ -118,16 +143,17 @@ async def invoke(turn, checkpoint, budget, step, expected, limit):
                 if isinstance(binding, native.Native):
                     if (
                         query is None
-                        or binding.name in ("ask_user", "remember")
+                        or binding.name == "remember"
                         or binding.name.startswith("file_")
                     ):
                         data = {
                             "error": "invalid_arguments",
                             "hint": "请单独调用该工具。",
                         }
+                    elif binding.name in DURABLE_NATIVE:
+                        data = None
                     else:
                         data = native.run(turn, scope, binding.name, query)
-                    outcome = native_result(binding.name, data)
                 else:
                     public = query and query.field in binding.tool.display_fields
                     data = (
@@ -135,6 +161,14 @@ async def invoke(turn, checkpoint, budget, step, expected, limit):
                         if query
                         else {"error": "invalid_arguments"}
                     )
+            if isinstance(binding, native.Native):
+                if data is None:
+                    data = await durable_native(
+                        turn, checkpoint, step, binding, state, item.id, query
+                    )
+                    if binding.name == "read_job_child":
+                        deliveries[item.ordinal] = query.child_id
+                outcome = native_result(binding.name, data)
         if outcome is None:
             outcome = disclose(data, public=public, control=control)
         with turn.authorized() as scope:
@@ -154,7 +188,6 @@ async def invoke(turn, checkpoint, budget, step, expected, limit):
     budget.stamp(state)
 
     def finish(scope):
-        budget.check()
         for i in completed:
             pending = state.pending[i]
             tools.authorize(turn, scope, bindings[i])
@@ -179,6 +212,8 @@ async def invoke(turn, checkpoint, budget, step, expected, limit):
                 or outcomes[i].detail is not None
             ):
                 persist(turn, pending, outcomes[i])
+            if i in deliveries:
+                children.delivered(turn, deliveries[i], step)
             turn._record("tool.finished", step=step, call_id=pending.id)
 
     if not checkpoint.save(step, saved.files, state, on_publish=finish):

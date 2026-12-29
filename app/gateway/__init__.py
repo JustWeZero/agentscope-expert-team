@@ -323,28 +323,6 @@ class Turn:
     def _record(
         self, kind, body=None, reason=None, request_id=None, *, step=None, call_id=None
     ):
-        if reason == "budget_exhausted":
-            self.db.execute(
-                """WITH added AS (
-                   INSERT INTO event(scope_id,task_id,attempt_no,lease_epoch,kind,step_no,remaining_steps,remaining_ms)
-                   SELECT %s,%s,%s,%s,%s,coalesce((SELECT step_no+1 FROM current_checkpoint c
-                     WHERE c.scope_id=b.scope_id AND c.task_id=b.task_id AND c.call_path='root'
-                       AND c.attempt_no=%s),1),max_steps-used,
-                     greatest(0,active_ms-extract(epoch FROM clock_timestamp()-started_at)*1000)::int
-                   FROM execution_budget b WHERE scope_id=%s AND task_id=%s
-                   RETURNING scope_id,task_id,attempt_no,event_id
-                ) INSERT INTO expert_output(scope_id,task_id,attempt_no,event_id,failure)
-                  SELECT added.*,%s FROM added""",
-                (
-                    *self.key,
-                    self.epoch,
-                    kind,
-                    self.msg.attempt_no,
-                    *self.key[:2],
-                    reason,
-                ),
-            )
-            return
         if step:
             event = self.db.execute(
                 """INSERT INTO event(scope_id,task_id,attempt_no,lease_epoch,kind,step_no,call_id,ordinal)
@@ -386,7 +364,7 @@ class Turn:
             load(self.db, scope, self.msg, self.broker)
             self._record("expert.delta", frame.content[0].text)
 
-    def publish(self, scope, *, request_id=None, answer=None, reason=None):
+    def publish(self, scope, *, request_id=None, answer=None, reason=None, root_state=None):
         if reason is None:
             load(self.db, scope, self.msg, self.broker)
             if (
@@ -448,7 +426,7 @@ class Turn:
             from app.team.delivery import seal
 
             seal(self)
-        self.close(state)
+        self.close(state, root_state=root_state)
 
     def close(self, state, *, root_state=None):
         if (

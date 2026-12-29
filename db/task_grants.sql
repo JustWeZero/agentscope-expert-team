@@ -90,3 +90,22 @@ GRANT EXECUTE ON FUNCTION observe_mcp_operation(bigint,bigint,bigint,integer,tex
 GRANT EXECUTE ON FUNCTION mark_mcp_stop(bigint,bigint,bigint,integer),
     mcp_action_allowed(bigint,bigint,bigint,integer,text) TO aet_tasks;
 GRANT SELECT ON a2a_exchange,a2a_artifact TO aet_tasks;
+
+GRANT SELECT,UPDATE(state,callback_seq,hint_seq,hint_remote_id,next_poll_at,observed_at,completed_at,
+    observation,error,result_expires_at,prefetch_after,cancel_state,cancel_receipt,read_at) ON external_job TO aet_tasks;
+GRANT SELECT,INSERT,UPDATE ON job_read_grant,job_result_cache TO aet_tasks;
+GRANT SELECT ON mcp_credential,mcp_publication TO aet_tasks;
+GRANT EXECUTE ON FUNCTION job_callback_target(bigint,bigint,integer),job_observation(uuid,text),
+    mcp_access(bigint,bigint,bigint,boolean),lock_mcp_publication(bigint,integer) TO aet_tasks;
+GRANT EXECUTE ON FUNCTION job_result_allowed(uuid),job_grant_target(uuid) TO aet_tasks;
+GRANT SELECT,INSERT,UPDATE ON job_connector TO aet_tasks;
+GRANT SELECT ON execution_wait TO aet_tasks;
+GRANT EXECUTE ON FUNCTION wake_execution_wait(bigint,bigint,integer,integer) TO aet_tasks;
+GRANT EXECUTE ON FUNCTION job_cancel_allowed(uuid),mark_job_cancel(uuid),stop_job_tracking(uuid),
+    record_late_job(uuid,text,text,jsonb,bytea),mcp_job_adoption_allowed(uuid),
+    job_repair_ready(uuid),repair_job_operation(uuid,text,uuid) TO aet_tasks;
+GRANT UPDATE(cancel_at) ON external_job TO aet_tasks;
+GRANT SELECT ON mcp_job_receipt TO aet_tasks;
+GRANT INSERT ON external_job TO aet_tasks;
+GRANT EXECUTE ON FUNCTION repair_job_acceptance(uuid,bytea,jsonb,integer,integer),
+    repair_job_unconfirmed(uuid,bytea,jsonb,text) TO aet_tasks;

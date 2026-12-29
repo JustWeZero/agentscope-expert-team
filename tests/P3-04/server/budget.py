@@ -215,12 +215,10 @@ def waiting(browser, owner, db, gateway, store, server, alternate):
     assert elapsed["active_ms"] > 0 and elapsed["external_ms"] == 0
     assert snap["team_budget"]["limits"] == {
         "parallel": 4,
-        "depth": 3,
+        "depth": 1,
         "per_expert": 8,
         "retries": 3,
         "queue_seconds": 900,
-        "attempt_seconds": 900,
-        "active_seconds": 1800,
     }
     assert (
         owner.execute(
@@ -252,14 +250,8 @@ def waiting(browser, owner, db, gateway, store, server, alternate):
             and aged["team_budget"]["elapsed"]["user_ms"] > 24 * 3600 * 1000
         )
         assert aged["team_budget"]["elapsed"]["active_ms"] == elapsed["active_ms"]
-        assert (
-            aged["team_budget"]["active_remaining_ms"]
-            == snap["team_budget"]["active_remaining_ms"]
-        )
-        assert (
-            aged["team_budget"]["attempts"][0]["attempt_remaining_ms"]
-            == 900000 - elapsed["active_ms"]
-        )
+        assert "active_remaining_ms" not in aged["team_budget"]
+        assert "attempt_remaining_ms" not in aged["team_budget"]["attempts"][0]
         assert aged["team_budget"]["attempts"][0]["retries_remaining"] == 3
         question = aged["questions"][0]
         body = reply_to(question)
@@ -331,27 +323,20 @@ def expiry(browser, owner, db, expert):
     emit("queue_expired", phase="queue", active_ms=0)
 
 
-def active_expiry(browser, owner, db, expert):
-    for phase, limits in (
-        ("attempt_active", {"attempt_seconds": 1}),
-        ("goal_active", {"active_seconds": 1}),
-    ):
-        root = expect(submit(browser, expert, message="主动执行时间用尽"))["root_id"]
-        freeze(owner, root, **limits)
-        ticket = lease(owner, db, root)
-        task = int(ticket.offer.message.task_id)
-        deadline = monotonic() + 5
-        while owner.execute(
-            "SELECT due>clock_timestamp() FROM task WHERE (scope_id,task_id)=(1,%s)",
-            (task,),
-        ).fetchone()[0]:
-            assert monotonic() < deadline
-            sleep(0.05)
-        assert not queue.apply(db, ticket.holder, ticket, "renew")
-        assert queue.scan(db, LOCAL["register_slot"](owner)) is None
-        stop = snapshot(browser, root)["team_budget"]["stops"][0]
-        assert stop["reason"] == phase and stop["step_no"] is None
-    emit("active_expired", attempt=True, goal=True, stale_renew_denied=True)
+def long_execution(browser, owner, db, expert):
+    root = expect(submit(browser, expert, message="长时间执行仍可续租"))["root_id"]
+    freeze(owner, root, attempt_seconds=1, active_seconds=1)
+    ticket = lease(owner, db, root)
+    owner.execute(
+        """UPDATE team_interval SET began_at=began_at-interval '2 hours'
+        WHERE root_id=%s AND phase='active' AND ended_at IS NULL""",
+        (int(root),),
+    )
+    assert queue.apply(db, ticket.holder, ticket, "renew")
+    view = snapshot(browser, root)["team_budget"]
+    assert view["elapsed"]["active_ms"] >= 7200000 and not view["stops"]
+    stop_tree(browser, root)
+    emit("active_unlimited", elapsed=view["elapsed"]["active_ms"], renewed=True)
 
 
 def scoped_child(owner, root, parent, expert):
@@ -453,6 +438,8 @@ def delegated_wait(browser, owner, db, gateway, store, asker, sibling):
 
 def quotas(browser, owner, db, expert):
     root = expect(submit(browser, expert, message="并发和决策额度"))["root_id"]
+    # Make workspace capacity larger than the goal cap so it cannot mask the gate.
+    owner.execute("UPDATE queue_policy SET run_limit=6 WHERE org_id=1 AND workspace_id=1")
     freeze(owner, root, parallel=1, depth=1, per_expert=1)
     task = int(snapshot(browser, root)["task"]["task_id"])
     resource = expert.resource_id
@@ -492,9 +479,19 @@ def quotas(browser, owner, db, expert):
             assert denied.code == "decision_exhausted"
         else:
             raise AssertionError("empty decisions did not exhaust the goal")
-    lease(owner, db, root)
+    with scoped(owner, SCOPE):
+        for _ in range(3):
+            scoped_child(owner, int(root), task, expert)
+    tickets = [lease(owner, db, root) for _ in range(4)]
     assert queue.scan(db, LOCAL["register_slot"](owner)) is None
-    assert snapshot(browser, root)["team_budget"]["limits"]["parallel"] == 1
+    assert snapshot(browser, root)["team_budget"]["limits"]["parallel"] == 4
+    with scoped(owner, SCOPE):
+        owner.execute(
+            "UPDATE task SET state='waiting',holder=NULL,claimed_at=NULL,due=NULL WHERE (scope_id,task_id)=(1,%s)",
+            (int(tickets[0].offer.message.task_id),),
+        )
+    assert lease(owner, db, root).offer.message.task_id not in {t.offer.message.task_id for t in tickets}
+    emit("parallel_limit", running=4, queued=1, admitted_after_release=True)
     stop_tree(browser, root)
 
     parallel = expect(submit(browser, expert, message="并行区间并集"))["root_id"]
@@ -518,8 +515,13 @@ def quotas(browser, owner, db, expert):
             (int(secondary.offer.message.task_id),),
         )
     paused = snapshot(browser, parallel)["team_budget"]["attempts"]
-    sleep(0.05)
-    after = snapshot(browser, parallel)["team_budget"]
+    deadline = monotonic() + 5
+    while True:
+        after = snapshot(browser, parallel)["team_budget"]
+        if after["elapsed"]["external_ms"] > 0:
+            break
+        assert monotonic() < deadline, after
+        sleep(0.05)
     task = secondary.offer.message.task_id
 
     def active_time(attempts):
@@ -559,8 +561,8 @@ def retry_wait(browser, owner, db, gateway, store, server, expert):
     queued = snapshot(browser, root)
     assert queued["task"]["attempt_no"] == 2 and queued["retry_remaining"] == 0
     assert (
-        queued["team_budget"]["active_remaining_ms"]
-        == failed["team_budget"]["active_remaining_ms"]
+        queued["team_budget"]["elapsed"]["active_ms"]
+        == failed["team_budget"]["elapsed"]["active_ms"]
     )
     assert queued["team_budget"]["elapsed"]["active_ms"] > 0
     expect(
@@ -625,7 +627,7 @@ def main():
         second,
     ):
         expiry(browser, owner, db, first)
-        active_expiry(browser, owner, db, first)
+        long_execution(browser, owner, db, first)
         quotas(browser, owner, db, first)
         retry_wait(browser, owner, db, gateway, store, server, first)
         asker = waiting(browser, owner, db, gateway, store, server, second)

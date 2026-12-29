@@ -52,7 +52,8 @@ function blocked(step) {
     <template v-else>
       <p class="explanation">发布后固定候选版本和约束。每次委派都要重新核对授权。切换到只读汇总前，请清空步骤和共同条件。</p>
       <details class="limits" open>
-        <summary>执行预算</summary>
+        <summary>执行规则</summary>
+        <p class="explanation">同一目标最多并行 4 个任务。只有主管可以向直属专家派工，专家不能继续委派。执行步数和主动执行时间不限。</p>
         <div class="grid">
           <label v-for="([title, , max], key) in budgets" :key="key">{{ title }}
             <input required type="number" :min="key === 'retries' ? 0 : 1" :max="max" step="1" v-model.number="team.budget[key]" />
@@ -65,7 +66,7 @@ function blocked(step) {
       </label>
       <div class="row">
         <h3>步骤与交付要求</h3>
-        <button type="button" class="add" @click="addStep" :disabled="!choices.length || team.steps.length >= 32"><Plus />添加步骤</button>
+        <button type="button" class="add" @click="addStep" :disabled="!choices.length"><Plus />添加步骤</button>
       </div>
       <p class="explanation" v-if="!choices.length">在候选编排中选择已发布的专家，即可安排步骤。</p>
       <p class="explanation" v-else>未设步骤时由主管从候选中安排。添加后仅可按这些步骤派工。输入和输出字段用逗号分隔。</p>

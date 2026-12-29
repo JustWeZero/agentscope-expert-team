@@ -227,7 +227,6 @@ def execute(state, ticket):
                         state.gateway,
                         state.store,
                         ticket,
-                        limits={"max_steps": 16},
                     )
                 )
             except ReceiptsVerified:

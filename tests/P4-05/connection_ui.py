@@ -1,7 +1,10 @@
 """Run against an empty cluster and the built web client."""
 import os
 import secrets
+import subprocess
 import sys
+from datetime import datetime, timezone
+from uuid import uuid4
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,7 +14,7 @@ from a2a_wire_peer import peer
 from workspace import button, check, credentials, environment, expect, lab, login, record, sync_playwright
 
 
-def exercise(page, title, service):
+def exercise(page, title, service, out):
     button(page, title).click()
     panel = page.get_by_role("dialog", name=title)
     def click(label):
@@ -39,36 +42,104 @@ def exercise(page, title, service):
     assert service.token not in panel.inner_text()
     assert all(path == "/card" and not auth for _, path, _, auth in service.calls)
     panel.locator(".content").evaluate("el => el.scrollTop = 0")
-    page.screenshot(path=HERE / ("space.png" if title == "智能体接入中心" else "personal.png"))
+    page.screenshot(path=out / ("space.png" if title == "智能体接入中心" else "personal.png"))
     button(panel, "关闭" + title).click()
 
 
+def review_version(page, api, member, out, *, shared):
+    title = "智能体接入中心" if shared else "个人连接"
+    base = "workspace/agent-connections" if shared else "agent-connections"
+    item, = check(api.get(base), 200).json()["items"]
+    path = f"{base}/{item['id']}"
+    current = check(api.get(path + "/draft"), 200)
+    if shared:
+        forbidden = member.post(path + "/versions/1/disable", json={}, headers={
+            "Idempotency-Key": uuid4().hex, "If-Match": current.headers["etag"],
+        })
+        check(forbidden, 403, "forbidden")
+
+    origin = "shared" if shared else "personal"
+    worker, = [item for item in check(member.get("chat/targets"), 200).json()["items"]
+               if item["kind"] == "external" and item["origin"] == origin]
+    target = dict(mode="mention", resource_id=worker["resource_id"], version=worker["version"])
+    preview = check(member.post("chat/preview", json=target), 200).json()
+    assert worker["version"] == 1 and preview["capability"]["fields"] == ["date"]
+
+    button(page, title).click()
+    panel = page.get_by_role("dialog", name=title)
+    with page.expect_response("**/versions/1/impact") as impact:
+        button(panel, "影响预览").click()
+    counts = impact.value.json()
+    assert impact.value.status == 200
+    assert counts["shared"] == int(shared) and counts["personal"] == int(not shared)
+    assert len(counts["definitions"]) == int(shared)
+    expect(panel.locator(".impact")).to_contain_text("已有定义固定引用此版本")
+    panel.locator(".impact").scroll_into_view_if_needed()
+    page.screenshot(path=out / f"{origin}-impact.png")
+
+    confirmations = []
+
+    def confirm(dialog):
+        confirmations.append(dialog.message)
+        dialog.accept()
+
+    page.once("dialog", confirm)
+    with page.expect_response("**/versions/1/disable") as disabled:
+        button(panel, "停用").click()
+    assert disabled.value.status == 200
+    assert len(confirmations) == 1 and "将阻止所有依赖该版本的新调用" in confirmations[0]
+    expect(panel.get_by_role("status")).to_have_text("已停用此版本。")
+    expect(button(panel, "停用")).to_have_count(0)
+    if shared:
+        page.screenshot(path=out / "shared-disabled.png")
+    check(member.post("chat/preview", json=target), 409)
+    check(member.post("tasks", json=dict(**target, command="submit", message='{"date":"2026-12-01"}',
+                                         fingerprint=preview["fingerprint"]),
+                      headers={"Idempotency-Key": uuid4().hex}), 409)
+    button(panel, "关闭" + title).click()
+    record("connection-version", origin=origin, impact=counts, confirmation=confirmations[0],
+           disable=200, forbidden_member_disable=403 if shared else None,
+           published_worker=worker["version"], disabled_preview=409, disabled_submit=409)
+
+
 def main():
+    out = HERE / ".runtime/connection"
+    out.mkdir(parents=True, exist_ok=True)
     with (
         peer() as service,
         patch.dict(os.environ, AET_MASTER_KEY=secrets.token_hex(32),
                    AET_MCP_ENDPOINTS=service.card_url + "," + service.endpoint),
         environment() as (url, db, key),
         lab.client(url) as admin, lab.client(url) as member, sync_playwright() as play,
+        play.chromium.launch() as browser,
     ):
         owner, person = [credentials(name) for name in ("owner", "member")]
         check(admin.post("auth/setup", json=owner | {"setup_key": key}), 201)
         check(member.post("auth/register", json=person), 201)
-        browser = play.chromium.launch()
-        page = login(browser, url, owner)
+        owner_page = login(browser, url, owner)
+        member_page = login(browser, url, person)
+        expect(button(member_page, "智能体接入中心")).to_have_count(0)
         errors = []
-        page.on("pageerror", lambda err: errors.append(str(err)))
-        exercise(page, "智能体接入中心", service)
-        exercise(page, "个人连接", service)
-        for client, path, count in [(admin,"agents",2),(admin,"workspace/agent-definitions",1),(member,"agents",1)]:
+        for page in (owner_page, member_page):
+            page.on("pageerror", lambda error: errors.append(str(error)))
+        exercise(owner_page, "智能体接入中心", service, out)
+        exercise(member_page, "个人连接", service, out)
+        for client, path, count in [(admin, "agents", 1), (admin, "workspace/agent-definitions", 1), (member, "agents", 2)]:
             options = check(client.get(path), 200).json()["options"]
             workers = [x for x in options["candidates"] if x.get("protocol") == "A2A" and x["ref"]["version"]]
             assert len(workers) == count, workers
             assert all(x["tool_names"] == ["stock"] for x in workers)
-        assert not errors
-        record("A2A-catalog", chromium=browser.version, postgres=db.info.server_version,
-               personal=1, shared=1, member=1, reads=len(service.calls), business=0, page_errors=errors)
-        browser.close()
+        before = len(service.calls)
+        review_version(owner_page, admin, member, out, shared=True)
+        review_version(member_page, member, member, out, shared=False)
+        assert len(service.calls) == before and not errors
+        assert all(method == "GET" and route == "/card" and not auth
+                   for method, route, _, auth in service.calls)
+        record("A2A-catalog", personal=1, shared=1, member=2, utc=datetime.now(timezone.utc).isoformat(),
+               head=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+               python=sys.version.split()[0], chromium=browser.version, postgres=db.info.server_version,
+               member_sees_shared_editor=False, card_reads=before, disable_and_denials_requests=0,
+               business=0, page_errors=errors)
 
 
 if __name__ == "__main__":

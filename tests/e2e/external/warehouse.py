@@ -9,6 +9,8 @@ import sys
 import time
 from contextlib import closing, contextmanager
 from hashlib import sha256
+from hmac import digest as signature
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -82,6 +84,19 @@ def execute(db, subject, name, args):
     return data
 
 
+def notify_before_reply(config, data):
+    port, connection, version, key = config
+    ts = str(int(time.time()))
+    body = json.dumps(dict(operation_id=data["operation_id"], remote_id=data["id"], sequence=1)).encode()
+    raw = f"aet-job-callback-v1\n{connection}\n{version}\n{ts}\n".encode() + body
+    with closing(HTTPConnection("127.0.0.1", port, timeout=5)) as client:
+        client.request("POST", f"/api/v1/job-callbacks/{connection}/{version}", body, {
+            "Content-Type": "application/json", "X-Job-Timestamp": ts,
+            "X-Job-Signature": signature(key, raw, "sha256").hex(),
+        })
+        return client.getresponse().status
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -121,6 +136,9 @@ class Handler(BaseHTTPRequestHandler):
                 code = 202
             elif method == "tools/list":
                 answer["result"] = {"tools": list(catalog.values())}
+            elif method == "tools/call" and name == "status" and fault == "limited":
+                code = 429
+                event["observation"] = "limited"
             elif method == "tools/call":
                 data = None
                 if (
@@ -137,6 +155,8 @@ class Handler(BaseHTTPRequestHandler):
                     event["observation"] = "rejected"
                 else:
                     event["posted"] = name == "transfer"
+                    if event["posted"] and (notify := db.execute("SELECT * FROM early_callback").fetchone()):
+                        event["early_status"] = notify_before_reply(notify, data)
                     event["observation"] = data.get("state", "succeeded")
                     drop = fault == "drop"
                     if fault == "unknown" and "state" in data:
@@ -160,6 +180,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         if authorized:
             self.send_header("MCP-Subject", subject)
+        if code == 429:
+            self.send_header("Retry-After", "3")
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -176,9 +198,13 @@ class Warehouse:
             INSERT INTO stock VALUES ('2026-12-01',12), ('2026-12-02',10);
             CREATE TABLE jobs(subject, op, id PRIMARY KEY, quantity, state);
             CREATE TABLE events(data);
+            CREATE TABLE early_callback(port, connection, version, key);
         """)
         db.execute("INSERT INTO config VALUES (?,'none','ok',NULL,NULL,0)", (mode,))
         self.rotate()
+
+    def early(self, port, ref, key):
+        self.db.execute("INSERT INTO early_callback VALUES (?,?,?,?)", (port, ref["id"], ref["version"], key))
 
     def rotate(self, subject=None):
         self.subject = subject or self.subject
@@ -196,7 +222,7 @@ class Warehouse:
         self.db.execute("UPDATE config SET drift=?", (change,))
 
     def fault(self, fault):
-        assert fault in ("ok", "reject", "drop", "unknown", "mismatch", "http404")
+        assert fault in ("ok", "reject", "drop", "unknown", "mismatch", "http404", "limited")
         self.db.execute("UPDATE config SET fault=?", (fault,))
 
     def complete(self, operation_id):

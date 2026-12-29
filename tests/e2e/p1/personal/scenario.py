@@ -433,8 +433,8 @@ def take_over(state):
     )
     assert (
         saved.state.agent_state
-        and saved.state.remaining > 0
-        and saved.state.remaining_ms > 0
+        and saved.state.remaining is None
+        and saved.state.remaining_ms is None
     )
     assert saved.state.watermark == int(current.offer.message.event_id)
     assert list(saved.state.receipts) == state.model.sent

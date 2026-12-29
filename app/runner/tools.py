@@ -6,6 +6,7 @@ from hashlib import sha256
 import psycopg
 
 from app import tools
+from app.checkpoints import children
 from app.checkpoints.payload import Pending, Snapshot, State
 from app.gateway import mcp, variables
 from app.gateway.candidate import last_assistant, verify_feedback
@@ -105,7 +106,6 @@ def _prepare(turn, checkpoint, budget, step, binding, expected):
         tools.authorize(turn, scope, binding)
         tools.validate(binding, call)
         budget.charge(scope)
-        budget.check()
         require_one(
             turn.db.execute(
                 f"""UPDATE tool_call SET writer_epoch=%s,started_at=clock_timestamp() WHERE {PREDICATE}
@@ -153,7 +153,6 @@ def invoke(turn, checkpoint, budget, step, binding, expected):
         with turn.authorized() as scope:
             tools.authorize(turn, scope, binding)
             query = tools.validate(binding, prepared.call)
-            budget.check()
             data = (
                 tools.lookup(turn.db, scope.scope_id, binding, query)
                 if query
@@ -177,63 +176,91 @@ def invoke(turn, checkpoint, budget, step, binding, expected):
     return _publish(turn, checkpoint, budget, step, binding, prepared, data, query)
 
 
-def invoke_native(turn, checkpoint, budget, step, binding, expected, *, pool, handle):
+DURABLE_NATIVE = frozenset(
+    (
+        "ask_user",
+        "start_job",
+        "read_job",
+        "start_job_child",
+        "read_job_child",
+        "yield_execution",
+    )
+)
+
+
+async def durable_native(turn, checkpoint, step, binding, state, call_id, query):
+    from app.jobs import native as jobs
+    from app.runner import subcalls
+
+    if query is None:
+        return {"error": "invalid_arguments"}
+    if binding.name == "ask_user":
+        with turn.authorized() as scope:
+            answer = native.question_answer(turn, scope, call_id)
+        if answer is None:
+            raise tools.Denied
+        return answer
+    if binding.name == "start_job":
+        return await jobs.start(
+            turn,
+            query.arguments,
+            reply_id=state.reply_id,
+            call_id=call_id,
+            call_path="root",
+            step_no=step,
+        )
+    if binding.name == "read_job":
+        return await jobs.read(turn, query.job_id, cursor=query.cursor)
+    if binding.name == "start_job_child":
+        return await subcalls.start(
+            turn, checkpoint, state.reply_id, call_id, query.arguments
+        )
+    if binding.name == "read_job_child":
+        return await subcalls.read(turn, checkpoint, query)
+    return {"state": "resumed"}
+
+
+async def invoke_native(
+    turn, checkpoint, budget, step, binding, expected, *, pool, handle
+):
     from app.tools import work_files
 
-    saved = checkpoint.restore()
-    if (
-        not saved
-        or saved.step != step - 1
-        or saved.state != expected
-        or expected.receipts
-    ):
-        raise ValueError("pending checkpoint mismatch")
-    (pending,) = saved.state.pending
-    (call,) = last_assistant(saved.state)["tool_calls"]
-    if pending.source != binding.source or call["id"] != pending.id:
-        raise tools.Denied
-    query = tools.validate(binding, call)
-    answer = None
-    if query is not None and binding.name == "ask_user":
-        with turn.authorized() as scope:
-            tools.authorize(turn, scope, binding)
-            budget.check()
-            if not turn.db.execute(
-                f"""SELECT 1 FROM tool_call WHERE {PREDICATE}
-                 AND source_id=%s AND source_version=%s AND started_at IS NULL FOR UPDATE""",
-                (
-                    *turn.key,
-                    expected.reply_id,
-                    pending.id,
-                    tools.digest(pending.source, call),
-                    binding.id,
-                    binding.version,
-                ),
-            ).fetchone():
-                raise tools.Denied
-            answer = native.question(turn, scope, pending.id, query)
-            if answer is None:
-                return None
     prepared = _prepare(turn, checkpoint, budget, step, binding, expected)
+    pending = prepared.pending
     with turn.authorized() as scope:
         tools.authorize(turn, scope, binding)
-        budget.check()
+        query = tools.validate(binding, prepared.call)
         if query is None:
             data = {"error": "invalid_arguments"}
-        elif answer is not None:
-            data = answer
-        elif not binding.name.startswith("file_"):
+        elif binding.name not in DURABLE_NATIVE and not binding.name.startswith(
+            "file_"
+        ):
             data = native.run(turn, scope, binding.name, query, call_id=pending.id)
-    if query is not None and binding.name.startswith("file_"):
-        data = work_files.dispatch(
-            turn, scope, saved, pool, handle, binding.name, query
-        )
-    return _publish(turn, checkpoint, budget, step, binding, prepared, data)
+    if query is not None:
+        if binding.name in DURABLE_NATIVE:
+            data = await durable_native(
+                turn, checkpoint, step, binding, prepared.state, pending.id, query
+            )
+        elif binding.name.startswith("file_"):
+            data = work_files.dispatch(
+                turn, scope, prepared.snapshot, pool, handle, binding.name, query
+            )
+    return _publish(
+        turn,
+        checkpoint,
+        budget,
+        step,
+        binding,
+        prepared,
+        data,
+        child_path=query.child_id
+        if query is not None and binding.name == "read_job_child"
+        else None,
+    )
 
 
 async def invoke_remote(turn, checkpoint, budget, step, binding, expected):
     prepared = _prepare(turn, checkpoint, budget, step, binding, expected)
-    budget.check()
     try:
         if isinstance(binding, discovery.Binding):
             result = await discovery.invoke(
@@ -245,11 +272,21 @@ async def invoke_remote(turn, checkpoint, budget, step, binding, expected):
             )
     except (capabilities.CapabilityDenied, variables.VariableDenied) as exc:
         raise tools.Denied from exc
-    budget.check()
     return _publish(turn, checkpoint, budget, step, binding, prepared, result)
 
 
-def _publish(turn, checkpoint, budget, step, binding, prepared, data, query=None):
+def _publish(
+    turn,
+    checkpoint,
+    budget,
+    step,
+    binding,
+    prepared,
+    data,
+    query=None,
+    *,
+    child_path=None,
+):
     state, pending, ident = (
         prepared.state,
         prepared.pending,
@@ -281,6 +318,8 @@ def _publish(turn, checkpoint, budget, step, binding, prepared, data, query=None
                 (turn.epoch, result_hash, *ident),
             )
         )
+        if child_path is not None:
+            children.delivered(turn, child_path, step)
         # Publish only a typed preview from the trusted adapter in the
         # receipt transaction. Do not echo an arbitrary model argument or JSON.
         if (not control or outcome.detail is not None) and (

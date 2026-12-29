@@ -9,13 +9,17 @@ import httpx
 from onsite_b import TOOL, Handler, Probe, emit, lab, login, question, reply, runner
 from playwright.sync_api import expect, sync_playwright
 
+from app.catalog.presets import publish
+from app.storage import Scope
+
 
 def run():
+    tools = [(TOOL, {"short": "12345678", "details": "12345678 " + "x" * 830})]
     with (
         ExitStack() as stack,
         lab(
             "controlled",
-            tools=[(TOOL, {"short": "12345678", "details": "12345678 " + "x" * 830})],
+            tools=tools,
             lease=10,
         ) as (admin, db, pool, gateway, store, expert, server, base, accounts, _),
         httpx.Client(
@@ -34,10 +38,14 @@ def run():
                 page = browser.new_page(viewport={"width": 390, "height": 844})
                 home = base.split("api/v1")[0]
                 login(page, home, accounts["owner"])
-                page.goto(home + "?task=" + root)
+                if page.get_by_test_id("space-public").is_visible():
+                    page.get_by_test_id("space-public").click()
+                    expect(page.get_by_test_id("pending-count")).to_be_visible()
+                page.goto(home + "?task=" + root + "&view=task")
+                page.set_default_timeout(15000)
                 if case == "correct":
                     test = page.get_by_test_id
-                    expect(test("tool-progress")).to_have_count(4)
+                    expect(test("tool-progress")).to_have_count(4, timeout=15000)
                     expect(test("tool-result")).to_have_count(2)
                     expect(test("tool-result").first).to_contain_text("参数无效")
                     expect(test("tool-result").last).to_have_text("12345678")
@@ -56,11 +64,6 @@ def run():
                         "不会自动重发"
                     )
                     expect(page.get_by_test_id("cancel")).to_be_enabled()
-                elif case in ("loop", "time"):
-                    step = 4 if case == "loop" else 1
-                    expect(page.get_by_test_id("budget")).to_contain_text(
-                        f"停在第 {step} 步"
-                    )
                 else:
                     expect(page.get_by_role("alert")).to_contain_text("工具请求已拒绝")
                 expect(page.get_by_test_id("answer")).to_have_count(0)
@@ -77,6 +80,17 @@ def run():
                 .raise_for_status()
                 .json()
             )
+
+        def next_dispatch():
+            # A nonblocking scan can miss a just-committed dispatch. Never rerun
+            # a claimed task, even when its execution outcome is unknown.
+            deadline = monotonic() + 5
+            while True:
+                result = runner.run_once(pool, db, gateway, store)
+                if result is not None:
+                    return result
+                assert monotonic() < deadline, "dispatch unavailable"
+                sleep(0.05)
 
         def trial(case, outcome, queries=0, posts=1, conversation=None):
             server.scenario = probe.scenario = case
@@ -104,15 +118,8 @@ def run():
                     result["consumed"] = ["other"]
                 return result
 
-            begin = runner.Checkpoints.begin
-
-            def begin_step(*args, **kwargs):
-                committed = begin(*args, **kwargs)
-                if case == "time":
-                    # Expire after committing the intent and before registration,
-                    # regardless of how quickly this machine commits a step.
-                    sleep(0.01)
-                return committed
+            if case == "loop":
+                server.loop_start = start
 
             def dispatch(*args):
                 if case == "revoke":
@@ -136,16 +143,11 @@ def run():
                         sleep(min(0.5, float(remaining)))
                 return invoke(*args)
 
-            limits = {
-                "max_steps": 3 if case == "loop" else 12,
-                "active_ms": 1 if case == "time" else 180000,
-            }
             with (
                 patch.object(pool, "call", intercept),
                 patch.object(runner, "invoke", dispatch),
-                patch.object(runner.Checkpoints, "begin", begin_step),
             ):
-                result = runner.run_once(pool, db, gateway, store, limits=limits)
+                result = next_dispatch()
             if case == "expired":
                 emit(
                     "expired_before_lookup",
@@ -154,7 +156,7 @@ def run():
                 )
                 assert result["outcome"] == "lost", result
                 assert len(server.book) - start == 1 and len(probe.queries) == reads
-                result = runner.run_once(pool, db, gateway, store)
+                result = next_dispatch()
                 assert int(result["epoch"]) == 2
             snap = api.get(path).raise_for_status().json()
             task = int(snap["task"]["task_id"])
@@ -193,13 +195,13 @@ def run():
                 assert snap["answer"]
             else:
                 assert not snap["answer"]
-            if case in ("unknown", "loop", "time", "foreign", "correct"):
+            if case in ("unknown", "foreign", "correct"):
                 browser_check(case, snap["root_id"])
             if case == "unknown":
                 assert (
                     calls == [(True, False, False, 1)]
                     and snap["state"] == "waiting"
-                    and not snap["blocked"]
+                    and snap["blocked"]["code"] == "tool_waiting"
                 )
                 assert not runner.run_once(pool, db, gateway, store)
                 assert events[-1] == "task.waiting" and "task.failed" not in events
@@ -218,12 +220,10 @@ def run():
             elif case == "empty":
                 assert "not_found" in probe.posts[-1][1]["messages"][-1]["content"]
             elif case == "loop":
-                assert (
-                    snap["budget"]["remaining_steps"] == 0
-                    and snap["budget"]["step_no"] == 4
-                )
-            elif case == "time":
-                assert snap["budget"]["remaining_ms"] == 0
+                assert snap["budget"] is None and len(calls) == 6
+                assert admin.execute(
+                    "SELECT used FROM execution_budget WHERE task_id=%s", (task,)
+                ).fetchone() == (13,)
             elif case == "summary_failed":
                 assert snap["history"][0]["message"] == "填充" + "x" * 665
                 assert not admin.execute("SELECT 1 FROM context_summary").fetchone()
@@ -244,8 +244,20 @@ def run():
         trial("tamper", "invalid_candidate")
         trial("feedback", "invalid_candidate", 1)
         trial("repeat", "model_incomplete", 1, 2)
-        trial("loop", "budget_exhausted", 1, 2)
-        trial("time", "budget_exhausted", 0, 0)
+        # Give the 13-step conversation room without weakening the separate
+        # 2048-token context exhaustion case below.
+        scope = Scope(1, 1, 1, 1)
+        binding = admin.execute(
+            "SELECT binding_ref,content_hash FROM resource_version WHERE (scope_id,resource_id,version)=(1,%s,%s)",
+            (expert.model_id, expert.model_version),
+        ).fetchone()
+        original_expert = expert
+        expert = publish(
+            admin, scope, gateway.broker, gateway.broker.resolve(scope, *binding),
+            name="多步查询", context_limit=8192, tools=tools,
+        )
+        trial("loop", "done", 6, 7)
+        expert = original_expert
         trial("cancel", "lost")
         trial("unknown", "waiting", 1)
         older = trial("history", "done")

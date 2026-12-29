@@ -16,8 +16,8 @@ const own = () => props.budget.attempts.findLast(attempt => attempt.task_id === 
       <div><dt>主动执行</dt><dd>{{ duration(budget.elapsed.active_ms) }}</dd></div>
       <div><dt>等用户</dt><dd>{{ duration(budget.elapsed.user_ms) }}</dd></div>
       <div><dt>等外部作业</dt><dd>{{ duration(budget.elapsed.external_ms) }}</dd></div>
-      <div><dt>目标剩余主动时间</dt><dd>{{ duration(budget.active_remaining_ms) }}</dd></div>
-      <div v-if="own()"><dt>本次尝试剩余主动时间</dt><dd>{{ duration(own().attempt_remaining_ms) }}</dd></div>
+      <div><dt>并行上限</dt><dd>{{ budget.limits.parallel }} 个任务</dd></div>
+      <div><dt>委派权限</dt><dd>仅主管可委派</dd></div>
       <div v-if="own()"><dt>本任务剩余重试</dt><dd>{{ own().retries_remaining }} 次</dd></div>
     </dl>
     <details v-if="budget.stops.length">

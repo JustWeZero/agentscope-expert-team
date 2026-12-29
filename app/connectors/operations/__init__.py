@@ -63,7 +63,15 @@ def _trace(db, sid, root, oid):
     return Trace(*row[:5], ConnectionRef.model_validate(row[5]), *row[6:-1])
 
 
+def _managed_job(db, key):
+    return db.execute(
+        "SELECT 1 FROM external_job WHERE (scope_id,root_id,operation_id)=(%s,%s,%s)", key
+    ).fetchone() is not None
+
+
 def _pending(db, key, revision):
+    if _managed_job(db, key):
+        raise Rejected(409, "job_managed", "该操作已由作业跟踪，请在任务卡查看进度。")
     current = reconcile.status(db, *key)
     trace = _trace(db, *key)
     if not trace or not current.queryable or not current.query_ref:
@@ -144,6 +152,8 @@ async def _lookup(auth, scope, cap, operation_id, authorize, handle=None):
 
 
 def _actions(db, key, revision):
+    if _managed_job(db, key):
+        return []
     return [name for name, in db.execute(
         """SELECT name FROM (VALUES ('read'),('stop')) AS choices(name)
            WHERE mcp_action_allowed(%s,%s,%s,%s,name)""", (*key, revision),

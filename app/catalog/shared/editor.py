@@ -39,6 +39,7 @@ def validate(kind, doc):
     if (
         doc.model
         and doc.model.origin != "shared"
+        or doc.job_connection and doc.job_connection.origin != "shared"
         or doc.connection and (not isinstance(doc.connection, ConnectionRef) or doc.connection.origin != "shared")
         or any(not isinstance(t, NativeRef) for t in doc.tools)
         or any(c.origin != "shared" or c.version is None for c in doc.candidates)
