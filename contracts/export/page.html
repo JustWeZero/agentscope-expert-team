@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>专家团队 · 离线 API 手册</title>
+<style>
+*{box-sizing:border-box}
+:root{color:#182f38;background:#fff;font:16px/1.75 "Microsoft YaHei",system-ui,sans-serif;--line:#dce6e8;--accent:#00695e;--muted:#526873}
+body,h1,h2,p,pre{margin:0}
+header,.row,nav{display:flex;align-items:center;gap:16px}
+header{border-bottom:1px solid var(--line);padding:14px 4vw;flex-wrap:wrap;gap:2vw}
+.brand{font-weight:bold;font-size:18px;display:flex;align-items:center;gap:10px}
+svg{background:var(--accent);border-radius:10px;padding:6px}
+button,input,select{font:inherit;font-size:14px;color:inherit;background:white;border:1px solid #cadada;border-radius:7px;padding:7px 13px}
+button,summary{cursor:pointer}
+button:hover,a:hover{color:var(--accent);background:#eff8f7}
+nav button{border:0;white-space:nowrap}
+button[aria-pressed=true],.primary{background:var(--accent);color:white}
+#save{margin-left:auto}
+main{max-width:1216px;margin:auto;padding:36px 30px 64px}
+section{display:grid;grid-template-columns:260px minmax(0,1fr);gap:52px}
+section[hidden]{display:none}
+aside{position:sticky;top:22px;align-self:start;max-height:93vh;overflow:auto}
+aside a,aside button{display:block;text-decoration:none;border:none;width:100%;padding:9px 12px;text-align:left;border-radius:6px;color:#314d55;font-size:15px}
+aside a:first-of-type{margin-top:12px}
+small{color:var(--muted);font-size:14px}
+a{color:var(--accent)}
+h1{font-size:34px;letter-spacing:.02em;line-height:1.35;margin:10px 0}
+h2{font-size:22px;margin:36px 0 12px;scroll-margin:24px}
+h3{margin:22px 0 5px;font-size:17px}
+p{margin:10px 0}
+li{margin-bottom:8px}
+code,pre,.route{font:14px/1.65 Consolas,monospace;overflow-wrap:anywhere}
+code{color:#07574e;padding:2px 5px;border-radius:4px;background:#edf5f3}
+pre{white-space:pre-wrap;background:#f3f7f8;border:1px solid var(--line);padding:16px 20px;border-radius:9px;margin:12px 0}
+.intro{padding:26px 30px;background:#eaf6f3;border-radius:14px;border:1px solid #c6e4df}
+.intro small{color:var(--accent);font-weight:bold}
+.intro p{color:#35545a;margin-bottom:18px}
+#reference{grid-template-columns:minmax(290px,36%) minmax(0,1fr);gap:36px}
+.row{gap:10px;flex-wrap:wrap}
+input{min-width:0;flex:1}
+#list{max-height:69vh;overflow:auto;margin-top:9px}
+.route{display:flex;gap:8px;padding:10px;align-items:baseline;border-bottom:1px solid var(--line)}
+.route b{font-size:12px;min-width:50px}
+#detail h2{margin-top:14px;overflow-wrap:anywhere;font:600 21px/1.45 Consolas,monospace}
+summary{padding:10px 0;font-weight:bold}
+details{border-top:1px solid var(--line)}
+#source{font-size:13px}
+@media(max-width:790px){
+  header{justify-content:space-between;padding:13px 16px}
+  nav{order:3;width:100%;gap:4px;overflow:auto}
+  nav button{padding:7px 10px}
+  main{padding:20px 16px}
+  section,#reference{display:block}
+  section[hidden]{display:none!important}
+  aside{position:static;margin-bottom:20px}
+  #guide aside a,#clients aside button{display:inline-block;width:auto;font-size:14px;padding:5px 9px}
+  #list{max-height:230px}
+  h1{font-size:26px}
+  .intro{padding:20px}
+  pre{padding:12px}
+}
+</style>
+<header>
+<div class="brand"><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5" fill="none" stroke="white" stroke-width="1.8" stroke-linejoin="round"/></svg>专家团队</div>
+<nav aria-label="手册"><button data-tab="guide" aria-pressed="true">接入指南</button><button data-tab="reference">接口参考</button><button data-tab="clients">客户端示例</button></nav>
+<button id="save">下载 OpenAPI ↓</button>
+</header>
+<main>
+<section id="guide">
+<aside><small>本页目录</small>
+<a href="#auth">01　认证与空间</a><a href="#run">02　提交与断线续传</a><a href="#control">03　回答问题与停止</a>
+<a href="#delivery">04　部分成果与补件另开</a><a href="#verify">05　核实与删除</a>
+<a href="#read">06　只读取回作业</a><a href="#space">07　三个中心的发布与引用</a><a href="#errors">08　错误处理</a></aside>
+<article>
+<div class="intro">
+<small id="version"></small>
+<h1>离线 API 手册</h1>
+<p>本部署共 <strong id="total"></strong> 个操作。接口参考可检索参数和响应模式。所有内容均在本文件内，浏览时不会发送请求。</p>
+<div class="row"><button class="primary" id="jump">查找接口 →</button><button id="examples">查看调用脚本</button></div>
+</div>
+<h2 id="auth">01　认证与空间</h2>
+<p>将 <code>AET_BASE</code> 设为受信任的 HTTPS 入口，包含代理前缀。下文路径相对 <code id="base"></code>。代理配置见客户端示例。</p>
+<p>用登录会话调用 <code>POST /auth/keys</code>，提交名称和带时区的未来到期时间。只在签发时读取一次 token，安全注入 <code>AET_TOKEN</code>。密钥不能再签发密钥。不要把凭据写入地址、代码、截图或日志。</p>
+<pre>{"name":"盘点客户端","expires_at":"2030-01-01T00:00:00+08:00"}</pre>
+<p>通过 <code>Authorization: Bearer $AET_TOKEN</code> 访问任务。先用 <code>GET /auth/me</code> 核对 workspace_id 和 principal_id。个人密钥固定在签发空间。在登录会话中可用 <code>POST /auth/workspace</code> 切换有权进入的空间。所有写请求须带 <code>X-Requested-With: aet-web</code>，JSON 使用 <code>Content-Type: application/json</code>。受信作业回调另用签名。</p>
+<h2 id="run">02　提交与断线续传</h2>
+<ol>
+<li>调用 <code>GET /chat/targets</code>，取本人可用的 resource_id 和 version。编号按字符串传输。向 <code>POST /chat/preview</code> 提交下例的前三个字段，核对权限、外发去向和 verification_notice。</li>
+<li>向 <code>POST /tasks</code> 发送完整请求，用预览返回值替换 fingerprint。每条新命令使用独立的 <code>Idempotency-Key</code>。仅原样重放可复用原键。</li>
+</ol>
+<pre>{"mode":"supervisor","resource_id":"7","version":1,
+ "command":"submit","message":"请核对两仓库存","fingerprint":"&lt;预览返回值&gt;"}</pre>
+<p>HTTP 200 表示异步受理。收据丢失时用原键请求 <code>GET /task-receipts?command=submit</code>。点名用 mention，单次运行用 once，两者首次均不传 conversation_id。once 也先返回收据，不能续聊。已检测的只读工具单次试跑 <code>POST /workspace/agent-connections/{cid}/trial</code> 同步返回 result。</p>
+<pre>任务受理  {"command":"submit","receipt_id":"d0073120-ce70-4fb5-8797-08412a005466","root_id":"1","conversation_id":"1"}
+只读试跑  {"result":{"date":"2026-12-01","quantity":12}}</pre>
+<p>读取 <code>GET /tasks/{root_id}</code> 快照。用 cursor 订阅 <code>GET /tasks/{root_id}/stream?after=1</code>。会话级订阅用 <code>/conversations/{conversation_id}/stream</code>，游标分开保存。断线重连带 <code>Last-Event-ID</code>，值为最后已应用的 event_id，优先于 after。忽略重复事件，previous 不连续或收到 cursor_invalid 时重取快照。遇到 access_lost、401 或 403 立即清空本地内容。</p>
+<h2 id="control">03　回答问题与停止</h2>
+<p>从快照 questions 按 question_id 选择一题。把下面六个关联字段原样带入 <code>POST /tasks/1/replies</code>，再加 command 和 answer。工具通知不能代答。问题关闭或版本过期时刷新快照。</p>
+<pre>{"root_id":"1","revision_no":1,"task_id":"2","attempt_no":1,
+ "question_id":"3","wait_version":1,"command":"reply","answer":"甲仓七箱"}</pre>
+<p>按 allowed_actions 选择 guides 追加指令、retry 重试、follow-ups 追问或 cancel 取消。<code>GET /tasks/1/graph</code> 的 nodes 包含同会话任务。按 root_id 过滤，沿 parent_id 遍历子任务和 attempts。用当前节点的四个版本字段向 <code>POST /tasks/1/graph/stop</code> 发送控制。scope 取 attempt 停本次、branch 停分支、all 停全部。</p>
+<pre>{"task_id":"2","attempt_no":1,"revision_no":1,"stop_epoch":"0","scope":"branch"}</pre>
+<h2 id="delivery">04　部分成果与补件另开</h2>
+<p>下例为快照节选。先检查 failed、partial 和 unmet_requirements。部分交付可保留成功来源。失败尝试不产生可用成果。final_result_ref 为空时禁止推测引用。</p>
+<pre>{"state":"partial","failed":false,"partial":true,
+ "unmet_requirements":[{"key":"甲","reason":"缺少数量","next_step":"补充甲仓数据"}],
+ "final_result_ref":{"root_id":"1","task_id":"2","attempt_no":1,
+ "revision_no":1,"ref":"21","version":1,"key":"乙","files":[]}}</pre>
+<p>用每条引用自己的 root_id、ref 和 version 请求 <code>GET /tasks/1/results/21/1/content</code>。用 results 列表核对来源。读取固定文件版本用 <code>GET /files/1/8/1/download</code>。</p>
+<p>从 <code>GET /tasks/1/goal</code> 核对 can_reopen 和 items。选定乙仓原回执和原文件。用原 conversation_id、主管 resource_id、version 和 <code>{"mode":"supervisor","instance":{"mode":"new"}}</code> 预览。向 <code>POST /tasks/1/reopen</code> 提交以下内容。</p>
+<pre>{"command":"reopen","source_root_id":"1","source_revision_no":1,
+ "conversation_id":"1","resource_id":"7","version":1,"message":"补甲仓五箱",
+ "fingerprint":"&lt;本次预览返回值&gt;","sources":[{"task_id":"2","attempt_no":1,
+ "artifact_id":"21","version":1,"files":[{"file_id":"8","version":1}]}]}</pre>
+<p>只新建一个目标，原目标不变。同键换版本返回 409。跨账号、失权或未交付的版本不能复用。新目标不能直接读取旧树。缺口涉及未决写入时只查原操作，禁止换号提交。</p>
+<h2 id="verify">05　核实与删除</h2>
+<p>写入中断后，查看快照 verification 和 <code>GET /tasks/1/operations/2</code>。按 notice、responsible 和 next_step 处理。channel 为 original 时转交 query_ref。为 none 时无原号查询途径。只有发送标记、对端断流或连续查无记录都不能证明失败。不要直接重办。</p>
+<p>向 <code>POST /tasks/1/operations/2/stop</code> 发送 <code>{}</code> 仅停止本地跟踪。提交伪造的 observation 返回 422。用 <code>GET /conversations/1</code> 查看 deletion_notice、pending_count 和 pending_operations。先保存可交接的 verification_ids。笔数只代表查看时点。</p>
+<p><strong>删除不会撤销外部操作。</strong>仅本人确认清理后才调用 <code>DELETE /conversations/1</code>。删除时全部未决操作进入核实，旧入口失效。迟到回执仅清除对应记录，不会恢复会话。</p>
+<h2 id="read">06　只读取回作业</h2>
+<p><code>GET /jobs/{job_id}</code> 显示作业状态和授权问题。凭据失效会返回 409 job_reauthorization_required。个人连接由本人、共享连接由所属空间管理员向 <code>POST /jobs/{job_id}/reauthorize</code> 提交 <code>{"token":"&lt;同一远端账号的新令牌&gt;"}</code>，成功返回 204。</p>
+<p>必须核对原端点、远端主体、原操作号和作业归属。换账号或伪造归属返回 409，端点不再获准或操作者无权时返回 403。不能证明归属时联系原服务核实。只读授权不改变原绑定，禁止据此写入、接管、取消或重新提交。</p>
+<p>原任务所有者读取 <code>GET /jobs/{job_id}/result</code>。保留 version，按 next_cursor 逐页请求 <code>?cursor=</code> 加编码后的游标，直到返回 null。不要跨作业或版本复用游标。授权人调用 <code>DELETE /jobs/{job_id}/authorization</code> 后，缓存和下一页同样拒绝访问。</p>
+<h2 id="space">07　三个中心的发布与引用</h2>
+<p>以下管理员和成员均在同一公共或共享空间，以 <code>GET /auth/me</code> 的 workspace_id 为准。使用登录会话。写入草稿和发布时按接口传独立的 Idempotency-Key。草稿变更、检测、试跑和发布须把最新 ETag 原样放入 If-Match。</p>
+<h3>模型接入中心</h3>
+<p>管理员先 <code>POST /space-models</code>。按返回的编号和版本依次请求 <code>POST /space-models/1/verify</code>、<code>POST /space-models/1/publish</code>，两次均传 <code>{"version":1}</code>，验证通过才发布。</p>
+<pre>{"provider":"local-vllm","model":"库存模型","credential":"&lt;管理员注入&gt;",
+ "protocol":"chat","stream":true,"context_limit":8192}</pre>
+<p>成员从 <code>GET /space-models</code> 取已发布版，在原生专家草稿引用 <code>{"model":{"origin":"shared","id":"1","version":1}}</code>。不得跨空间引用个人模型。</p>
+<h3>智能体接入中心</h3>
+<p>管理员向 <code>POST /workspace/agent-connections</code> 提交已准入的内网 MCP 连接。下例用占位地址。向返回编号下的 <code>/detect</code> 提交 <code>{}</code>。按需向 <code>/trial</code> 发送 <code>{"tool":"stock_agent","arguments":{"date":"2026-12-01"}}</code>。向 <code>/publish</code> 发送 <code>{"name":"仓储 1"}</code>。</p>
+<pre>{"name":"乙仓","endpoint":"https://warehouse.internal/mcp","token":"&lt;管理员注入&gt;",
+ "timeout":10,"capabilities":[{"tool":"stock_agent","fields":["date"]}]}</pre>
+<p>成员从 <code>GET /workspace/agent-connections/1/versions/1</code> 取 references 中的完整对象，在本人的 <code>POST /agents</code> 中作为 connection 提交。不得替换工具或指纹。</p>
+<h3>智能体定义中心</h3>
+<p>管理员向 <code>POST /workspace/agent-definitions</code> 提交以下定义。读取 <code>GET /workspace/agent-definitions/1/draft</code> 的 ETag，向同一编号的 <code>/releases</code> 提交 <code>{"name":"初版"}</code>。</p>
+<pre>{"name":"库存专员","kind":"native","instructions":"核对库存。",
+ "model":{"origin":"shared","id":"1","version":1}}</pre>
+<p>成员从本人 <code>GET /chat/targets</code> 选择 origin 为 shared 的专家，用其 resource_id、version 和 mode=mention 预览。不要沿用管理员的 resource_id。外发预览会标明接收端。成员目录不得返回草稿、检测报告、内部指令、影响清单或 credential、credential_id、credential_version、token、sealed、binding_ref。</p>
+<h2 id="errors">08　错误处理</h2>
+<pre>{"error":{"code":"idempotency_conflict","message":"请检查消息键。","request_id":"&lt;请求号&gt;"}}</pre>
+<p>401 重新认证。403 核对空间和权限。404 表示资源不可见或不存在。409 检查错误码和当前状态，同键换内容会冲突。412 或 428 刷新草稿并核对 ETag。422 按接口模式修正输入。503 保留 X-Request-ID，先查原收据，禁止盲目重发。</p>
+</article>
+</section>
+<section id="reference" hidden>
+<aside>
+<div class="row"><input type="search" id="query" placeholder="搜索路径或操作" aria-label="搜索接口"><select id="method" aria-label="请求方法"><option value="">全部方法</option></select></div>
+<small id="count" aria-live="polite"></small><div id="list"></div>
+</aside>
+<article id="detail">
+<small>接口参考 · 离线查看</small>
+<h2 id="route"></h2>
+<p id="description"></p>
+<div id="params"></div>
+<h3>请求路径</h3>
+<pre id="url"></pre>
+<div id="schema"></div>
+</article>
+</section>
+<section id="clients" hidden>
+<aside id="choices"><small>示例文件</small></aside>
+<article><small>客户端示例</small><h2 id="filename"></h2>
+<p>预先安全注入个人密钥 AET_TOKEN。用真实值替换下列参数。每次 next 只读一帧，请保存 event_id 后再重连。read 读取快照、全部子任务和固定版本成果。每次新提交或答复均使用新键。</p>
+<pre id="usage"></pre>
+<p id="dependencies"></p>
+<button id="download" class="primary">下载此文件 ↓</button>
+<pre id="source"></pre></article>
+</section>
+</main>
+<script type="application/json" id="bundle">{{bundle}}</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const {spec, files} = JSON.parse($("bundle").textContent);
+const prefix = spec.servers[0].url.replace(/\/$/, "");
+const actions = Object.entries(spec.paths).flatMap(([path, group]) =>
+  Object.entries(group).map(([method, op]) => ({path, method:method.toUpperCase(), op})));
+$("base").textContent = prefix + "/api/v1";
+$("version").textContent = "OpenAPI " + spec.openapi + "　/　" + $("base").textContent;
+$("total").textContent = actions.length;
+function node(tag, text, parent) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  parent.append(el);
+  return el;
+}
+function save(name, text) {
+  const link = document.createElement("a");
+  link.download = name;
+  link.href = URL.createObjectURL(new Blob([text], {type:"application/octet-stream"}));
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+$("save").onclick = () => save("openapi.json", JSON.stringify(spec,null,2));
+function show(name) {
+  for (const btn of document.querySelectorAll("[data-tab]")) {
+    const active = btn.dataset.tab === name;
+    btn.setAttribute("aria-pressed", String(active));
+    $(btn.dataset.tab).hidden = !active;
+  }
+  window.scrollTo(0,0);
+  if (name === "reference") $("query").focus();
+}
+for (const btn of document.querySelectorAll("[data-tab]")) btn.onclick = () => show(btn.dataset.tab);
+$("jump").onclick = () => show("reference");
+$("examples").onclick = () => show("clients");
+function inspect({method,path,op}, btn) {
+  for (const item of $("list").children) item.setAttribute("aria-pressed", String(item === btn));
+  $("route").textContent = method + " " + path;
+  $("description").textContent = op.description || op.summary;
+  $("params").replaceChildren();
+  const inputs = [];
+  function preview() {
+    let route = path;
+    const search = new URLSearchParams();
+    for (const [field, input] of inputs) {
+      if (!input.value) continue;
+      if (field.in === "path") route = route.replace("{" + field.name + "}", encodeURIComponent(input.value));
+      else search.set(field.name, input.value);
+    }
+    $("url").textContent = prefix + route + (search.size ? "?" + search : "");
+  }
+  for (const field of op.parameters || []) {
+    if (!["path","query"].includes(field.in)) continue;
+    const line = node("label", field.name, $("params"));
+    line.className = "row";
+    const input = node("input", "", line);
+    input.placeholder = field.required ? "必填" : "可选";
+    input.oninput = preview;
+    inputs.push([field,input]);
+  }
+  preview();
+  $("schema").replaceChildren();
+  const seen = new Set();
+  function block(title, value, open) {
+    const el = node("details", "", $("schema"));
+    el.open = open;
+    node("summary", title, el);
+    const json = JSON.stringify(value, null, 2);
+    node("pre", json, el);
+    for (const match of json.matchAll(/#\/components\/schemas\/([^"]+)/g)) seen.add(match[1]);
+  }
+  if (op.security) block("认证方式", op.security, false);
+  if (op.parameters) block("请求参数与请求头", op.parameters, false);
+  if (op.requestBody) block("请求体", op.requestBody, true);
+  block("响应", op.responses, !op.requestBody);
+  for (const name of seen) block("模式 · " + name, spec.components.schemas[name], false);
+}
+function filter() {
+  const needle = $("query").value.toLowerCase().trim();
+  const items = actions.filter(({method,path,op}) =>
+    (!$("method").value || method === $("method").value) &&
+    (method + " " + path + " " + op.summary + " " + op.operationId).toLowerCase().includes(needle));
+  const score = item => [item.path,item.method + " " + item.path].some(s => s.toLowerCase() === needle) ? 0 : 1;
+  items.sort((a,b) => score(a) - score(b));
+  $("count").textContent = items.length + " 个匹配操作";
+  $("list").replaceChildren();
+  $("detail").hidden = !items.length;
+  for (const action of items) {
+    const btn = node("button","",$("list"));
+    btn.className = "route";
+    node("b",action.method,btn);
+    node("span",action.path,btn);
+    btn.onclick = () => inspect(action,btn);
+  }
+  $("list").firstElementChild?.click();
+  $("list").scrollTop = 0;
+}
+for (const method of new Set(actions.map(a => a.method))) node("option",method,$("method"));
+$("query").oninput = $("method").onchange = filter;
+filter();
+const clients = [
+  ["Python","workflow.py","python3","Python 3.10 及以上，仅使用标准库。"],
+  ["Node.js","workflow.mjs","node","Node.js 20 及以上，无需安装包。"],
+  ["cURL","workflow.sh","bash","使用 Bash、cURL 7.76 及以上和 Python 3 解析 JSON。读取事件的等待窗口为 3 秒。"],
+  ["反向代理","nginx.conf","","将 location 放进可信 HTTPS 入口的 server 块。按部署修改上游和前缀。保留尾部斜线和流式转发。"]
+];
+for (const [title,file,runner,info] of clients) {
+  const btn = node("button",title,$("choices"));
+  btn.onclick = () => {
+    for (const other of $("choices").querySelectorAll("button")) other.setAttribute("aria-pressed",String(other === btn));
+    $("filename").textContent = file;
+    $("source").textContent = files[file];
+    $("dependencies").textContent = info;
+    $("usage").hidden = !runner;
+    $("usage").previousElementSibling.hidden = !runner;
+    $("usage").textContent = ["export AET_BASE=https://team.internal" + prefix,
+      ...['submit "$RESOURCE" "$VERSION" "$KEY" "清点甲乙两仓"','next "$ROOT" 0',
+          'next "$ROOT" "$EVENT_ID"','read "$ROOT"','reply "$ROOT" "$QUESTION" "$REPLY_KEY" "甲仓七箱"',
+          'read "$ROOT"'].map(args => runner + " " + file + " " + args)].join("\n");
+    $("download").onclick = () => save(file,files[file]);
+  };
+}
+$("choices").querySelector("button").click();
+document.documentElement.dataset.ready = "true";
+</script>
+</html>

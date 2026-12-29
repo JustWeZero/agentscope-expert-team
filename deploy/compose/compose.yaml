@@ -1,0 +1,133 @@
+x-service: &service
+  image: aet/app:${AET_VERSION:?run configure.sh}
+  pull_policy: never
+  restart: unless-stopped
+  stop_grace_period: 150s
+  init: true
+  security_opt: [no-new-privileges:true]
+x-options: &options
+  AET_MODEL_TARGETS: ${AET_MODEL_TARGETS:-[]}
+  AET_MCP_TARGETS: ${AET_MCP_TARGETS:-[]}
+  AET_POOL: ${AET_POOL:?run configure.sh}
+  AET_ARCH: ${AET_ARCH:?run configure.sh}
+  AET_TRACE: ${AET_TRACE:-0}
+  AET_SLOW_MS: ${AET_SLOW_MS:-15000}
+  TASK_ADMISSION_OPEN: ${TASK_ADMISSION_OPEN:-1}
+x-probe: &probe
+  interval: 5s
+  timeout: 4s
+  retries: 5
+  start_period: 45s
+  start_interval: 1s
+x-worker: &worker
+  <<: *service
+  command: [python, -m, deploy.compose.service, worker]
+  depends_on:
+    scheduler: {condition: service_healthy}
+  environment: &worker-options
+    <<: *options
+    AET_SLOT: ${AET_SLOT:?run configure.sh}
+    AET_RUNNER: aet/runner:${AET_VERSION}
+  volumes:
+    - /var/run/docker.sock:/var/run/docker.sock
+  secrets: [runner, master_key, sandbox_key, access_key, secret_key, ca.pem]
+  healthcheck:
+    <<: *probe
+    test: [CMD, python, -m, deploy.compose.service, worker-check]
+services:
+  postgres:
+    image: aet/postgres:${AET_VERSION}
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: aet
+      POSTGRES_USER: aet
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres
+    command: [postgres, -c, log_min_error_statement=panic, -c, log_parameter_max_length_on_error=0]
+    secrets: [postgres]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      <<: *probe
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, aet, -d, aet]
+  rustfs:
+    image: aet/rustfs:${AET_VERSION}
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY_FILE: /run/secrets/access_key
+      RUSTFS_SECRET_KEY_FILE: /run/secrets/secret_key
+      RUSTFS_CONSOLE_ENABLE: "false"
+    secrets: [access_key, secret_key]
+    volumes: [objects:/data]
+    healthcheck:
+      <<: *probe
+      test: [CMD, curl, -fsS, "http://127.0.0.1:9000/health/ready"]
+  init:
+    <<: *service
+    restart: "no"
+    command: [python, -m, deploy.compose.service, init]
+    environment: *options
+    secrets: [postgres, identity, tasks, scheduler, jobs, runner, monitor, access_key, secret_key, ca.pem]
+    depends_on:
+      postgres: {condition: service_healthy}
+      rustfs: {condition: service_healthy}
+  api:
+    <<: *service
+    environment: *options
+    secrets: [identity, tasks, monitor, master_key, setup_key, access_key, secret_key, callbacks, ca.pem]
+    depends_on:
+      init: {condition: service_completed_successfully}
+    healthcheck:
+      <<: *probe
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz')"]
+  scheduler:
+    <<: *service
+    command: [python, -m, deploy.compose.service, scheduler]
+    environment: *options
+    secrets: [scheduler, jobs, master_key, worker_key, sandbox_key, ca.pem]
+    depends_on:
+      init: {condition: service_completed_successfully}
+    healthcheck:
+      <<: *probe
+      test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 8001), 2).close()"]
+  worker: *worker
+  worker-secondary:
+    <<: *worker
+    profiles: [secondary]
+    environment:
+      <<: *worker-options
+      AET_POOL: ${AET_SECOND_POOL:?run configure.sh}
+      AET_SLOT: ${AET_SECOND_SLOT:?run configure.sh}
+  web:
+    image: aet/web:${AET_VERSION}
+    pull_policy: never
+    restart: unless-stopped
+    ports:
+      - "${AET_BIND:-127.0.0.1}:${AET_PORT:-8080}:8080"
+    environment:
+      AET_SCHEME: ${AET_SCHEME:-http}
+      NGINX_ENVSUBST_FILTER: ^AET_SCHEME$
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      <<: *probe
+      test: [CMD, curl, -fsS, "http://127.0.0.1:8080/aet/healthz"]
+volumes:
+  pgdata:
+  objects:
+secrets:
+  postgres: {file: ./secrets/postgres}
+  identity: {file: ./secrets/identity}
+  tasks: {file: ./secrets/tasks}
+  scheduler: {file: ./secrets/scheduler}
+  jobs: {file: ./secrets/jobs}
+  runner: {file: ./secrets/runner}
+  monitor: {file: ./secrets/monitor}
+  master_key: {file: ./secrets/master_key}
+  setup_key: {file: ./secrets/setup_key}
+  sandbox_key: {file: ./secrets/sandbox_key}
+  worker_key: {file: ./secrets/worker_key}
+  access_key: {file: ./secrets/access_key}
+  secret_key: {file: ./secrets/secret_key}
+  callbacks: {file: ./secrets/callbacks}
+  ca.pem: {file: ./secrets/ca.pem}

@@ -1,0 +1,73 @@
+tests/P5-01/jobs.py
+tests/P5-02/fairness.py
+tests/P5/adoption.py
+tests/P5/processes.py --early --cancel-job
+tests/P5/processes.py --expire
+tests/P5-08/interruption.py
+tests/P6-01/retrieval.py
+tests/P6-01/faults.py
+tests/P3-08/flow.py
+tests/P3-09/operations/api.py
+tests/P3-10/inherit/reopen.py
+tests/P3-10/inherit/transitive.py
+tests/P3-10/inherit/verify_pending.py
+tests/P3-07/scope07.py
+tests/P3-07/controls07.py
+tests/P4-05/access.py
+tests/P4-05/continuation.py
+tests/P4-05/directed.py
+tests/P2-04/server/trials.py
+docs/verification/p4/writes.py
+tests/P2-06/server/controls.py
+tests/P2-06/server/lifecycle.py
+tests/P2-07/server/versions.py
+tests/P1-22/protocol.py
+tests/P1-22/integration.py
+tests/P1-22/integration.py --drift
+tests/P1-22/integration.py --lazy
+tests/P2-01/options.py
+tests/P2-14/server/scopes.py
+tests/P2-14/server/lifecycle.py
+tests/P2-14/web/management.py
+tests/e2e/p2/authority.py
+tests/e2e/p2/member.py
+tests/P3-02/server/children.py
+tests/P3-05/barriers.py
+tests/P3-06/modes.py
+tests/e2e/p3/warehouses.py
+tests/P1-16/auth.py p6auth
+tests/P1-16/spaces.py p6spaces
+tests/P1-17/access.py p6access
+tests/P1-17/isolation.py
+tests/P1-18/cross_revocation.py
+tests/P1-19/permissions.py p6perm
+tests/P1-20/releases_api.py p6rel
+tests/P1-21/isolation.py
+tests/P1-21/variables.py
+tests/P1-23/server/recovery.py p6rec
+tests/P1-25/onsite.py p6model
+tests/P2-01/api/drafts.py
+tests/P2-02/releases.py
+tests/P2-03/backend/distribution.py
+tests/P2-05/images/bindings.py
+tests/P2-09/server/delivery.py
+tests/P2-09/server/messages.py
+tests/P2-10/roles.py
+tests/P2-11/server/branches.py
+tests/P2-12/onsite.py
+tests/P2-13/server/charges.py
+tests/P3-01/onsite.py p6team
+tests/P3-02/server/limits.py
+tests/P3-03/server/revisions.py
+tests/P3-04/server/budget.py
+tests/P3-05/scheduling.py
+tests/P3-11/onsite.py
+tests/P3-07/browser07.py
+tests/P2-06/web/failures.py p6fail
+tests/P4-05/directed.py --browser
+tests/system/release/questions.py
+tests/P1-15/c/onsite_c.py controlled outage
+tests/P6-01/onsite.py
+tests/P6-01/access.py
+tests/P1-15/c/onsite_c.py controlled missing corrupt revoked
+tests/P1-15/c/onsite_c.py controlled pending intent summary

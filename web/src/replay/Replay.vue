@@ -31,7 +31,7 @@ const labels = {
   'expert.delta': '生成进度', 'expert.intermediate': '阶段输出', 'expert.reasoning': '推理进度',
 }
 const states = { ready: '排队中', running: '执行中', waiting: '等待中', done: '完成', failed: '失败', cancelled: '已停止', unknown: '缺少状态记录' }
-const back = `/?task=${encodeURIComponent(props.root)}`
+const back = `./?task=${encodeURIComponent(props.root)}`
 let alive = true
 let loadToken = 0
 let frameToken = 0
@@ -233,7 +233,7 @@ onBeforeUnmount(() => {
             <h3>文件</h3>
             <ul>
               <li v-for="file in frame.files" :key="file.file_id">
-                <a :href="`/api/v1/files/${root}/${file.file_id}/${file.version}/download`">{{ file.name }} · 第 {{ file.version }} 版</a>
+                <a :href="`./api/v1/files/${root}/${file.file_id}/${file.version}/download`">{{ file.name }} · 第 {{ file.version }} 版</a>
               </li>
             </ul>
           </section>

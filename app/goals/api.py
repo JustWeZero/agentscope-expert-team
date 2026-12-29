@@ -1,8 +1,8 @@
 """Goal selection and reopening over the ordinary task authorization boundary."""
 
-import os
 from typing import Annotated
 
+from app.tasks.admission import accepting
 from fastapi import APIRouter, Header, Request
 
 from app import conversations, goals
@@ -43,7 +43,7 @@ def routes(task_session, connect):
                 sid,
                 body,
                 key,
-                admission_open=os.getenv("TASK_ADMISSION_OPEN") == "1",
+                admission_open=accepting(db),
                 authorize=authorize,
             )
 

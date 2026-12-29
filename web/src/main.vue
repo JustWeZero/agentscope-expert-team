@@ -32,7 +32,7 @@ function requestTimeout(path) {
 }
 
 async function request(path, body, key, method = body ? 'POST' : 'GET', user, options = {}) {
-  const response = await fetch('/api/v1/' + path, {
+  const response = await fetch('./api/v1/' + path, {
     signal: AbortSignal.timeout(requestTimeout(path)),
     cache: 'no-store',
     headers: {
@@ -103,7 +103,7 @@ async function submit(action, body) {
   try {
     if (action === 'login') body = { ...body, workspace_id: linkedSpace() }
     const user = await request('auth/' + action, body)
-    if (action === 'workspace' || action === 'logout') history.replaceState(null, '', '/')
+    if (action === 'workspace' || action === 'logout') history.replaceState(null, '', './')
     return action === 'logout' ? { view: 'login' } : home(user)
   } catch (failure) {
     if (failure.code === 'setup_required') return check()

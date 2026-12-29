@@ -7,3 +7,6 @@ __pycache__/
 *.sqlite3*
 .env
 offline/
+!/deploy/offline/
+!/tests/system/offline/
+/deploy/compose/secrets/

@@ -48,8 +48,8 @@ def late_guide(browser, owner, db, gateway, store, server, expert, *, revoke=Fal
             )
             assert receipt["state"] == "queued"
             posted[kind] = (path, body, token, receipt["id"])
-        saved, through = save(turn, checkpoint, prompt, state, *args)
-        assert saved and through
+        saved, through, finishing = save(turn, checkpoint, prompt, state, *args)
+        assert saved and through and not finishing
         raise Restart
 
     with (

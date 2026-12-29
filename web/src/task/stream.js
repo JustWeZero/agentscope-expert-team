@@ -53,7 +53,7 @@ export function applyEvent(task, event) {
 }
 
 export function subscribe(task, path, { reload, lost, connected, disconnected }) {
-  const source = new EventSource('/api/v1/' + path + '/stream?after=' + task.cursor)
+  const source = new EventSource('./api/v1/' + path + '/stream?after=' + task.cursor)
   const close = () => source.close()
   source.onopen = connected
   source.addEventListener('task', frame => {

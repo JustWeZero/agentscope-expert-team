@@ -62,6 +62,8 @@ class Pool:
         )
         try:
             self.hello = self._read()
+            if "error" in self.hello:
+                raise RuntimeError("sandbox registration unavailable")
             self.holder = UUID(self.hello["holder"])
             return self
         except BaseException:

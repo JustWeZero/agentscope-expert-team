@@ -30,6 +30,7 @@ import RunInfo from '../instances/RunInfo.vue'
 import TeamBudget from '../budget/TeamBudget.vue'
 import TaskActions from '../instances/TaskActions.vue'
 import GoalPanel from '../goals/GoalPanel.vue'
+import Health from '../operations/Health.vue'
 import Verification from '../operations/Verification.vue'
 import TaskGraph from '../task-graph/TaskGraph.vue'
 import { operations } from '../instances/commands'
@@ -202,7 +203,7 @@ function clearAccess() {
   chat.reset()
   draft.value = ''
   remember(null)
-  history.replaceState(null, '', '/')
+  history.replaceState(null, '', './')
   error.value = '当前空间的访问权限已变化，请重新登录或切换空间。'
   emit('expired')
 }
@@ -241,7 +242,7 @@ async function list(id) {
   }
   const latest = task.value && data.recent.find(r => r.conversation_id === task.value.conversation_id)
   if (!pinned.value && latest && latest.root_id !== task.value.root_id) {
-    history.replaceState(null, '', '/?task=' + latest.root_id)
+    history.replaceState(null, '', './?task=' + latest.root_id)
     await open(latest.root_id, false, latest.conversation_id)
   }
 }
@@ -274,7 +275,7 @@ function changed(event, publish = true) {
     draft.value = ''
     chat.reset()
     remember(null)
-    history.replaceState(null, '', '/')
+    history.replaceState(null, '', './')
     open(null)
   } else list(generation).catch(failure)
 }
@@ -326,7 +327,7 @@ async function open(root, keep = false, conversation) {
       chat.reset(snapshot.task, snapshot.mode || 'chat')
     }
     task.value = snapshot || null
-    if (snapshot && root !== snapshot.root_id) history.replaceState(null, '', '/?task=' + snapshot.root_id)
+    if (snapshot && root !== snapshot.root_id) history.replaceState(null, '', './?task=' + snapshot.root_id)
     if (!keep || (snapshot && root !== snapshot.root_id)) effort.value = snapshot?.effort || 'default'
     loaded = true
     if (expert.value) loading.value = false
@@ -343,7 +344,7 @@ async function open(root, keep = false, conversation) {
       inbox.value?.clear()
       inbox.value?.refresh()
       recent.value = []
-      history.replaceState(null, '', '/')
+      history.replaceState(null, '', './')
       await list(id).catch(() => {})
       if (id !== generation) return
     }
@@ -371,7 +372,7 @@ function navigate(root, conversation, exact = false) {
     draft.value = ''
     chat.reset()
   }
-  history.pushState(null, '', root ? '/?task=' + root + (exact ? '&view=task' : '') : '/')
+  history.pushState(null, '', root ? './?task=' + root + (exact ? '&view=task' : '') : './')
   return open(root, false, conversation)
 }
 
@@ -488,7 +489,7 @@ function choose(item, next = 'chat') {
   chat.reset(item, next)
   error.value = ''
   if (task.value) {
-    history.pushState(null, '', '/')
+    history.pushState(null, '', './')
     open(null)
   }
   nextTick(() => input.value?.focus())
@@ -593,6 +594,8 @@ onBeforeUnmount(() => {
       <TaskMessages :space="space" :root="task?.root_id" :request="request" :disabled="!!locked" @expired="clearAccess" />
       <WorkFiles :space="space" :root="task?.root_id" :request="request" :disabled="!!locked" @expired="clearAccess" />
       <AgentCenter :space="space" :manage="space.kind !== 'personal' && user.managed_workspace_ids.includes(space.workspace_id)" :request="request" :disabled="!!locked" @expired="clearAccess" @changed="modelChanged" />
+      <Health v-if="space.kind === 'public' && ['admin', 'owner'].includes(user.role)"
+        :request="request" :disabled="!!locked" @expired="clearAccess" />
       <UsagePanel :space="space" :root="task?.root_id" :request="request" :disabled="!!locked"
         :admin="user.managed_workspace_ids.includes(user.workspace_id)" @expired="clearAccess" />
       <ModelCenter :space="space" :request="request" :disabled="!!locked" @expired="clearAccess"
@@ -628,7 +631,7 @@ onBeforeUnmount(() => {
         <strong v-else-if="task || expert" :title="title">{{ title }}</strong>
       </div>
       <span class="tag" v-if="task || (expert && mode !== 'chat')">{{ mode !== 'chat' ? modes[mode] + ' · ' : '' }}第 {{ selection?.version }} 版</span>
-      <a v-if="task" class="replay-link" :href="`/?replay=${encodeURIComponent(task.root_id)}`">历史回放</a>
+      <a v-if="task" class="replay-link" :href="`./?replay=${encodeURIComponent(task.root_id)}`">历史回放</a>
       <Inbox ref="inbox" :space="space" :request="request" :principal="user.principal_id" :recent="recent"
         :disabled="!!locked" @expired="clearAccess" @select="chooseQuestion" />
       <button class="compact right" aria-label="开始新对话" title="开始新对话" :disabled="locked" @click="navigate(null)"><SquarePen />新对话</button>
@@ -668,7 +671,7 @@ onBeforeUnmount(() => {
             :key="turn.root_id + '/' + item.operation_id" :item="item" :root="turn.root_id" :request="request"
             :disabled="!!(locked || pendingReceipt)" @expired="clearAccess" @changed="refresh" />
           <RunInfo :turn="turn" />
-          <a class="replay-link" :href="`/?replay=${encodeURIComponent(turn.root_id)}`">回放此任务</a>
+          <a class="replay-link" :href="`./?replay=${encodeURIComponent(turn.root_id)}`">回放此任务</a>
           <button v-if="turn.instance_id" type="button" class="insert"
             :disabled="!!(locked || pendingReceipt)" @click="navigate(turn.root_id, undefined, true)">查看任务 #{{ turn.root_id }}</button>
         </div>

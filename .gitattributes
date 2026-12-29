@@ -1,0 +1,2 @@
+*.sh text eol=lf
+deploy/compose/*.conf text eol=lf

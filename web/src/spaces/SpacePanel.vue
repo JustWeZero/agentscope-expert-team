@@ -21,7 +21,7 @@ const isAdmin = computed(() => props.user.managed_workspace_ids.includes(props.s
 const canArchive = computed(() => isAdmin.value && (props.space.kind !== 'public' || canCreate.value))
 const choices = computed(() => props.user.workspaces.filter(s =>
   s.kind === 'shared' && props.user.managed_workspace_ids.includes(s.workspace_id)))
-const link = computed(() => location.origin + '/?workspace=' + props.space.workspace_id)
+const link = computed(() => location.origin + location.pathname + '?workspace=' + props.space.workspace_id)
 
 watch([isAdmin, () => props.user.role], () => dialog.value.close())
 

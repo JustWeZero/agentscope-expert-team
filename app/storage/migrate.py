@@ -18,6 +18,29 @@ class MigrationError(Exception):
     pass
 
 
+def _backfill_event_cursors(cur: psycopg.Cursor, script: str) -> None:
+    # 0013 left pre-ledger compression events without request IDs. PostgreSQL
+    # rechecks NOT VALID constraints even on a cursor-only UPDATE. Fence writers
+    # until 0025 has updated the old rows and restored the original check.
+    cur.execute("LOCK TABLE public.event IN ACCESS EXCLUSIVE MODE")
+    cur.execute("""
+        SELECT pg_get_constraintdef(oid) FROM pg_constraint
+        WHERE conrelid='public.event'::regclass AND conname='compression_request'
+          AND NOT convalidated AND EXISTS (
+            SELECT FROM public.event WHERE request_id IS NULL
+            AND kind IN ('context.compacting','context.compacted')
+          )
+    """)
+    original = cur.fetchone()
+    if original:
+        cur.execute("ALTER TABLE public.event DROP CONSTRAINT compression_request")
+    cur.execute(script)
+    if original:
+        cur.execute(
+            "ALTER TABLE public.event ADD CONSTRAINT compression_request " + original[0]
+        )
+
+
 def migrate(conn: psycopg.Connection) -> list[str]:
     """Apply pending files atomically and return their filenames in order."""
     if not conn.autocommit or conn.info.transaction_status != TransactionStatus.IDLE:
@@ -66,7 +89,10 @@ def migrate(conn: psycopg.Connection) -> list[str]:
                         f"Migration history mismatch at version {version}."
                     )
                 continue
-            cur.execute(script)
+            if path.name == "0025_recovery.sql":
+                _backfill_event_cursors(cur, script)
+            else:
+                cur.execute(script)
             cur.execute(
                 "INSERT INTO public.schema_migrations (version, filename, sha256) "
                 "VALUES (%s, %s, %s)",

@@ -1,6 +1,7 @@
 """Same-origin Web and API entry point. Run with uvicorn app.api:app."""
 
 import logging
+from time import monotonic
 import os
 import re
 import uuid
@@ -9,6 +10,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import psycopg
+from app.tasks.admission import accepting
 from fastapi import FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -31,7 +33,7 @@ from app import identity, members, preferences, search
 from app.connectors.catalog import routes as connections
 from app.connectors import operations as external_operations
 from app.connectors import mcp as single_mcp
-from app.api import models
+from app.api import models, operations
 from app.goals import api as goals_api
 from app.identity import Rejected, registration, tokens
 from app.members import avatar
@@ -160,6 +162,7 @@ def check_request(request: Request):
 
 @app.middleware("http")
 async def protect(request: Request, call_next):
+    started = monotonic()
     request.state.request_id = uuid.uuid4().hex
     if not request.url.path.startswith("/api/"):
         return await call_next(request)
@@ -180,6 +183,10 @@ async def protect(request: Request, call_next):
             "Request failed %s (%s)", request.state.request_id, type(exc).__name__
         )
         response = error(request, 500, "internal_error", "请保留请求号并联系部署方。")
+    if os.getenv("AET_TRACE") == "1":
+        logger.info("request=%s route=%s status=%d elapsed_ms=%.1f", request.state.request_id,
+                    getattr(request.scope.get("route"), "path", "unmatched"),
+                    response.status_code, (monotonic() - started) * 1000)
     response.headers["X-Request-ID"] = request.state.request_id
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -649,7 +656,7 @@ def submit(body: tasks.Submit, key: CommandKey, request: Request) -> tasks.Recei
                 check(db, auth, user, body)
 
         return commands.submit(
-            db, s, body, key, os.getenv("TASK_ADMISSION_OPEN") == "1", authorize=authorize
+            db, s, body, key, accepting(db), authorize=authorize
         )
 
 
@@ -695,7 +702,7 @@ def retry(
 ) -> tasks.Receipt:
     with task_session(request) as (db, s):
         return commands.change_attempt(
-            db, s, int(root_id), body, key, os.getenv("TASK_ADMISSION_OPEN") == "1"
+            db, s, int(root_id), body, key, accepting(db)
         )
 
 
@@ -705,7 +712,7 @@ def revise(
 ) -> tasks.Receipt:
     with task_session(request) as (db, s):
         return commands.change_attempt(
-            db, s, int(root_id), body, key, os.getenv("TASK_ADMISSION_OPEN") == "1"
+            db, s, int(root_id), body, key, accepting(db)
         )
 
 
@@ -725,7 +732,7 @@ def guide(
             int(root_id),
             body,
             key,
-            admission_open=os.getenv("TASK_ADMISSION_OPEN") == "1",
+            admission_open=accepting(db),
         )
 
 
@@ -742,7 +749,7 @@ def follow_up(
             int(root_id),
             body,
             key,
-            admission_open=os.getenv("TASK_ADMISSION_OPEN") == "1",
+            admission_open=accepting(db),
         )
 
 
@@ -789,6 +796,7 @@ app.include_router(results.routes(task_session))
 app.include_router(memory.routes(task_session))
 app.include_router(inbox.routes(task_session))
 app.include_router(history_api.routes(task_session))
+app.include_router(operations.routes(connect, require_session))
 app.include_router(graph.routes(task_session))
 app.include_router(goals_api.routes(task_session, connect))
 

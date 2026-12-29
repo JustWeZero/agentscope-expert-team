@@ -1,0 +1,16 @@
+**
+!app/**/*.py
+!db/**/*.sql
+!contracts/**
+!deploy/runner/guest.py
+!deploy/compose/*.py
+!deploy/compose/*.sql
+!deploy/compose/offline/**/*.whl
+!deploy/compose/offline/**/docker
+!deploy/compose/offline/**/requirements.txt
+**/__pycache__
+!ops/production/*.py
+!ops/migrations/*.py
+!examples/workflow.*
+!examples/nginx.conf
+!ops/onboarding/*.py

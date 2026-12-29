@@ -67,6 +67,10 @@ def main():
 
         assert subscription(first)["mode"] == "passive"
         assert subscription(second, "follow")["recipient"] == pins[second]
+        subscriptions = f"{BASE}/tasks/{sender}/message-subscriptions"
+        assert [s["recipient"] for s in expect(user.get(subscriptions))["items"]] == [
+            pins[first], pins[second]
+        ]
         token = uuid4().hex
         posted = send(
             user, sender, "publish", "进度同步", token=token, source=pins[sender]
@@ -194,20 +198,16 @@ def main():
             0,
         )
         assert db.execute("SELECT count(*) FROM root_task").fetchone() == (3,)
+        # The revised recipient no longer matches the subscription's pinned attempt.
+        (remaining,) = expect(user.get(subscriptions))["items"]
+        assert remaining["recipient"] == pins[second] and remaining["mode"] == "follow"
         assert (
             user.delete(
                 f"{BASE}/tasks/{sender}/message-subscriptions/{second}"
             ).status_code
             == 204
         )
-        assert (
-            len(
-                expect(user.get(f"{BASE}/tasks/{sender}/message-subscriptions"))[
-                    "items"
-                ]
-            )
-            == 1
-        )
+        assert expect(user.get(subscriptions))["items"] == []
         timings = [
             float(row[0])
             for row in db.execute(

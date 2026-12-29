@@ -1,9 +1,9 @@
 """Private trial history and commands. Runtime dispatch uses the existing scheduler."""
 
-import os
 from contextlib import contextmanager
 from typing import Annotated
 
+from app.tasks.admission import accepting
 from fastapi import APIRouter, Header, Query, Request, Response
 
 from app import trials
@@ -52,7 +52,7 @@ def routes(connect, require_session) -> APIRouter:
                 user,
                 body,
                 key,
-                admission_open=os.getenv("TASK_ADMISSION_OPEN") == "1",
+                admission_open=accepting(db),
                 trial_id=None,
             )
 
@@ -66,7 +66,7 @@ def routes(connect, require_session) -> APIRouter:
                 user,
                 body,
                 key,
-                admission_open=os.getenv("TASK_ADMISSION_OPEN") == "1",
+                admission_open=accepting(db),
                 trial_id=int(trial_id),
             )
 
