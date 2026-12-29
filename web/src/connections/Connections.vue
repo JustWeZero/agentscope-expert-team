@@ -27,12 +27,16 @@ const labels = { parameters: '参数', result: '结果类型', description: '描
 
 const card = ref()
 const isAgent = computed(() => form.value.protocol === 'a2a')
+const needsCard = computed(() => isAgent.value && !card.value &&
+  (form.value.card_url !== saved.value?.draft.card_url || form.value.binding !== saved.value?.draft.binding))
+const needsRebind = computed(() => !!saved.value?.draft.credential_version && form.value.endpoint !== saved.value.draft.endpoint)
 const current = computed(() => saved.value ? base + '/' + saved.value.id : base)
 const tools = computed(() => Object.values(saved.value?.report?.tools || {}))
 const filtered = computed(() => items.value.filter(item => item.name.toLowerCase().includes(search.value.trim().toLowerCase())))
 const dirty = computed(() => JSON.stringify(form.value) !== original)
 const ready = computed(() => !!saved.value?.verified && !dirty.value)
 const trials = computed(() => tools.value.filter(tool => selected(tool.name) && tool.read_only))
+const requiredFields = computed(() => trials.value.find(t => t.name === trialTool.value)?.parameters.required || [])
 const differences = computed(() => {
   const change = saved.value?.changes
   if (!change) return []
@@ -205,7 +209,7 @@ function close() {
 </script>
 
 <template>
-  <button class="trigger" :disabled="disabled" @click="open"><Cable />{{ title }}</button>
+  <button type="button" class="space" :disabled="disabled" @click="open"><Cable />{{ title }}</button>
   <Teleport to="body">
     <dialog ref="dialog" :aria-label="title" @close="setDraft()" @cancel.prevent="!pending && close()">
       <header>
@@ -234,12 +238,12 @@ function close() {
           </div>
           <p v-if="isAgent">只读取公开卡片。每项获准技能将发布为一个可委派的外部专家。新版发布后旧版停用，主管需重新选择。不会开放入站服务。</p>
           <p v-else-if="shared">在本空间发布 MCP 连接后，成员可绑定已发布的能力。只有发布外部专家后才能点名。不会开放入站访问。</p>
-          <p v-else>检测只读取服务身份与工具清单。发布后，可在外部专家定义中绑定版本和能力。</p>
+          <p v-else>这里配置外部专家可发送的字段。要预览工具、选择返回字段并安装能力包，请打开侧栏「个人能力包」→「MCP 服务」。</p>
           <form class="config" :id="formId" @submit.prevent="save">
             <template v-if="isAgent">
               <label class="full">Agent Card 地址<input type="url" required v-model.trim="form.card_url" @input="card = null" placeholder="https://…/.well-known/agent-card.json" /></label>
               <label>协议绑定<select v-model="form.binding" @change="card = null"><option>HTTP+JSON</option><option value="JSONRPC">JSON-RPC（仅文本）</option></select></label>
-              <div class="row"><button type="button" :disabled="!form.card_url" @click="inspectCard">读取卡片</button></div>
+              <button class="read-card" type="button" :disabled="!form.card_url" @click="inspectCard">读取卡片</button>
               <section v-if="card" class="full agent-card">
                 <strong>{{ card.name }} · {{ card.version }}</strong>
                 <p>{{ card.description }}</p>
@@ -259,15 +263,19 @@ function close() {
             <label>连接名称<input v-model.trim="form.name" maxlength="80" required /></label>
             <label>超时（秒）<input v-model.number="form.timeout" type="number" required min="1" max="60" /></label>
             <label v-if="!isAgent" class="full">MCP 地址<input type="url" v-model.trim="form.endpoint" required maxlength="1024" placeholder="完整服务地址" /></label>
-            <label v-if="!isAgent || form.auth === 'bearer'" class="full">服务凭据
+            <label v-if="!isAgent || form.auth === 'bearer'" class="full">服务凭据{{ needsRebind ? '（更换地址需重新绑定）' : '（选填）' }}
               <input v-model="form.token" aria-label="服务凭据" :aria-describedby="formId + '-token-rule'" type="password" autocomplete="new-password" maxlength="4096"
-                :required="!saved?.draft.credential_version || form.endpoint !== saved.draft.endpoint"
-                :placeholder="saved?.draft.credential_version ? '已绑定' : '输入凭据'" />
-              <small :id="formId + '-token-rule'">{{ saved?.draft.credential_version ? '留空沿用原凭据。更换地址或证书须重新输入。' : '仅用于此连接，不会回显。' }}</small>
+                :required="needsRebind"
+                :placeholder="saved?.draft.credential_version && form.endpoint === saved.draft.endpoint ? '已绑定' : '输入凭据'" />
+              <small :id="formId + '-token-rule'">
+                <template v-if="saved?.draft.credential_version && form.endpoint === saved.draft.endpoint">留空沿用原凭据。更换地址或证书须重新输入。</template>
+                <template v-else-if="isAgent">留空可保存草稿和检测公开技能。若卡片要求 Bearer Token，请在发布前填写并重新检测。</template>
+                <template v-else>留空可保存草稿。检测或发布此 MCP 连接前，请先绑定服务凭据。</template>
+              </small>
             </label>
             <div class="row full">
-              <button class="primary" :disabled="!dirty || (isAgent && !card)">保存草稿</button>
-              <button type="button" v-if="saved" :disabled="dirty || !saved.draft.credential_version"
+              <button class="primary" :disabled="!dirty || needsCard">保存草稿</button>
+              <button type="button" v-if="saved" :disabled="dirty || (!isAgent && !saved.draft.credential_version)"
                 @click="apply('/detect', {}, '只读检测完成。')"><RefreshCw />只读检测</button>
               <small v-if="dirty">保存后可重新检测</small>
             </div>
@@ -319,6 +327,7 @@ function close() {
                 <select v-model="trialTool" aria-label="试跑工具"><option v-for="tool in trials" :key="tool.name">{{ tool.name }}</option></select>
                 <input v-model="trialInput" aria-label="试跑参数" class="grow" required placeholder="JSON 参数" />
                 <button>只读试跑</button>
+                <small v-if="requiredFields.length" class="trial-help">试跑参数请填写 JSON 对象，必填字段为 {{ requiredFields.join('、') }}。</small>
               </form>
               <pre v-if="result && ready">{{ JSON.stringify(result.result, null, 2) }}</pre>
               <div class="row" v-if="dirty"><button class="primary" :form="formId">保存能力配置</button></div>
@@ -352,9 +361,8 @@ function close() {
 <style scoped>
 .agent-card { grid-column: 1 / -1; overflow-wrap: anywhere; background: #eff7f6; border-radius: 10px; padding: 14px; display: grid; gap: 5px; }
 button[aria-pressed="true"] { background: #d8eee9; color: #12473d; }
-.trigger, .row, header, h2, button, .check { display: flex; align-items: center; gap: 8px; }
-.trigger { width: 100%; justify-content: flex-start; }
-svg { width: 17px; height: 17px; flex-shrink: 0; }
+.row, header, h2, dialog button, .check { display: flex; align-items: center; gap: 8px; }
+dialog svg { width: 17px; height: 17px; flex-shrink: 0; }
 dialog { width: min(920px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; color: #183d39; border: 1px solid #c9dbd7; border-radius: 16px; background: white; box-shadow: 0 20px 64px #0b373244; font-size: 14px; line-height: 1.5; }
 dialog::backdrop { background: #12333066; }
 header { padding: 12px 20px; border-bottom: 1px solid #dde7e5; }
@@ -373,6 +381,9 @@ small, p { color: #5a736f; font-size: 13px; font-weight: 400; }
 .title { justify-content: space-between; }
 .title h3 { margin: 0; }
 .config { display: grid; grid-template-columns: minmax(0, 1fr) 130px; gap: 10px 14px; }
+.config select, .config .read-card { height: 38px; }
+.read-card { align-self: end; }
+.trial-help { flex-basis: 100%; }
 .full { grid-column: 1 / -1; }
 form, label, dialog button { margin: 0; }
 label { display: grid; gap: 4px; font-weight: 500; font-size: 14px; min-width: 0; justify-content: stretch; }

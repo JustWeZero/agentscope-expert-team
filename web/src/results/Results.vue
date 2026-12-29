@@ -45,6 +45,8 @@ async function run(action) {
     if (['unauthenticated', 'forbidden'].includes(e.code)) {
       dialog.value.close()
       emit('expired')
+    } else if (e.name === 'TimeoutError') {
+      error.value = '核对来源与权限超时，请点击右上角「刷新成果」重试。'
     } else error.value = e.code ? e.message : '无法读取成果，请重新核对访问权限。'
   } finally {
     if (valid()) busy.value = false

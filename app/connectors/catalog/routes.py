@@ -106,8 +106,9 @@ def routes(connect, authenticate, *, shared=False):
                 return cached
             row = editor.load(db, scope, cid, tag, shared=shared)
             draft, report = row["draft"], row["report"]
-            if not draft["credential_id"]:
-                raise Rejected(409, "binding_required", "请先为副本设置凭据。")
+            public_card = op == "detect" and draft.get("protocol") == "a2a"
+            if not draft["credential_id"] and not public_card:
+                raise Rejected(409, "binding_required", "请先为此连接绑定服务凭据。")
             if op != "detect":
                 if not report or not report["current"] or problems(draft, report["snapshot"]):
                     raise Rejected(409, "mcp_changed", "请先检测当前配置并修正能力声明。")

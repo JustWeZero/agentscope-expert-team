@@ -14,12 +14,19 @@ RESULTS = """
     JOIN conversation c USING(scope_id,conversation_id)
     JOIN preset_release b ON (b.scope_id,b.resource_id,b.version)=(t.scope_id,t.resource_id,t.version)
     JOIN event e ON (e.scope_id,e.task_id)=(t.scope_id,t.task_id)
-    LEFT JOIN expert_output o ON e.kind='task.done' AND
-        (o.scope_id,o.task_id,o.attempt_no,o.event_id)=(e.scope_id,e.task_id,e.attempt_no,e.event_id)
+    -- Keep the lookup correlated: the row policy checks every pinned source.
+    -- Flattening this join can repeat those checks for unrelated events.
+    LEFT JOIN LATERAL (
+        SELECT body FROM expert_output
+        WHERE e.kind='task.done' AND
+            (scope_id,task_id,attempt_no,event_id)=(e.scope_id,e.task_id,e.attempt_no,e.event_id)
+        OFFSET 0
+    ) o ON true
     LEFT JOIN result_scope x ON e.kind='tool.finished' AND
         (x.scope_id,x.root_id,x.task_id,x.attempt_no,x.call_id)=
         (t.scope_id,t.root_id,e.task_id,e.attempt_no,e.call_id)
     WHERE t.scope_id=%(sid)s AND t.root_id=%(root)s AND c.trial_id IS NULL AND b.available
+        AND e.kind IN ('task.done','tool.finished')
         AND (%(artifact)s::bigint IS NULL OR e.event_id=%(artifact)s)
         AND (o.body IS NOT NULL OR x.error IS NOT NULL OR x.structured IS NOT NULL OR x.content IS NOT NULL)
     ORDER BY e.event_id DESC

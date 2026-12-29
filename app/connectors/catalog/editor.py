@@ -86,7 +86,14 @@ def view(db, scope, key, *, shared=False):
     check = row["report"] or {}
     report = check.get("snapshot")
     errors = problems(draft, report) if report else []
-    if not check.get("current"):
+    if not draft["credential_id"]:
+        if draft.get("protocol") != "a2a":
+            errors.append("请先绑定服务凭据，再检测和发布。")
+        elif draft["auth"] == "none":
+            errors.append("请重新保存此副本并检测公开技能。")
+        else:
+            errors.append("可先核对公开技能。此服务要求绑定凭据后重新检测，才能发布。")
+    elif not check.get("current"):
         errors.append("请先检测当前配置。")
     else:
         try:
@@ -126,14 +133,16 @@ def configure(db, scope, body, prior=None, *, shared=False):
 
                 handle = security.store(db, scope, body.endpoint, token_urlsafe(), shared=shared)
                 return draft | dict(credential_id=handle, credential_version=1)
-        elif prior and prior["auth"] != "bearer" and body.token is None:
-            raise Rejected(422, "binding_required", "请输入服务凭据。")
+        elif body.token is None and prior and prior["auth"] != "bearer":
+            return draft | dict(credential_id=None, credential_version=None)
     else:
         draft = {k: draft[k] for k in ("endpoint", "timeout", "capabilities")}
     if body.token is not None:
         credential_id = security.store(db, scope, body.endpoint, body.token, shared=shared)
         return draft | dict(credential_id=credential_id, credential_version=1)
-    if not prior or prior["endpoint"] != body.endpoint or not prior["credential_id"]:
+    if not prior or not prior["credential_id"]:
+        return draft | dict(credential_id=None, credential_version=None)
+    if prior["endpoint"] != body.endpoint:
         raise Rejected(422, "binding_required", "请为此地址输入服务凭据。")
     return draft | {k: prior[k] for k in ("credential_id", "credential_version")}
 
@@ -161,7 +170,8 @@ def change(db, scope, row, op, body, version=None, snapshot=None):
         if report:
             report["current"] = False
     elif op == "detect":
-        validate_binding(db, scope, draft, snapshot, shared=shared)
+        if draft["credential_id"] or draft.get("protocol") != "a2a":
+            validate_binding(db, scope, draft, snapshot, shared=shared)
         prior = report["snapshot"] if report else None
         report = dict(current=True, snapshot=snapshot, changes=changes(prior, snapshot))
     elif op == "publish":
