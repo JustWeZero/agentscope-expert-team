@@ -1,5 +1,7 @@
 # AgentScope 专家团队
 
+P6 交付请先读 [Linux x86_64 离线部署手册](docs/runbooks/deploy-amd64.md)和[使用手册](docs/runbooks/user-guide.md)。两本手册按交付压缩包的目录编写。若直接使用独立的 `kylin-amd64` 介质目录，按[原始介质安装说明](docs/runbooks/install.md)校验，并用该目录替换手册中的 `/opt/aet-p6-amd64/media`。交互验收结果与尚待现场验证的项目见 [P6 验收记录](docs/verification/P6.md)。
+
 [离线范围审核表](docs/research/offline-scope.md)记录当前交付范围和待审项。[P1-16](tests/P1-16/README.md) 实现本地注册与离线邀请码。新安装完成首次设置后默认允许自主建号，首次进入同一公共空间。升级保留已有策略。每人另有个人空间。
 
 当前可在 PostgreSQL 上运行[首次设置、本地登录和空间选择](tests/P1-07/README.md)。[任务 API](docs/design/api.md#任务契约-v1) 支持提交、查收据、取快照、按游标读事件和取消。[P1-08](tests/P1-08/README.md) 记录固定版本的受理流程。[P1-09 隔离验证](tests/P1-09/README.md) 可启动独立调度服务与两个执行进程，复现竞争领取、过期接管、取消及限流。[P1-10 Sandbox](docs/design/sandbox.md) 增加独立执行池、受限 Shell、权限监测和故障回收。[单专家首次运行](docs/runbooks/first-run.md)说明如何从正式页面使用本地模型，查看流式进度、取消和重开。
