@@ -5,7 +5,7 @@ import WorkspaceName from '../login/WorkspaceName.vue'
 import Counts from './Counts.vue'
 
 const props = defineProps({ space: Object, request: Function, root: String, disabled: Boolean, admin: Boolean })
-const emit = defineEmits(['expired'])
+const emit = defineEmits(['expired', 'open'])
 const dialog = ref()
 const data = ref()
 const busy = ref(false)
@@ -18,7 +18,8 @@ const provider = ref('')
 const offset = ref(0)
 const total = computed(() => data.value?.total)
 const hasAdmin = computed(() => props.admin && props.space?.kind !== 'personal')
-const source = { estimated: '估算', reported: '实报', unknown: '未知' }
+const source = { estimated: '估算', reported: '实报', unknown: '供应商未返回用量' }
+const recorded = computed(() => total.value.reported + total.value.estimated)
 const purpose = { initial: '首次推理', continuation: '工具后推理', summary: '摘要' }
 const groups = { initial: '首次推理', tool_continuation: '工具后推理', summary: '摘要', guide_continuation: '引导续答', retries: '其中重试' }
 const breakdown = item => Object.entries(groups).filter(([key]) => item[key]).map(([key, label]) => label + ' ' + item[key]).join(' · ')
@@ -33,6 +34,11 @@ function close() {
   data.value = model.value = null
   error.value = provider.value = ''
   busy.value = false
+}
+
+function openTask(root) {
+  close()
+  emit('open', root)
 }
 
 async function load(start = 0) {
@@ -129,26 +135,38 @@ watch(() => props.root, () => {
         <template v-else-if="data">
           <section v-if="total && (data.items.length || offset)" class="summary">
             <h3>{{ total.calls }} 次模型调用</h3>
-            <p>已结束请求共用时 {{ time(total.elapsed_ms) }}，并行时段只计一次。</p>
-            <Counts :row="total" />
+            <p v-if="total.elapsed_ms != null">已结束请求共用时 {{ time(total.elapsed_ms) }}，并行时段只计一次。</p>
+            <template v-if="recorded">
+              <p class="subtotal">已记录 {{ recorded }} 次，已知小计 {{ total.subtotal.input_tokens + total.subtotal.output_tokens }} 词元</p>
+              <Counts :row="total.subtotal" />
+              <p>各项只累计已记录的数值。缓存已含在输入中，推理已含在输出中。</p>
+            </template>
+            <p v-else>暂无可计入小计的用量记录。</p>
             <p class="details">
               <span>实报 {{ total.reported }} 次<template v-if="total.reported"> · {{ total.reported_tokens }} 词元</template></span>
               <span>估算 {{ total.estimated }} 次<template v-if="total.estimated"> · {{ total.estimated_tokens }} 词元</template></span>
-              <span>未报 {{ total.unknown }} 次</span>
+              <span>未报 {{ total.unknown - total.in_progress }} 次</span>
+              <span v-if="total.in_progress">请求进行中 {{ total.in_progress }} 次</span>
             </p>
             <div class="breakdown">
               <template v-for="(label, key) in groups" :key="key">
                 <span v-if="total[key]">{{ label }} {{ total[key] }} 次 · {{ total[key + '_tokens'] == null ? '用量未知' : total[key + '_tokens'] + ' 词元' }}</span>
               </template>
             </div>
-            <p v-if="total.missing_attempts">{{ total.missing_attempts }} 次尝试尚无请求记录，用量未知。</p>
+            <p v-if="total.missing_attempts">
+              {{ total.missing_attempts }} 次尝试无请求记录，未计入小计。
+              <button v-if="total.latest_missing" :disabled="disabled" @click="openTask(total.latest_missing)">
+                查看{{ total.missing_attempts > 1 ? '最近的' : '' }}任务 #{{ total.latest_missing }}
+              </button>
+            </p>
+            <p v-if="total.unknown > total.in_progress">供应商未返回用量的请求计入调用次数，未计入词元小计。</p>
             <p v-if="total.pre_send">另有 {{ total.pre_send }} 次发送前失败，不计入调用。</p>
           </section>
 
           <h3 v-if="!model && data.items.length" class="section-title">{{ shared ? '按模型版本' : '按任务与尝试' }}</h3>
           <article v-for="item in data.items" :key="item.request_id || [item.asset_id || item.task_id, item.version, item.attempt_no].join('-')">
             <template v-if="model">
-              <h4>成员 #{{ item.principal_id }} · {{ item.late_guide ? '引导续答' : purpose[item.purpose] }}{{ item.retry ? ' · 重试' : '' }} · {{ source[item.source] }}</h4>
+              <h4>成员 #{{ item.principal_id }} · {{ item.late_guide ? '引导续答' : purpose[item.purpose] }}{{ item.retry ? ' · 重试' : '' }} · {{ item.finished_at ? source[item.source] : '请求进行中' }}</h4>
               <p>{{ new Date(item.started_at).toLocaleString('zh-CN', { hour12: false }) }}</p>
               <p>供应商请求号 <code>{{ item.provider_request_id || '未知' }}</code></p>
               <p>网关请求号 <code>{{ item.request_id }}</code></p>
@@ -156,16 +174,27 @@ watch(() => props.root, () => {
             <template v-else>
               <div class="line">
                 <h4 v-if="shared">{{ item.name }} · 第 {{ item.version }} 版</h4>
-                <h4 v-else>任务 #{{ item.root_id }} · 目标第 {{ item.revision_no }} 版 · 第 {{ item.attempt_no }} 次尝试</h4>
+                <h4 v-else>
+                  <button v-if="account === 'formal'" class="open-task" :disabled="disabled"
+                    :aria-label="'打开任务 #' + item.root_id" @click="openTask(item.root_id)">任务 #{{ item.root_id }}</button>
+                  <template v-else>任务 #{{ item.root_id }}</template>
+                  · 目标第 {{ item.revision_no }} 版 · 第 {{ item.attempt_no }} 次尝试
+                </h4>
                 <button v-if="shared" @click="inspect(item)">请求对账<ChevronRight /></button>
                 <span v-else>{{ status[item.state] }}</span>
               </div>
               <p v-if="!shared">执行 #{{ item.task_id }} · 智能体 #{{ item.resource_id }} 第 {{ item.version }} 版</p>
               <p v-if="item.calls">{{ item.calls }} 次调用 · {{ breakdown(item) }} · {{ time(item.elapsed_ms) }}</p>
-              <p v-if="item.calls">实报 {{ item.reported }} 次 · 估算 {{ item.estimated }} 次 · 未报 {{ item.unknown }} 次</p>
-              <p v-else>{{ item.pre_send ? '发送前失败，不计入调用。' : '暂无请求记录，用量未知。' }}</p>
+              <p v-if="item.calls">
+                实报 {{ item.reported }} 次 · 估算 {{ item.estimated }} 次
+                <template v-if="item.unknown > item.in_progress"> · 供应商未返回用量 {{ item.unknown - item.in_progress }} 次</template>
+                <template v-if="item.in_progress"> · 请求进行中 {{ item.in_progress }} 次</template>
+              </p>
+              <p v-if="item.missing_attempts">无请求记录，未计入小计。</p>
+              <p v-if="item.pre_send">发送前失败 {{ item.pre_send }} 次，不计入调用。</p>
+              <p v-if="item.reported + item.estimated && item.unknown">以下为已知小计。</p>
             </template>
-            <Counts v-if="model || item.calls" :row="item" />
+            <Counts v-if="model ? item.source !== 'unknown' : item.reported + item.estimated" :row="item.subtotal || item" />
           </article>
           <p v-if="!data.items.length" class="agent-empty">
             {{ model ? '未找到匹配的请求。' : account === 'trial' ? '暂无试跑记录。' : '暂无正式任务记录。' }}
@@ -186,6 +215,9 @@ watch(() => props.root, () => {
 .filter { margin: 16px 0; flex-wrap: nowrap; }
 .filter button, .line button, .line span { color: var(--accent); white-space: nowrap; }
 .summary { max-width: none; background: #eef7f4; padding: 20px; border-radius: 14px; margin: 18px 0 24px; }
+.summary button, .open-task { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.line .open-task { display: inline; font: inherit; padding-inline: 0; }
+.subtotal { color: inherit; font-weight: 600; margin-top: 12px; }
 h4 { margin: 0; font-size: 15px; font-weight: 600; }
 p { font-size: 14px; margin: 5px 0 0; line-height: 1.6; color: var(--secondary); }
 .details { margin-top: 14px; justify-content: flex-start; column-gap: 20px; border-top: 1px solid #d8e6e1; padding-top: 12px; }

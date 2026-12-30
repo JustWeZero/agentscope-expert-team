@@ -22,6 +22,7 @@ TOTALS = """
     count(*) FILTER (WHERE retry_safe) AS pre_send,
     count(*) FILTER (WHERE retry_safe IS NULL) AS missing_attempts,
     count(*) FILTER (WHERE sent AND input_tokens IS NULL) AS unknown,
+    count(*) FILTER (WHERE sent AND input_tokens IS NULL AND finished_at IS NULL) AS in_progress,
     count(*) FILTER (WHERE sent AND estimated) AS estimated,
     count(*) FILTER (WHERE sent AND NOT estimated AND input_tokens IS NOT NULL) AS reported,
     sum(input_tokens::numeric+output_tokens) FILTER (WHERE sent AND NOT estimated) AS reported_tokens,
@@ -32,6 +33,13 @@ TOTALS = """
     f"""CASE WHEN bool_and({column} IS NOT NULL OR retry_safe IS TRUE)
         THEN sum({column}) FILTER (WHERE sent) END AS {column}"""
     for column in COUNTERS
+)
+# Keep the complete counters nullable. The subtotal covers only recorded values,
+# including measured zeroes, across the same snapshot and all pages.
+TOTALS += (
+    ", jsonb_build_object("
+    + ", ".join(f"'{column}',sum({column}) FILTER (WHERE sent)" for column in COUNTERS)
+    + ") AS subtotal"
 )
 # Cache reads and reasoning tokens are subsets of input and output respectively.
 # Retries are also tagged by purpose. Never add either breakdown to billed totals.
@@ -47,6 +55,9 @@ TOTALS += "".join(
 def report(db, trial, offset, *, shared=False, root=None):
     keys = SHARED if shared else PERSONAL
     view = "shared_usage" if shared else "personal_usage"
+    missing = ""
+    if not shared and not trial:
+        missing = ", (max(root_id) FILTER (WHERE retry_safe IS NULL))::text AS latest_missing"
     order = (
         "asset_id DESC,version DESC"
         if shared
@@ -63,7 +74,7 @@ def report(db, trial, offset, *, shared=False, root=None):
     with db.cursor(row_factory=dict_row) as cursor:
         rows = cursor.execute(
             f"""WITH groups AS (
-                  SELECT {keys},grouping({keys})<>0 AS overall,{TOTALS}
+                  SELECT {keys},grouping({keys})<>0 AS overall,{TOTALS}{missing}
                   FROM {view} WHERE trial=%s {condition}
                   GROUP BY GROUPING SETS ((),({keys}))
                 )
