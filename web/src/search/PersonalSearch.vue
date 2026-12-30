@@ -1,5 +1,5 @@
 <script setup>
-import { nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { Search, X } from 'lucide-vue-next'
 
 const props = defineProps({ request: Function, disabled: Boolean })
@@ -11,6 +11,22 @@ const items = ref([])
 const before = ref(null)
 const status = ref('')
 const busy = ref(false)
+const groups = computed(() => {
+  const found = new Map()
+  for (const item of items.value) {
+    if (!found.has(item.conversation_id)) found.set(item.conversation_id, { ...item, hits: [] })
+    found.get(item.conversation_id).hits.push(item)
+  }
+  return [...found.values()]
+})
+function highlight(snippet) {
+  const term = text.value.trim()
+  const index = snippet.toLowerCase().indexOf(term.toLowerCase())
+  return index < 0 ? [snippet] : [
+    snippet.slice(0, index), snippet.slice(index, index + term.length), snippet.slice(index + term.length),
+  ]
+}
+const date = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 let generation = 0
 
 function reset() {
@@ -51,9 +67,9 @@ async function search(cursor = null) {
     } else status.value = '搜索失败，请重试。'
   }
 }
-function select(item) {
+function select(item, latest = false) {
   close()
-  emit('select', item.root_id)
+  emit('select', item.root_id, latest ? item.conversation_id : undefined, !latest)
 }
 defineExpose({ close })
 onBeforeUnmount(reset)
@@ -74,12 +90,16 @@ onBeforeUnmount(reset)
           aria-label="搜索关键词" @input="reset" />
         <button :disabled="!text.trim() || busy">搜索</button>
       </form>
+      <p v-if="items.length" role="status">{{ before ? '已显示 ' : '' }}{{ groups.length }} 段对话 · {{ items.length }} 处命中</p>
       <ul v-if="items.length" aria-label="匹配的对话">
-        <li v-for="item of items" :key="item.root_id">
-          <button type="button" :disabled="disabled" @click="select(item)">
-            <strong>{{ item.title }}</strong>
-            <span v-if="item.snippet !== item.title">{{ item.snippet }}</span>
-            <span v-else>查看任务 #{{ item.root_id }}</span>
+        <li v-for="group of groups" :key="group.conversation_id">
+          <button type="button" class="group" :disabled="disabled" @click="select(group, true)">
+            <strong>{{ group.title }}</strong>
+            <small>{{ group.hits.length }} 轮 · 打开最新</small>
+          </button>
+          <button v-for="item of group.hits" :key="item.root_id" type="button" :disabled="disabled" @click="select(item)">
+            <span><template v-for="(part, i) in highlight(item.snippet)" :key="i"><mark v-if="i === 1">{{ part }}</mark><template v-else>{{ part }}</template></template></span>
+            <small>任务 #{{ item.root_id }} <time v-if="item.time">{{ date.format(new Date(item.time)) }}</time></small>
           </button>
         </li>
       </ul>
@@ -107,5 +127,10 @@ ul { list-style: none; margin: 16px 0 0; padding: 0; }
 li { border-top: 1px solid #dfebe7; }
 li button { display: grid; width: 100%; justify-content: stretch; text-align: left; padding: 14px 10px; gap: 6px; }
 strong { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-li span { line-height: 1.55; overflow-wrap: anywhere; }
+li button { grid-template-columns: minmax(0,1fr); padding: 9px 10px; }
+.group { grid-template-columns: minmax(0,1fr) auto; align-items: baseline; margin-top: 6px; }
+small { color: #526b66; font-size: 12px; }
+time { margin-left: 8px; }
+mark { background: #cef2e7; color: #005448; font-weight: 600; }
+li span { line-height: 1.55; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 </style>

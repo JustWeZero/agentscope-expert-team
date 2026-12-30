@@ -13,6 +13,7 @@ from contracts.tasks import (
     Conversation,
     ConversationEvent,
     ConversationPage,
+    DeliveredFile,
     Event,
     EventPage,
     HistoryTurn,
@@ -188,7 +189,12 @@ def prior_turns(
             SELECT r.root_id,r.state,r.revision_no,to_jsonb(r)->>'instance_id' AS instance_id,rev.message,rev.effort,o.body AS answer,
                    CASE WHEN %s THEN (
                        SELECT {_ACTIVITY} FROM event e
-                       LEFT JOIN expert_output o USING(scope_id,task_id,attempt_no,event_id)
+                       LEFT JOIN LATERAL (
+                           SELECT body FROM expert_output WHERE e.kind='expert.intermediate'
+                             AND (scope_id,task_id,attempt_no,event_id)=
+                                 (e.scope_id,e.task_id,e.attempt_no,e.event_id)
+                           OFFSET 0
+                       ) o ON true
                        JOIN preset_release b ON (b.scope_id,b.resource_id,b.version)=
                           (t.scope_id,t.resource_id,t.version)
                        WHERE (e.scope_id,e.task_id,e.attempt_no)=
@@ -212,8 +218,10 @@ def prior_turns(
             LEFT JOIN event e ON (e.scope_id,e.task_id,e.attempt_no,e.lease_epoch)=
                 (t.scope_id,t.task_id,t.attempt_no,t.lease_epoch)
                 AND e.kind='task.done' AND r.state='done' AND t.state='done'
-            LEFT JOIN expert_output o ON (o.scope_id,o.task_id,o.attempt_no,o.event_id)=
-                (e.scope_id,e.task_id,e.attempt_no,e.event_id)
+            LEFT JOIN LATERAL (
+                SELECT body FROM expert_output WHERE (scope_id,task_id,attempt_no,event_id)=
+                    (e.scope_id,e.task_id,e.attempt_no,e.event_id) OFFSET 0
+            ) o ON true
             WHERE r.scope_id=%s AND r.conversation_id=%s AND r.root_id<%s
               AND t.task_id=(SELECT min(a.task_id) FROM task a WHERE
                    (a.scope_id,a.root_id,a.revision_no)=(r.scope_id,r.root_id,r.revision_no))
@@ -292,6 +300,28 @@ def context_usage(db, scope, conversation, root, limit, instance_id=None):
     )
 
 
+def _attach_files(db, scope, turns):
+    if not db.execute("SELECT to_regclass('work_file')").fetchone()[0]:
+        return
+    by_root = {int(turn.root_id): turn for turn in turns}
+    rows = db.execute(
+        """SELECT r.root_id, f.file_id, v.version, f.name
+           FROM root_task r
+           LEFT JOIN revision_input_source src USING(scope_id,root_id,revision_no)
+           JOIN work_file f USING(scope_id,root_id)
+           JOIN work_version v USING(scope_id,root_id,file_id)
+           WHERE r.scope_id=%s AND r.root_id=ANY(%s)
+             AND f.revision_no=coalesce(src.source_revision,r.revision_no)
+             AND v.from_input
+           ORDER BY r.root_id,f.file_id""",
+        (scope, list(by_root)),
+    )
+    for root, file_id, version, name in rows:
+        by_root[root].attachments.append(
+            DeliveredFile(file_id=str(file_id), version=version, name=name)
+        )
+
+
 def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
     # Read new event attributes only on the corresponding rows. A restored
     # pre-0014 database can still reopen its original conversations.
@@ -341,7 +371,17 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
                       'remaining_ms',to_jsonb(e)->'remaining_ms')) FILTER
                       (WHERE e.kind='task.failed' AND t.state='failed'
                        AND o.failure='budget_exhausted' AND e.step_no IS NOT NULL))->0 AS budget
-                FROM event e LEFT JOIN expert_output o USING(scope_id,task_id,attempt_no,event_id)
+                FROM event e
+                -- Pin each permission check to the required event. Completed turns
+                -- need the final answer, not every superseded streaming fragment.
+                LEFT JOIN LATERAL (
+                    SELECT body,failure FROM expert_output
+                    WHERE (scope_id,task_id,attempt_no,event_id)=
+                          (e.scope_id,e.task_id,e.attempt_no,e.event_id)
+                      AND (e.kind IN ('task.done','task.failed','expert.intermediate','expert.reasoning')
+                           OR (e.kind='expert.delta' AND t.state='running'))
+                    OFFSET 0
+                ) o ON true
                 WHERE (e.scope_id,e.task_id,e.attempt_no)=
                       (t.scope_id,t.task_id,t.attempt_no)
                   AND (e.lease_epoch=t.lease_epoch OR e.kind IN ('question.waiting','question.resumed')
@@ -436,7 +476,14 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
     )
     if delivery and not delivery["final_result_ref"]:
         row["answer"] = None
-    return Snapshot(
+    turn, later = db.execute(
+        """SELECT count(*) FILTER (WHERE root_id<=%s), count(*) FILTER (WHERE root_id>%s)
+           FROM root_task WHERE scope_id=%s AND conversation_id=%s""",
+        (root_id, root_id, s, row["conversation_id"]),
+    ).fetchone()
+    result = Snapshot(
+        turn_number=turn,
+        later_turns=later,
         failed=row["state"] == "failed",
         partial=row["state"] == "partial",
         **delivery,
@@ -487,6 +534,8 @@ def snapshot(db: Connection, s: int, root_id: int, *, whole=False) -> Snapshot:
         if row["managed"] and row["state"] in ("active", "waiting")
         else [],
     )
+    _attach_files(db, s, [*result.history, result])
+    return result
 
 
 def questions(db, s, root_id=None):
@@ -565,8 +614,13 @@ def events(
                 o.body
             FROM target JOIN task t USING (scope_id,root_id)
             JOIN event e USING (scope_id,task_id)
-            LEFT JOIN expert_output o ON (o.scope_id,o.task_id,o.attempt_no,o.event_id)=
-               (e.scope_id,e.task_id,e.attempt_no,e.event_id)
+            LEFT JOIN LATERAL (
+                SELECT body FROM expert_output
+                WHERE t.state='running' AND e.kind IN ('expert.delta','expert.reasoning','expert.intermediate')
+                  AND (scope_id,task_id,attempt_no,event_id)=
+                      (e.scope_id,e.task_id,e.attempt_no,e.event_id)
+                OFFSET 0
+            ) o ON true
             LEFT JOIN preset_release b ON (b.scope_id,b.resource_id,b.version)=
                (t.scope_id,t.resource_id,t.version)
         )
