@@ -4,6 +4,7 @@ import { CircleAlert, LoaderCircle, RefreshCw } from 'lucide-vue-next'
 import AccessForm from './setup/AccessForm.vue'
 import Conversation from './conversation/Conversation.vue'
 import Replay from './replay/Replay.vue'
+import { clearDrafts } from './conversation/drafts'
 
 const page = ref({ view: 'loading' })
 const heading = ref(null)
@@ -46,6 +47,9 @@ async function request(path, body, key, method = body ? 'POST' : 'GET', user, op
     },
     method,
     body: body ? JSON.stringify(body) : undefined,
+  }).catch(error => {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') throw new Error('连接超时，请重新查询。')
+    throw error
   })
   if (response.status === 204) return
   if (response.ok && options.as === 'text') {
@@ -103,6 +107,7 @@ async function submit(action, body) {
   try {
     if (action === 'login') body = { ...body, workspace_id: linkedSpace() }
     const user = await request('auth/' + action, body)
+    if (action === 'logout') clearDrafts()
     if (action === 'workspace' || action === 'logout') history.replaceState(null, '', './')
     return action === 'logout' ? { view: 'login' } : home(user)
   } catch (failure) {
@@ -121,14 +126,17 @@ async function run(action, body) {
   if (previous.pending) return
   previous.pending = action
   previous.error = ''
+  previous.errorCode = ''
   try {
     page.value = await (action === 'check' ? check() : submit(action, body))
   } catch (failure) {
+    previous.errorCode = failure.code
     const error = failure.code === 'internal_error'
       ? failure.message + ' 请求号 ' + failure.request_id
       : failure.message
     switch (failure.code) {
       case 'unauthenticated':
+        clearDrafts()
         page.value = { view: 'login', error: action === 'check' ? '' : error }
         break
       case 'already_setup':
@@ -185,7 +193,7 @@ onMounted(() => run('check'))
 </script>
 
 <template>
-  <div class="shell" :class="{ signed: page.view === 'home' }">
+  <div class="shell" :class="{ signed: page.view === 'home', 'replay-page': !!page.replay }">
     <header class="brand">
       <div class="wordmark">
         <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
@@ -213,6 +221,9 @@ onMounted(() => run('check'))
           :policy="policy"
           :needs-key="page.needsKey"
           :pending="!!page.pending"
+          :error-code="page.errorCode"
+          :error="page.error"
+          @clear-error="page.error = page.errorCode = ''"
           @submit="run(page.view, $event)"
           @switch="page = { view: $event }"
         />

@@ -31,7 +31,7 @@ const labels = {
   'expert.delta': '生成进度', 'expert.intermediate': '阶段输出', 'expert.reasoning': '推理进度',
 }
 const states = { ready: '排队中', running: '执行中', waiting: '等待中', done: '完成', failed: '失败', cancelled: '已停止', unknown: '缺少状态记录' }
-const back = `./?task=${encodeURIComponent(props.root)}`
+const back = `./?task=${encodeURIComponent(props.root)}&view=task`
 let alive = true
 let loadToken = 0
 let frameToken = 0
@@ -185,8 +185,7 @@ onBeforeUnmount(() => {
     </header>
     <p v-if="problem" role="alert" class="replay-problem">{{ problem }}</p>
     <p v-else-if="loading" role="status">正在读取已记录的事件…</p>
-    <template v-else>
-      <p v-if="incomplete || !count" role="status" class="replay-problem">部分历史未记录或当前已不可读。</p>
+    <div v-else class="replay-body">
       <div class="replay-controls" aria-label="回放控制">
         <button type="button" aria-label="上一步" :disabled="!index" @click="step(index - 1)"><SkipBack /></button>
         <button type="button" :disabled="!count" :aria-label="playing ? '暂停' : '播放'" @click="toggle"><Pause v-if="playing" /><Play v-else /></button>
@@ -194,20 +193,23 @@ onBeforeUnmount(() => {
         <label>速度 <select v-model.number="speed" aria-label="回放速度" @change="schedule">
           <option :value="0.5">0.5×</option><option :value="1">1×</option><option :value="2">2×</option><option :value="4">4×</option>
         </select></label>
-        <label><input v-model="skip" type="checkbox" @change="schedule" />跳过长等待</label>
-        <label><input v-model="candidates" type="checkbox" />显示候选</label>
+        <div class="replay-options">
+          <label><input v-model="skip" type="checkbox" @change="schedule" />跳过长等待</label>
+          <label><input v-model="candidates" type="checkbox" />显示候选</label>
+        </div>
       </div>
       <div class="replay-progress">
         <label for="replay-position">时间线</label>
         <input id="replay-position" type="range" min="0" :max="count" :value="index" :disabled="!count" @input="drag" />
-        <output for="replay-position">{{ index }} / {{ count }}</output>
+        <output for="replay-position" :style="{ minWidth: (String(count).length * 2 + 3) + 'ch' }">{{ index }} / {{ count }}</output>
       </div>
-      <p v-if="current" class="replay-position" data-testid="replay-event">
-        {{ labels[current.kind] || current.kind }}<span v-if="current.tool"> · {{ current.tool }}</span> · {{ date.format(new Date(current.at)) }}
-      </p>
-      <p v-else>第一条事件之前</p>
       <div class="replay-frame" :aria-busy="seeking" data-testid="replay-frame" :data-at="frame?.at">
-        <p v-if="seeking" role="status">正在读取此时点…</p>
+        <p v-if="incomplete || !count" role="status" class="replay-problem">部分历史未记录或当前已不可读。</p>
+        <p v-if="current" class="replay-position" data-testid="replay-event">
+          {{ labels[current.kind] || current.kind }}<span v-if="current.tool"> · {{ current.tool }}</span> · {{ date.format(new Date(current.at)) }}
+        </p>
+        <p v-else>第一条事件之前</p>
+        <p v-if="seeking" role="status">{{ index ? '正在读取第 ' + index + ' 条事件…' : '正在读取起始画面…' }}</p>
         <template v-else-if="frame">
           <article v-for="item in frame.attempts" :key="`${item.task_id}:${item.attempt_no}`">
             <header><strong>{{ item.name }}</strong><span>修订 {{ item.revision_no }} · 尝试 {{ item.attempt_no }} · {{ states[item.state] }}</span></header>
@@ -239,24 +241,35 @@ onBeforeUnmount(() => {
           </section>
         </template>
       </div>
-    </template>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.replay { width: min(100%, 60rem); margin: 0 auto; padding: 1rem; display: grid; gap: 1rem; }
-.replay-header { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem; }
-.replay-header a { display: inline-flex; align-items: center; gap: .35rem; }
-.replay-header h2, .replay-products h3 { margin: 0; }
+.replay-header { grid-area: 1 / 2; display: flex; align-items: center; justify-content: end; flex-wrap: wrap; gap: 1rem; padding-block: .75rem; }
+.replay-header a { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.5rem; padding-inline: .75rem; color: var(--accent); background: #eaf5f2; border-radius: 10px; text-decoration: none; white-space: nowrap; }
+.replay-header a:hover, .replay-controls button:enabled:hover { background: #dcefe8; }
+.replay-header a:focus-visible, .replay input:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.replay-header h2 { margin: 0; font-size: 1.25rem; }
 .replay-header svg, .replay-controls svg { width: 1.1rem; height: 1.1rem; }
-.replay-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
-.replay-controls label { display: inline-flex; align-items: center; gap: .3rem; }
-.replay-controls button { display: inline-grid; place-items: center; min-width: 2.5rem; min-height: 2.5rem; }
+.replay > :not(.replay-header) { grid-area: 2 / 1 / -1 / -1; border-top: 1px solid var(--border); padding-block: 1rem; overflow: auto; }
+.replay-body { display: grid; grid-template-rows: auto auto minmax(5rem, 1fr); gap: .75rem; }
+.replay label { margin: 0; }
+.replay input { height: auto; padding: 0; margin: 0; accent-color: var(--accent); }
+.replay-controls, .replay-options { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+.replay-controls label { display: inline-flex; align-items: center; gap: .3rem; min-height: 2rem; }
+.replay-controls select { padding: .3rem; color: inherit; border-radius: .4rem; border: 1px solid var(--border); }
+.replay-controls button { min-width: 2.5rem; min-height: 2.5rem; color: var(--accent); background: #eaf5f2; }
 .replay-progress { display: grid; grid-template-columns: auto minmax(4rem, 1fr) auto; gap: .75rem; align-items: center; }
-.replay-position, .replay-problem { margin: 0; }
-.replay-frame { display: grid; gap: .75rem; min-height: 5rem; }
+.replay-progress input { height: 2rem; width: 100%; }
+.replay-progress output { font-variant-numeric: tabular-nums; text-align: right; }
+.replay-frame { display: grid; gap: .75rem; align-content: start; overflow: auto; overflow-wrap: anywhere; }
 .replay-frame article { padding: .8rem 1rem; border: 1px solid var(--line, #cbd5d1); border-radius: .6rem; overflow-wrap: anywhere; }
 .replay-frame article header { display: flex; flex-wrap: wrap; gap: .65rem; }
 .replay-frame article p, pre { white-space: pre-wrap; }
-.replay-products { display: grid; gap: .5rem; }
+.replay-frame .replay-products { display: grid; gap: .5rem; height: auto; }
+.replay-products h3 { margin: 0; }
+@media (max-width: 40rem) {
+  .replay-header { grid-column: 1 / -1; justify-content: space-between; }
+}
 </style>

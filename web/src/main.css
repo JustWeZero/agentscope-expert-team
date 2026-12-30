@@ -23,6 +23,12 @@ button {
 }
 button:disabled { opacity: .68; cursor: wait; }
 button:focus-visible { outline: 3px solid #149883; outline-offset: 3px; }
+.action-dialog button:where(:enabled:hover) { color: var(--accent); background: #eaf5f2; }
+.action-dialog button.solid { color: white; background: var(--accent); }
+.action-dialog button.solid:enabled:hover { background: #005c50; }
+.action-dialog button.solid:disabled { background: #5e7370; opacity: 1; cursor: not-allowed; }
+.action-dialog button.danger { color: #a3402d; }
+.action-dialog button.danger:enabled:hover { background: #fff2ef; }
 .lucide { width: 19px; height: 19px; stroke-width: 1.8; flex-shrink: 0; }
 
 .shell {
@@ -64,6 +70,34 @@ button:focus-visible { outline: 3px solid #149883; outline-offset: 3px; }
   border-left: 1px solid #ffffff55;
   padding-left: 15px;
   margin-left: 3px;
+}
+.shell.signed.replay-page {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  padding-inline: max(1rem, (100% - 58rem) / 2);
+}
+.signed.replay-page .brand {
+  grid-area: 1 / 1;
+  position: static;
+  display: flex;
+  width: auto;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.signed.replay-page :is(main, main > section, .replay) {
+  display: grid;
+  grid-area: 1 / 1 / -1 / -1;
+  grid-template: subgrid / subgrid;
+  place-items: stretch;
+}
+@media (max-width: 40rem) {
+  .shell.signed.replay-page { grid-template-rows: auto auto minmax(0, 1fr); }
+  .signed.replay-page .brand { grid-column: 1 / -1; padding-top: .5rem; }
+  .shell.signed.replay-page main { grid-row-start: 2; }
 }
 main { display: grid; place-items: center; min-width: 0; padding: 56px 40px; }
 section { width: 100%; max-width: 396px; min-width: 0; }

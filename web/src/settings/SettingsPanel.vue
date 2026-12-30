@@ -116,7 +116,7 @@ defineExpose({ open })
     <Settings2 aria-hidden="true" />个人设置
   </button>
   <Teleport to="body">
-    <dialog ref="dialog" aria-labelledby="settings-title" @cancel="pending && $event.preventDefault()"
+    <dialog ref="dialog" class="action-dialog" aria-labelledby="settings-title" @cancel="pending && $event.preventDefault()"
       @close="settings = editor = unsaved = null">
       <header>
         <h2 id="settings-title">
@@ -174,7 +174,7 @@ defineExpose({ open })
               <button :disabled="pending" :aria-label="'编辑' + item.name" title="编辑" @click="edit(item)">
                 <Pencil aria-hidden="true" />
               </button>
-              <button :disabled="pending" :aria-label="'删除' + item.name" title="删除" @click="remove(item)">
+              <button class="danger" :disabled="pending" :aria-label="'删除' + item.name" title="删除" @click="remove(item)">
                 <Trash2 aria-hidden="true" />
               </button>
             </template>
@@ -200,10 +200,8 @@ header, footer, nav, li { display: flex; align-items: center; gap: 6px; }
 header { justify-content: space-between; }
 h2 { margin: 0; font-size: 21px; }
 dialog button { flex: none; padding: 8px 10px; font-size: 14px; min-height: 36px; gap: 4px; }
-dialog button:hover:enabled, button[aria-pressed=true] { color: var(--accent); background: #eaf5f2; }
-button[aria-pressed=true] { font-weight: 600; }
-dialog button.solid { background: var(--accent); color: white; padding: 9px 16px; }
-dialog button.solid:hover:enabled { background: #005c50; }
+button[aria-pressed=true] { color: var(--accent); background: #eaf5f2; font-weight: 600; }
+dialog button.solid { padding: 9px 16px; }
 .saved, .hint, .prompt p { font-size: 14px; line-height: 1.6; margin-top: 12px; }
 .saved, .add, .recover { color: var(--accent); }
 .recover { margin-top: 8px; background: #eaf5f2; }
