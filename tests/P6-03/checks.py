@@ -2,12 +2,10 @@
 
 import io
 import os
-import shutil
 import subprocess
 import sys
 import tarfile
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, contextmanager
 from datetime import timedelta
 from pathlib import Path
 from statistics import median
@@ -18,28 +16,6 @@ from unittest.mock import patch
 from cli import command
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT), str(ROOT / "tests/P3-06"), str(ROOT / "tests/e2e/p2")]
-from authority import MESSAGE, plan, run
-from bindings import publish_model as lab_publish
-from decisions import create, drive, emit, lab, members, request, submit, supervisor
-from fixtures import pending
-from scopes import API, once, publish, target, write
-
-sys.path.insert(0, str(ROOT / "tests/P2-13/server"))
-from performance import reported, totals
-
-from app.scheduler import queue
-from app.storage import migrate, scoped
-
-
-@contextmanager
-def source_release():
-    with ExitStack() as stack, TemporaryDirectory() as tmp:
-        for path in sorted(migrate.MIGRATIONS.glob("*.sql"))[:89]:
-            shutil.copyfile(path, Path(tmp) / path.name)
-        with patch.object(migrate, "MIGRATIONS", Path(tmp)):
-            state = stack.enter_context(members())
-        yield state
 
 
 def timings(name, samples):
@@ -221,7 +197,7 @@ def seed(state):
     return personal, shared, drain, complete
 
 
-def exercise(state):
+def exercise(state, source):
     db = state.admin
     personal, shared, drain, complete = seed(state)
     workspace = state.public
@@ -244,17 +220,11 @@ def exercise(state):
         assert old["tables"][name][0] > 0, name
     assert command(*apply, expect=1)[1][0]["error"] == "schema_upgrade_required"
     assert command("inventory")[1] == [old]
-    with TemporaryDirectory() as tmp:
-        archive = subprocess.check_output(
-            ["git", "archive", "da361aa", "app/storage", "db/migrations"], cwd=ROOT
-        )
-        with tarfile.open(fileobj=io.BytesIO(archive)) as files:
-            files.extractall(tmp, filter="data")
-        baseline(db, 89, tmp)
+    baseline(db, 89, source)
     elapsed, output = command(module="app.storage.migrate")
-    assert "0090_workspace_upgrade.sql" in output
+    assert "0090_workspace_upgrade.sql" in output and "0091_model_disclosure.sql" in output
     emit("X50-schema", upgrade_ms=elapsed, schema=old["schema"], missing=old["missing"])
-    baseline(db, 90)
+    baseline(db, 91)
     with patch.dict(os.environ, TASK_ADMISSION_OPEN="1"):
         assert command(*apply, expect=1)[1][0]["error"] == "drain_required"
     db.execute("UPDATE executor SET v=2")
@@ -361,12 +331,29 @@ def exercise(state):
     emit("X50-completed-rollback", retained=True)
 
 
-def main():
+if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("assertions required")
-    with source_release() as state:
-        exercise(state)
+    # The source service needs its own grants and queries before schema 0091 exists.
+    with TemporaryDirectory() as tmp:
+        archive = subprocess.check_output(
+            ["git", "archive", "da361aa", "app", "contracts", "db", "deploy/runner", "tests/*.py"], cwd=ROOT
+        )
+        with tarfile.open(fileobj=io.BytesIO(archive)) as files:
+            files.extractall(tmp, filter="data")
+        source = Path(tmp)
+        sys.path[:0] = [tmp, str(source / "tests/P3-06"), str(source / "tests/e2e/p2")]
+        from authority import MESSAGE, plan, run
+        from bindings import publish_model as lab_publish
+        from decisions import create, drive, emit, lab, members, request, submit, supervisor
+        from fixtures import pending
+        from scopes import API, once, publish, target, write
 
+        sys.path.insert(0, str(source / "tests/P2-13/server"))
+        from performance import reported, totals
 
-if __name__ == "__main__":
-    main()
+        from app.scheduler import queue
+        from app.storage import scoped
+
+        with members() as state:
+            exercise(state, source)

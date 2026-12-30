@@ -67,10 +67,10 @@ export function useFiles(props, emit, dialog) {
     items.value = (await props.request(url)).items
   }
 
-  function open() {
+  function open(item) {
     currentOnly.value = !!props.root
     dialog.value.showModal()
-    action(list)
+    action(item ? () => read(item, item.version) : list)
   }
 
   function refresh(filter = currentOnly.value) {
@@ -167,6 +167,7 @@ export function useFiles(props, emit, dialog) {
     if (!allowed()) return
     if (editor.value && file.value) return action(() => read(file.value, selected.value))
     reset()
+    action(list)
     error.value = notice.value = ''
   }
 

@@ -16,7 +16,7 @@ def subset(data, *keys):
     return {k: data[k] for k in keys}
 
 
-def prepare(state, root, *, attach=False):
+def prepare(state, root, *, attach=False, strip_file=False):
     user = state.user
     path = f"tasks/{root}"
     goal = request(user, path + "/goal")
@@ -25,6 +25,9 @@ def prepare(state, root, *, attach=False):
     pin = subset(item, "task_id", "attempt_no", "artifact_id", "version")
     pin["files"] = [subset(f, "file_id", "version") for f in item["files"]]
     assert len(pin["files"]) == 1
+    if strip_file:
+        pin["files"] = []
+    pins = dict(source_root_id=root, source_revision_no=goal["revision_no"], sources=[pin])
     selection = subset(state.team, "version", "resource_id")
     if attach:
         draft = write(
@@ -46,14 +49,11 @@ def prepare(state, root, *, attach=False):
     approval = request(
         user,
         "chat/preview",
-        selection | {"mode": "supervisor", "instance": {"mode": "new"}},
+        selection | {"mode": "supervisor", "instance": {"mode": "new"}, "source": pins},
     )
-    return path + "/reopen", selection | {
+    return path + "/reopen", selection | pins | {
         "command": "reopen",
-        "source_root_id": root,
-        "source_revision_no": goal["revision_no"],
         "message": "补齐甲仓文件" if attach else EXTRA,
-        "sources": [pin],
         "fingerprint": approval["fingerprint"],
     }
 
@@ -166,9 +166,7 @@ def replay(state):
 
 
 def missing(state, old, *, strip_file):
-    path, body = prepare(state, old)
-    if strip_file:
-        body["sources"][0]["files"] = []
+    path, body = prepare(state, old, strip_file=strip_file)
     new = write(state.user, path, body)["root_id"]
     assign(state, new, "甲")
     issue = feedback(state, new)

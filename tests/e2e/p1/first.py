@@ -124,10 +124,14 @@ def exercise(name, service, live):
         assert not request(admin, "conversations")["experts"]
 
         def submit(binding):
+            selection = dict(binding, mode="chat")
+            review = request(guest, "chat/preview", selection)
+            assert review["model_services"] and "message" in review["external_fields"]
             return request(
                 guest,
                 "tasks",
-                dict(binding, command="submit", message="只回答整数。三加四等于几？"),
+                dict(selection, command="submit", message="只回答整数。三加四等于几？",
+                     fingerprint=review["fingerprint"]),
                 key=uuid4().hex,
             )
 
@@ -162,7 +166,7 @@ def exercise(name, service, live):
         )
 
         cancel_path = "tasks/" + submit(target)["root_id"]
-        (action,) = request(fresh, cancel_path)["allowed_actions"]
+        (action,) = [a for a in request(fresh, cancel_path)["allowed_actions"] if a["command"] == "cancel"]
         key = uuid4().hex
         cancelled = request(fresh, cancel_path + "/cancel", action, key=key)
         assert request(guest, cancel_path + "/cancel", action, key=key) == cancelled

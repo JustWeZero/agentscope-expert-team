@@ -152,7 +152,7 @@ def run():
         expected = command("inventory")[1][0]["tables"]
         for phase in ("source", "apply", "rollback"):
             if phase == "apply":
-                assert migrate.migrate(db) == ["0090_workspace_upgrade.sql"]
+                assert migrate.migrate(db) == ["0090_workspace_upgrade.sql", "0091_model_disclosure.sql"]
             if phase != "source":
                 command(phase, "--workspace", 1)
             assert command("inventory")[1][0]["tables"] == expected

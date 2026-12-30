@@ -13,10 +13,10 @@ from app.gateway import Turn
 previous = runpy.run_path(str(TESTS / "P1-23/server/fixtures.py"))
 
 
-def partial(turn, state):
+def partial(turn, state, *, root_state=None):
     # Stand in only for P3-10's terminal classification. The answer and
     # native calculation are still sealed by the real runner and its lease.
-    assert state == "done"
+    assert state == "done" and root_state is None
     turn.db.execute(
         """UPDATE task SET state='done',holder=NULL,claimed_at=NULL,due=NULL
                      WHERE scope_id=%s AND task_id=%s AND attempt_no=%s""",
@@ -43,17 +43,15 @@ def chosen(user, expert, first, *, extra=None):
         "conversation_id": first["conversation_id"],
         **(extra or {}),
     }
+    pins = dict(source_root_id=original, source_revision_no=1, sources=[ref])
     approval = expect(
         user.post(
             f"{BASE}/chat/preview",
-            json=data | {"mode": "chat", "instance": {"mode": "new"}},
+            json=data | {"mode": "chat", "instance": {"mode": "new"}, "source": pins},
         )
     )
-    return data | {
+    return data | pins | {
         "command": "reopen",
-        "source_root_id": original,
-        "source_revision_no": 1,
-        "sources": [ref],
         "message": "补充核对",
         "fingerprint": approval["fingerprint"],
     }
@@ -115,6 +113,16 @@ def main():
                 201,
             )
             expect(outsider.post(path, json=body, headers=key()), 404, "not_found")
+            preview = {k: body[k] for k in ("resource_id", "version", "conversation_id")}
+            pins = {k: body[k] for k in ("source_root_id", "source_revision_no", "sources")}
+            expect(
+                outsider.post(
+                    f"{BASE}/chat/preview",
+                    json=preview | {"mode": "chat", "instance": {"mode": "new"}, "source": pins},
+                ),
+                404,
+                "not_found",
+            )
         assert owner.execute("SELECT count(*) FROM root_task").fetchone()[0] == 3
         assert user.get(f"{BASE}/files/{new}/{old}/1/preview").status_code == 404
         file_path = f"{BASE}/files/{source}/{old}"

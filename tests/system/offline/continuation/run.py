@@ -85,7 +85,8 @@ def capture(db, store, container):
                 "postgres",
             ]
         )
-    assert data["schema"] == 90 and data["tables"]["checkpoint"][0] == 2
+    assert data["schema"] == len(list((ROOT / "db/migrations").glob("*.sql")))
+    assert data["tables"]["checkpoint"][0] == 2
     objects = {}
     for page in store.client.get_paginator("list_objects_v2").paginate(
         Bucket=store.bucket

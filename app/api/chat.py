@@ -4,11 +4,11 @@ from contextlib import contextmanager
 
 from fastapi import APIRouter, Request
 
-from app import conversations
+from app import conversations, goals
 from app.conversations import files
 from app.identity import Rejected
 from app.storage import scoped
-from contracts.tasks import Selection
+from contracts.tasks import Preview
 
 
 @contextmanager
@@ -42,14 +42,21 @@ def routes(connect, current_identity):
             }
 
     @router.post("/preview")
-    def preview(request: Request, body: Selection):
+    def preview(request: Request, body: Preview):
         user = member(request)
         with (
             connect("TASK_DATABASE_URL") as db,
             scoped(db, user.scope),
             identity(connect, user) as auth,
         ):
-            result = conversations.preview(db, auth, user, body)
+            source = None
+            if body.source:
+                mode, source, _ = goals.review_source(
+                    db, user.scope.scope_id, body.conversation_id, body.source
+                )
+                if body.mode != mode or not body.instance or body.instance.mode != "new":
+                    raise goals.changed()
+            result = conversations.preview(db, auth, user, body, source=source)
             may_write = result["writable"] or any(
                 "MCP · " in target for target in result["permissions"]["external_targets"]
             )

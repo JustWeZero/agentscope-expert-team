@@ -168,7 +168,9 @@ def _execute(
                         409, "admission_closed", "任务准入已关闭，请联系部署方。"
                     )
                 if authorize is not None:
-                    authorize()
+                    pinned_instance = authorize()
+                    if pinned_instance is not None:
+                        body = body.model_copy(update={"instance": pinned_instance})
                 elif (
                     body.mode
                     or body.attachments

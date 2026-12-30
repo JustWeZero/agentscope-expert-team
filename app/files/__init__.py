@@ -10,6 +10,7 @@ from pydantic import Field, field_validator
 from app.checkpoints import Blocked
 from app.conversations import files as storage
 from app.identity import Rejected
+from app.models.disclosure import UNKNOWN, service_name
 from contracts.tasks import Version, Wire
 
 TEXT = ("text/plain", "text/markdown")
@@ -131,7 +132,14 @@ def history(db, key):
                                                 ELSE t.author::text END
                             FROM work_recipients x JOIN authors t USING(scope_id,root_id,task_id)
                             WHERE (x.scope_id,x.root_id,x.file_id,x.version)=
-                               (v.scope_id,v.root_id,v.file_id,v.version) ORDER BY 1) AS recipients
+                               (v.scope_id,v.root_id,v.file_id,v.version) ORDER BY 1) AS recipients,
+                      ARRAY(SELECT DISTINCT jsonb_build_array(d.model_service,d.provider,d.model)
+                            FROM work_recipients x JOIN authors a USING(scope_id,root_id,task_id)
+                            JOIN task t USING(scope_id,root_id,task_id)
+                            LEFT JOIN model_disclosure d ON (d.scope_id,d.resource_id,d.version)=
+                               (t.scope_id,t.resource_id,t.version)
+                            WHERE x.recipient='model' AND (x.scope_id,x.root_id,x.file_id,x.version)=
+                               (v.scope_id,v.root_id,v.file_id,v.version)) AS model_services
                FROM work_version v LEFT JOIN authors a ON
                    (a.scope_id,a.root_id,a.task_id)=(v.scope_id,v.root_id,v.writer_task)
                WHERE (v.scope_id,v.root_id,v.file_id)=(%s,%s,%s)
@@ -139,6 +147,11 @@ def history(db, key):
                ORDER BY v.version DESC""",
             (sid, rid, *key),
         ).fetchall()
+    for edition in item["versions"]:
+        edition["model_services"] = sorted({
+            label or service_name(provider, model) or UNKNOWN
+            for label, provider, model in edition["model_services"]
+        })
     return item
 
 

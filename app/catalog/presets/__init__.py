@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from uuid import UUID, uuid4
 
-from app.models.broker import Broker, Connection
+from app.models.broker import PATHS, Broker, Connection
 from app.storage import Scope, scoped
 from contracts.models import Blocked
 from contracts.tasks import ExecutionMessage
@@ -108,6 +108,19 @@ def publish(
                 expert.binding_ref,
             ),
         )
+        if route.mode == "live" and db.execute(
+            "SELECT to_regclass('public.deployment_model_service') IS NOT NULL"
+        ).fetchone()[0]:
+            from app.models.disclosure import service_name
+
+            label = service_name(
+                route.provider, route.model, base=route.endpoint.removesuffix(PATHS[route.protocol])
+            )
+            if label:
+                db.execute(
+                    "INSERT INTO deployment_model_service VALUES (%s,%s,%s,%s)",
+                    (sid, model, model_version, label),
+                )
         db.execute(
             """INSERT INTO model_binding(scope_id,resource_id,version,binding_ref,model_id,model_version,mode,context_limit)
            VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",

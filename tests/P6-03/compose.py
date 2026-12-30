@@ -19,7 +19,8 @@ import startup
 
 
 def check():
-    assert startup.launch()["migrations"] == 90
+    schema = startup.launch()["migrations"]
+    assert schema == len(list((ROOT / "db/migrations").glob("*.sql")))
     setup = {
         "email": "upgrade@example.test",
         "password": "Local7" + secrets.token_hex(16),
@@ -101,7 +102,7 @@ def check():
                 "case": "X50-compose",
                 "image": startup.TAG,
                 "arch": startup.ARCH,
-                "schema": 90,
+                "schema": schema,
                 "drain_ms": elapsed,
                 "median_ms": median(elapsed),
                 "duplicate_changes": 0,

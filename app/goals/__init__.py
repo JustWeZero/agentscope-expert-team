@@ -115,15 +115,21 @@ def detail(db, sid, root):
     }
 
 
-def _pins(db, sid, body):
+def review_source(db, sid, conversation_id, body, *, lock=False):
     root = int(body.source_root_id)
+    cid, revision, state, mode = source(db, sid, root, lock=lock)
+    if (str(cid), revision) != (conversation_id, body.source_revision_no) or mode == "once":
+        raise changed()
+    if state not in ("done", "partial", "failed", "cancelled"):
+        raise Rejected(
+            409, "goal_active", "目标尚未结束，可补充信息、修改目标或发送独立消息。"
+        )
     if not valid(db, sid, root):
         raise changed()
+    reviewed = dict(source_root_id=str(root), source_revision_no=revision, sources=[])
     if not body.sources:
-        return []
-    available = {
-        a["artifact_id"]: a for a in eligible(db, sid, root, body.source_revision_no)
-    }
+        return mode, reviewed, []
+    available = {a["artifact_id"]: a for a in eligible(db, sid, root, revision)}
     rows = []
     for ref in body.sources:
         item = available.get(ref.artifact_id)
@@ -133,31 +139,26 @@ def _pins(db, sid, body):
             ref.version,
         ):
             raise changed()
-        files_seen = {(x["file_id"], x["version"]) for x in item["files"]}
+        files_seen = {(x["file_id"], x["version"]): x["name"] for x in item["files"]}
+        result = dict(ref.model_dump(), producer=item["producer"], tool=item["tool"])
+        reviewed["sources"].append(result)
         pin = (int(ref.task_id), ref.attempt_no, int(ref.artifact_id), ref.version)
         rows.append((*pin, None, None))
-        for f in ref.files:
-            if (f.file_id, f.version) not in files_seen:
+        for f in result["files"]:
+            key = f["file_id"], f["version"]
+            if key not in files_seen:
                 raise changed()
-            rows.append((*pin, int(f.file_id), f.version))
-    return rows
+            f["name"] = files_seen[key]
+            rows.append((*pin, int(f["file_id"]), f["version"]))
+    return mode, reviewed, rows
 
 
 def create(db, sid, body, digest, authorize):
     from app.tasks.commands import _create
 
     root = int(body.source_root_id)
-    cid, revision, state, mode = source(db, sid, root, lock=True)
-    if (str(cid), revision) != (
-        body.conversation_id,
-        body.source_revision_no,
-    ) or mode == "once":
-        raise changed()
-    if state not in ("done", "partial", "failed", "cancelled"):
-        raise Rejected(
-            409, "goal_active", "目标尚未结束，可补充信息、修改目标或发送独立消息。"
-        )
-    rows = _pins(db, sid, body)
+    cid, revision = int(body.conversation_id), body.source_revision_no
+    mode, reviewed, rows = review_source(db, sid, body.conversation_id, body, lock=True)
     options = body.model_dump(
         include={
             "message",
@@ -177,7 +178,7 @@ def create(db, sid, body, digest, authorize):
     selection = Submit(
         **options, command="submit", mode=mode, instance=InstanceSelection(mode="new")
     )
-    images = authorize(selection)
+    images = authorize(selection, reviewed)
     target, _ = _create(db, sid, selection, digest)
     if body.attachments:
         files.bind(db, sid, selection, target)

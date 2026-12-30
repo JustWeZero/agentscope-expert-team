@@ -52,9 +52,9 @@ def main():
 
         db.execute("CREATE DATABASE sample89")
         check(89, True)
-        db.execute("CREATE DATABASE sample90 TEMPLATE sample89")
-        check(90, True)
-        samples = {89: [], 90: []}
+        db.execute("CREATE DATABASE sample91 TEMPLATE sample89")
+        check(91, True)
+        samples = {89: [], 91: []}
         for _ in range(7):
             for version, times in samples.items():
                 times.append(check(version))

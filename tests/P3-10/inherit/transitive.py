@@ -49,14 +49,12 @@ def exercise(state):
     (item,) = [x for x in goal["items"] if x["task_id"] == downstream.task_id]
     ref = {k: item[k] for k in ("artifact_id", "version", "task_id", "attempt_no")}
     options = target | {"conversation_id": goal["conversation_id"]}
-    preview = request(user, "chat/preview", options | {"instance": {"mode": "new"}})
+    pins = dict(source_root_id=root, source_revision_no=1, sources=[ref])
+    preview = request(user, "chat/preview", options | {"instance": {"mode": "new"}, "source": pins})
     options.pop("mode")
-    payload = options | {
+    payload = options | pins | {
         "command": "reopen",
-        "source_root_id": root,
-        "source_revision_no": 1,
         "message": "按乙的核对答复另开",
-        "sources": [ref],
         "fingerprint": preview["fingerprint"],
     }
     new = write(user, f"tasks/{root}/reopen", payload)["root_id"]

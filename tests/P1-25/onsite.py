@@ -135,10 +135,14 @@ def exercise(name, service, live):
         bindings = []
 
         def submit(user, binding):
+            selection = dict(binding, mode="chat")
+            review = request(user, "chat/preview", selection)
+            assert review["model_services"] and "message" in review["external_fields"]
             item = request(
                 user,
                 "tasks",
-                dict(binding, command="submit", message="只回答整数。三加四等于几？"),
+                dict(selection, command="submit", message="只回答整数。三加四等于几？",
+                     fingerprint=review["fingerprint"]),
                 headers={"Idempotency-Key": uuid4().hex},
             )
             return item["root_id"]

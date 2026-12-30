@@ -653,7 +653,7 @@ def submit(body: tasks.Submit, key: CommandKey, request: Request) -> tasks.Recei
 
             user = request.state.identity
             with chat.identity(connect, user) as auth:
-                check(db, auth, user, body)
+                return check(db, auth, user, body)
 
         return commands.submit(
             db, s, body, key, accepting(db), authorize=authorize

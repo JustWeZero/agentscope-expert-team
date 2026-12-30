@@ -185,15 +185,31 @@ class Source(Attempt):
     files: list[FileRef] = Field(default_factory=list, max_length=8)
 
 
-class Reopen(Wire):
-    command: Literal["reopen"]
-    conversation_id: Id
+class GoalSource(Wire):
     source_root_id: Id
     source_revision_no: Version
+    sources: list[Source] = Field(max_length=8)
+
+    @model_validator(mode="after")
+    def unique_sources(self) -> Self:
+        files = [(f.file_id, f.version) for s in self.sources for f in s.files]
+        if len(files) > 8 or len(files) != len(set(files)):
+            raise ValueError("duplicate or excessive file input")
+        if len(self.sources) != len({s.artifact_id for s in self.sources}):
+            raise ValueError("duplicate artifact")
+        return self
+
+
+class Preview(Selection):
+    source: GoalSource | None = None
+
+
+class Reopen(GoalSource):
+    command: Literal["reopen"]
+    conversation_id: Id
     resource_id: Id
     version: Version
     message: Message
-    sources: list[Source] = Field(max_length=8)
     draft_id: Id | None = None
     attachments: list[FileRef] = Field(default_factory=list, max_length=8)
     fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
@@ -202,11 +218,6 @@ class Reopen(Wire):
 
     @model_validator(mode="after")
     def unique_inputs(self) -> Self:
-        files = [(f.file_id, f.version) for s in self.sources for f in s.files]
-        if len(files) > 8 or len(files) != len(set(files)):
-            raise ValueError("duplicate or excessive file input")
-        if len(self.sources) != len({s.artifact_id for s in self.sources}):
-            raise ValueError("duplicate artifact")
         if bool(self.attachments) != bool(self.draft_id) or len(
             self.attachments
         ) != len({a.file_id for a in self.attachments}):
@@ -338,6 +349,7 @@ class DeliveryRef(ResultRef):
 
 
 class HistoryTurn(Wire):
+    attachments: list[DeliveredFile] = Field(default_factory=list)
     failed: bool = False
     partial: bool = False
     unmet_requirements: list[Requirement] = Field(default_factory=list)
@@ -401,6 +413,8 @@ class TeamBudgetState(Wire):
 
 
 class Snapshot(HistoryTurn):
+    turn_number: int = Field(default=1, ge=1)
+    later_turns: int = Field(default=0, ge=0)
     mode: EntryMode = "chat"
     context: ContextUsage | None = None
     conversation_id: Id

@@ -9,10 +9,11 @@ const emit = defineEmits(['expired'])
 const dialog = ref()
 const { busy, error, notice, currentOnly, file, selected, preview, editor, needle, search, isText,
   version, length, open, close, refresh, select, create, edit, save, download, remove, back } = useFiles(props, emit, dialog)
+defineExpose({ open })
 </script>
 
 <template>
-  <button class="space" :disabled="disabled" @click="open"><FolderOpen />工作文件</button>
+  <button class="space" :disabled="disabled" @click="open()"><FolderOpen />工作文件</button>
   <Teleport to="body">
     <dialog ref="dialog" class="agent-center work-files" aria-labelledby="work-title" @cancel.prevent="close">
       <header class="agent-heading">
@@ -70,7 +71,8 @@ const { busy, error, notice, currentOnly, file, selected, preview, editor, needl
             </template>
           </div>
           <p>{{ version.author }} · {{ stamp(version.created_at) }} · {{ size(version.size_bytes) }} · {{ file.mime }}</p>
-          <p>接收方　{{ version.recipients.join('、') || '无外发记录' }}</p>
+          <p v-for="service of version.model_services" :key="service">{{ service }}</p>
+          <p>接收方　{{ version.recipients.join('、') || (version.model_services?.length ? version.model_services.join('、') : '无外发记录') }}</p>
           <template v-if="preview">
             <p v-if="preview.truncated">仅预览前 64 KiB。下载可查看完整文件。</p>
             <pre aria-label="文件预览">{{ preview.text || '（空文件）' }}</pre>

@@ -72,6 +72,7 @@ GRANT SELECT ON preset_items,preset_dependencies,preset_grants,distributable TO 
 GRANT EXECUTE ON FUNCTION received_items() TO aet_identity;
 GRANT EXECUTE ON FUNCTION bound_image_target(bigint,bigint,integer) TO aet_identity;
 GRANT SELECT ON chat_target TO aet_identity;
+GRANT SELECT ON model_disclosure TO aet_identity;
 GRANT EXECUTE ON FUNCTION received_status() TO aet_identity;
 GRANT USAGE ON SEQUENCE agent_draft_agent_id_seq, capability_package_package_id_seq TO aet_identity;
 GRANT SELECT,INSERT,UPDATE(revision,name,is_default) ON space_agent TO aet_identity;

@@ -2,6 +2,7 @@
 
 from app.catalog import agents
 from app.gateway.mcp.transport import MCPUnavailable, registered
+from app.models.disclosure import UNKNOWN, service_name
 from app.models.network import targets
 from app.sandbox import variables
 from app.skills.packages import Manifest
@@ -42,14 +43,17 @@ _BUILTINS = {
 
 def _presets(db):
     return db.execute(
-        """SELECT agent_id,agent_version,name,model_id,model_version,context_limit,mode
-           FROM available_presets() ORDER BY agent_id,agent_version DESC"""
+        """SELECT p.agent_id,p.agent_version,p.name,p.model_id,p.model_version,p.context_limit,p.mode,d.model_service
+           FROM available_presets() p LEFT JOIN model_disclosure d
+             ON (d.resource_id,d.version)=(p.agent_id,p.agent_version)
+           ORDER BY p.agent_id,p.agent_version DESC"""
     ).fetchall()
 
 
 def _distributed(db):
     return db.execute(
-        """SELECT resource_id,version,name,kind,builtins FROM preset_items
+        """SELECT resource_id,version,name,kind,builtins,d.provider
+           FROM preset_items LEFT JOIN model_disclosure d USING(resource_id,version)
            ORDER BY resource_id,version DESC"""
     )
 
@@ -77,7 +81,7 @@ def list_published(db, user):
             can_edit=False,
             version=version,
         )
-        for agent, version, name, kind, _ in _distributed(db)
+        for agent, version, name, kind, *_ in _distributed(db)
     )
     items.extend(
         AgentItem(
@@ -108,12 +112,12 @@ def list_published(db, user):
 
 
 def _published_candidates(db, user, result):
-    for rid, version, name, kind, builtins in _distributed(db):
+    for rid, version, name, kind, builtins, provider in _distributed(db):
         if kind == "native":
             content = AgentContent(name=name, tools=builtins)
             ref = ResourceRef(origin="preset", id=str(rid), version=version)
             option = agents.candidate_option(ref, name, kind, content, result)
-            option.external_targets.append("预置模型服务")
+            option.external_targets.append(service_name(provider, None) or UNKNOWN)
             if "文本" not in option.modalities:
                 option.modalities.append("文本")
             result.candidates.append(option)
@@ -165,7 +169,7 @@ def _models(db, user):
                 ),
                 label=f"{target.label} · {model}",
                 modalities=["文本"],
-                external_targets=[f"模型服务 · {target.label}"],
+                external_targets=[service_name(provider, model) or UNKNOWN],
             )
 
 
@@ -291,8 +295,8 @@ def list_options(db, user):
         models=list(_models(db, user)), tools=[_builtin(name) for name in SPECS]
     )
     seen = set()
-    for agent, version, name, model, source, limit, mode in _presets(db):
-        service = ["预置模型服务"] if mode == "live" else []
+    for agent, version, name, model, source, limit, mode, label in _presets(db):
+        service = [label or UNKNOWN] if mode == "live" else []
         result.candidates.append(
             Option[ResourceRef](
                 ref=ResourceRef(origin="preset", id=str(agent), version=version),

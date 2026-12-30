@@ -20,14 +20,14 @@ def busy(db, scope_id: int, instance_id: int) -> bool:
     ).fetchone()[0]
 
 
-def select(
+def reusable(
     db,
     scope_id: int,
     conversation: int,
     resource: int,
     version: int,
     selection: InstanceSelection | None,
-) -> int:
+) -> int | None:
     # The conversation lock serializes automatic selection and explicit reuse.
     mode = selection.mode if selection else "auto"
     if mode == "reuse":
@@ -57,6 +57,20 @@ def select(
         ).fetchone()
         if found:
             return found[0]
+    return None
+
+
+def select(
+    db,
+    scope_id: int,
+    conversation: int,
+    resource: int,
+    version: int,
+    selection: InstanceSelection | None,
+) -> int:
+    found = reusable(db, scope_id, conversation, resource, version, selection)
+    if found is not None:
+        return found
     return db.execute(
         """INSERT INTO chat_instance(scope_id,conversation_id,resource_id,version)
            VALUES (%s,%s,%s,%s) RETURNING instance_id""",

@@ -32,10 +32,10 @@ def routes(task_session, connect):
             raise Rejected(409, "source_changed", "请从原任务选择可复用的成果。")
         with task_session(request) as (db, sid):
 
-            def authorize(submission):
+            def authorize(submission, source):
                 user = request.state.identity
                 with identity(connect, user) as auth:
-                    conversations.authorize(db, auth, user, submission)
+                    conversations.authorize(db, auth, user, submission, source=source)
                     return conversations.resolve(auth, user, submission)["images"]
 
             return commands._execute(

@@ -17,6 +17,7 @@ const selected = ref()
 const choices = computed(() => props.items.filter(item => supports(tab.value, item)))
 const visible = computed(() => choices.value.filter(item => item.name.toLowerCase().includes(query.value.trim().toLowerCase())))
 const choice = computed(() => visible.value.find(item => same(item, selected.value)))
+const otherRecipients = computed(() => choice.value.permissions.recipients.filter(name => !choice.value.model_services.includes(name)))
 const primary = computed(() => choices.value.find(item => item.is_default))
 const switching = computed(() => props.ongoing || tab.value !== props.mode || !same(props.target, choice.value))
 
@@ -33,7 +34,7 @@ function open(mode) {
 }
 
 function apply() {
-  if (!choice.value || props.disabled) return
+  if (!choice.value || choice.value.service_unknown || props.disabled) return
   dialog.value.close()
   if (switching.value) emit('choose', choice.value, tab.value)
 }
@@ -72,13 +73,23 @@ function apply() {
         </button>
         <div v-if="choice" class="summary">
           <h3>{{ choice.name }} · {{ version(choice) }}</h3>
-          <Permissions :summary="choice.permissions" />
+          <dl v-if="choice.model_services.length">
+            <dt>接收方</dt><dd><strong>{{ choice.model_services.join('、') }}</strong></dd>
+            <dt>外部工具</dt><dd>{{ choice.external_tools.join('、') || '未启用其他外部工具' }}</dd>
+            <template v-if="otherRecipients.length">
+              <dt>其他接收方</dt><dd>{{ otherRecipients.join('、') }}</dd>
+            </template>
+            <dt>可写对象</dt><dd>{{ choice.permissions.writable_objects.join('、') || '无' }}</dd>
+            <dt>支持模态</dt><dd>{{ choice.permissions.modalities.join('、') }}</dd>
+          </dl>
+          <Permissions v-else :summary="choice.permissions" />
+          <p v-if="choice.service_unknown" role="alert">无法确认接收方，请联系管理员重新发布或选择其他目标。</p>
         </div>
       </div>
       <footer>
         <p v-if="switching && hasFiles">切换后需重新添加附件。</p>
         <p v-else-if="ongoing">将保留输入文字，另开对话。</p>
-        <button type="button" class="confirm" :disabled="!choice || disabled" @click="apply">
+        <button type="button" class="confirm" :disabled="!choice || choice.service_unknown || disabled" @click="apply">
           {{ switching && hasFiles ? '切换并移除附件' : ongoing ? '另开对话' : '确定' }}
         </button>
       </footer>
@@ -100,5 +111,8 @@ function apply() {
 .option span { flex: 1; overflow-wrap: anywhere; }
 .option[aria-pressed=true] { color: var(--accent); background: #e7f5ef; }
 .summary { margin-top: 14px; padding: 16px; border-radius: 12px; background: #f5f8f7; }
+dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; margin: 0; font-size: 13px; line-height: 1.6; }
+dt { color: var(--secondary); }
+dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 400px) { .tabs button { font-size: 13px; } }
 </style>
