@@ -1,6 +1,6 @@
 export const operations = {
   guide: {
-    label: '在途引导', path: 'guides', submit: '提交引导',
+    label: '补充本次要求', path: 'guides', submit: '提交引导',
     description: '补充本次任务的要求。将在下次推理前处理，不会改动已经发出的请求。',
     placeholder: '例如，金额用万元展示',
   },

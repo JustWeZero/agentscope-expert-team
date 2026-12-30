@@ -59,12 +59,12 @@ function apply() {
 
 <template>
   <button class="insert goal-entry" type="button" :disabled="disabled || busy" @click="show">
-    <Files />{{ task.state === 'partial' ? '补件另开' : finished ? '引用成果另开' : '查看目标来源' }}
+    <Files />{{ task.state === 'partial' ? '补件另开' : task.state === 'cancelled' || task.state === 'failed' ? '另开任务' : finished ? '引用成果另开' : '查看目标来源' }}
   </button>
   <Teleport to="body">
     <dialog ref="dialog" class="chat-dialog" aria-labelledby="goal-title" @close="close">
       <header>
-        <h2 id="goal-title">{{ finished ? '选择已有成果' : '目标来源' }}</h2>
+        <h2 id="goal-title">{{ finished ? detail?.items.length ? '选择已有成果' : '另开任务' : '目标来源' }}</h2>
         <button type="button" aria-label="关闭目标来源" @click="dialog.close()"><X /></button>
       </header>
       <p v-if="busy" role="status">正在核对授权和版本…</p>
@@ -83,7 +83,7 @@ function apply() {
         <p v-if="detail.pending" role="status">原目标有 {{ detail.pending }} 项写入待核实。请回到原记录核查，另开后不会重新提交。</p>
         <template v-if="detail.can_reopen">
           <p>将在本对话中新建独立实例。只把选中的固定版本和新材料交给它，原目标保持结束状态。</p>
-          <p v-if="!detail.items.length">没有可复用的成果。仍可添加新材料另开。</p>
+          <p v-if="!detail.items.length">将使用新输入和新附件，不带入原任务内容。</p>
           <div v-for="row in detail.items" :key="row.artifact_id" class="source">
             <label>
               <input type="checkbox" v-model="selected" :value="row.artifact_id" />
@@ -103,7 +103,7 @@ function apply() {
       <footer v-if="detail?.can_reopen">
         <small>{{ artifacts.length }} 份成果 · {{ files.length }} 份文件</small>
         <button type="button" class="confirm" :disabled="disabled || artifacts.length > 8 || files.length > 8"
-          @click="apply">添加到新目标</button>
+          @click="apply">{{ detail.items.length ? '添加到新目标' : '填写新任务' }}</button>
       </footer>
     </dialog>
   </Teleport>

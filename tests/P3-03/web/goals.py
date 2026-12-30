@@ -34,8 +34,9 @@ def send(page, text):
     page.get_by_test_id("message").fill(text)
     with response(page, "POST", "/tasks") as posted:
         page.get_by_test_id("send").click()
+        button(page, "确认发送").click()
     assert posted.value.status == 200, posted.value.text()
-    expect(page.get_by_test_id("question")).to_have_text(text)
+    expect(page.get_by_test_id("question").locator("p")).to_have_text(text)
     return posted.value.json()
 
 
@@ -45,7 +46,7 @@ def exercise(page, url, owner, run, server, emit, out):
     first = send(page, "等待发票明细")
     root = first["root_id"]
     with response(page, "POST", "/guides") as applied:
-        invoke(page, "在途引导", "提交引导", "金额用万元显示").click()
+        invoke(page, "补充本次要求", "提交引导", "金额用万元显示").click()
     assert applied.value.status == 200
     expect(page.get_by_test_id("dialogue")).to_contain_text("金额用万元显示")
     waiting(owner, root)
@@ -92,13 +93,14 @@ def exercise(page, url, owner, run, server, emit, out):
     start = perf_counter()
     with page.expect_response("**/task-receipts?command=reopen") as replay:
         page.get_by_test_id("send").click()
+        button(page, "确认发送").click()
     assert accepted == [replay.value.json()]
     elapsed = round((perf_counter() - start) * 1000)
     newest = accepted[0]["root_id"]
     assert owner.execute(
         "SELECT count(*) FROM read_only_goal WHERE root_id=%s", (int(newest),)
     ).fetchone()[0] == 1
-    expect(page.get_by_test_id("question")).to_have_text("合并前次成果和新材料")
+    expect(page.get_by_test_id("question").locator("p")).to_have_text("合并前次成果和新材料")
     run(newest)
     expect(page.get_by_test_id("answer")).to_have_text("受控任务完成。", timeout=15000)
     assert len(server.book) == 2
@@ -121,7 +123,7 @@ def exercise(page, url, owner, run, server, emit, out):
     with response(page, "POST", "/revise") as revised:
         invoke(page, "修改目标", "确认修改", "只处理已核实数据").click()
     assert revised.value.status == 200
-    expect(page.get_by_test_id("question")).to_have_text("只处理已核实数据")
+    expect(page.get_by_test_id("question").locator("p")).to_have_text("只处理已核实数据")
     now = snapshot(page, api, root)
     assert (
         now["revision_no"] == 2

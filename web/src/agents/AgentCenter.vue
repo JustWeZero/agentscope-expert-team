@@ -146,6 +146,16 @@ function open() {
   perform('load', load)
 }
 
+function startExpert() {
+  dialog.value.showModal()
+  perform('load', async () => {
+    await load()
+    create()
+  })
+}
+
+defineExpose({ startExpert })
+
 function mapped(option) {
   const choices = catalog.value.options.connections
   if (!choices.some(item => JSON.stringify(item.ref) === JSON.stringify(option.ref))) choices.push(option)

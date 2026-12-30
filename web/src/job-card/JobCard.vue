@@ -5,7 +5,7 @@ import JobResults from '../job-results/JobResults.vue'
 const props = defineProps({
   request: { type: Function, required: true },
   root: { type: String, required: true },
-  cursor: String,
+  snapshot: { type: Object, required: true },
   pending: Boolean,
   final: Boolean,
   disabled: Boolean,
@@ -25,6 +25,7 @@ const loading = ref(false)
 const error = ref('')
 const checkedAt = ref('')
 let generation = 0
+let refreshPending = false
 
 const labels = {
   prepared: '尚未发出', sending: '是否发出待核实', unknown: '待核实',
@@ -38,9 +39,8 @@ const cancellation = {
 const tracking = computed(() => jobs.value.filter(job => job.can_stop).length)
 const ready = computed(() => jobs.value.filter(job => job.state === 'succeeded').length)
 const pastDeadline = computed(() => jobs.value.filter(job => job.state === 'timed_out').length)
-const awaitingCancel = computed(() => jobs.value.some(job => job.can_stop && job.cancel_state))
 
-watch(awaitingCancel, (pending, _, cleanup) => {
+watch(tracking, (pending, _, cleanup) => {
   if (!pending) return
   const timer = setInterval(() => {
     if (!document.hidden && !loading.value && !busy.value) refresh()
@@ -68,8 +68,13 @@ async function load(current) {
 
 async function refresh() {
   if (busy.value) return
+  if (loading.value) {
+    refreshPending = true
+    return
+  }
   const current = ++generation
   loading.value = true
+  refreshPending = false
   error.value = ''
   try {
     await load(current)
@@ -80,7 +85,10 @@ async function refresh() {
       report(e)
     }
   } finally {
-    if (current === generation) loading.value = false
+    if (current === generation) {
+      loading.value = false
+      if (refreshPending) refresh()
+    }
   }
 }
 
@@ -123,15 +131,11 @@ function format(time) {
   return new Date(time).toLocaleString()
 }
 
-watch(() => props.root, () => {
-  confirmation.value?.close()
-  jobs.value = []
-  receipts.value = []
-  checkedAt.value = ''
-  busy.value = ''
-  refresh()
-}, { immediate: true })
-watch(() => props.cursor, refresh)
+// The parent replaces the snapshot on reload and updates streamed text in place.
+watch([
+  () => props.snapshot,
+  () => props.snapshot.activity?.findLast(item => item.kind === 'tool.finished')?.event_id,
+], refresh, { immediate: true })
 onBeforeUnmount(() => { generation++ })
 </script>
 
@@ -139,7 +143,7 @@ onBeforeUnmount(() => { generation++ })
   <div role="region" v-if="jobs.length || receipts.length || error" class="job-card" aria-label="外部作业">
     <header>
       <h3>{{ final ? '作业核对清单' : '外部作业' }}</h3>
-      <small v-if="checkedAt">{{ awaitingCancel ? '自动更新中 · ' : '' }}上次刷新 {{ checkedAt }}</small>
+      <small v-if="checkedAt">{{ tracking ? '自动更新中 · ' : '' }}上次刷新 {{ checkedAt }}</small>
       <button type="button" :disabled="!!busy || loading" @click="refresh">{{ loading ? '刷新中…' : '刷新作业' }}</button>
     </header>
     <p v-if="jobs.length">跟踪中 {{ tracking }} 项 · 已就绪 {{ ready }} 项</p>

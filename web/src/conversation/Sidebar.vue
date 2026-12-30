@@ -22,8 +22,8 @@ const emit = defineEmits(['navigate', 'changed', 'expired'])
           @changed="emit('changed', $event)" @expired="emit('expired')" />
       </div>
     </nav>
-    <div class="identity"><slot /></div>
   </div>
+  <div class="shortcuts"><slot /></div>
 </template>
 
 <style scoped>
@@ -37,11 +37,17 @@ const emit = defineEmits(['navigate', 'changed', 'expired'])
   margin: 0 -10px;
   padding: 0 10px 8px;
 }
-.identity {
+.shortcuts {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   border-top: 1px solid #dce6e3;
-  margin-top: 16px;
-  padding-top: 8px;
+  margin: 8px -6px;
+  padding: 6px;
+  max-height: 52%;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
+.shortcuts :deep(details > summary) { color: #365551; cursor: pointer; padding: 10px 12px; font-size: 14px; border-radius: 8px; }
+.shortcuts :deep(summary:hover) { background: #e9f0ee; }
+.shortcuts :deep(details > .space) { width: 100%; padding-left: 26px; }
 </style>

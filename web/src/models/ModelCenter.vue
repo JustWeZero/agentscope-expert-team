@@ -5,7 +5,7 @@ import WorkspaceName from '../login/WorkspaceName.vue'
 import ModelForm from './ModelForm.vue'
 
 const props = defineProps({ space: Object, request: Function, disabled: Boolean })
-const emit = defineEmits(['expired', 'bound', 'disabled'])
+const emit = defineEmits(['expired', 'bound', 'disabled', 'published'])
 const shared = props.space.kind !== 'personal'
 const path = shared ? 'space-models' : 'models'
 const title = shared ? '空间模型' : '个人模型'
@@ -75,6 +75,7 @@ async function run(action, body, model) {
         notice.value = '已为你绑定测试专家。请在新对话中使用，原对话沿用原版本。'
         dialog.value.scrollTop = 0
       } else if (action === 'disable' && shared) emit('disabled')
+      else if (action === 'publish') emit('published')
       if (!dialog.value?.open) return
       if (action !== 'bind') Object.assign(model, updated)
     }
@@ -126,6 +127,8 @@ function disable(model) {
 function provider(id) {
   return catalog.value.providers.find(item => item.id === id)?.label || id
 }
+
+defineExpose({ open })
 </script>
 
 <template>
@@ -133,7 +136,7 @@ function provider(id) {
     <Boxes aria-hidden="true" />{{ title }}{{ pending === 'verify' ? ' · 验证中' : '' }}
   </button>
   <Teleport to="body">
-    <dialog ref="dialog" class="model-center" aria-labelledby="models-title"
+    <dialog ref="dialog" class="model-center action-dialog" aria-labelledby="models-title"
       @cancel="pending && pending !== 'verify' && $event.preventDefault()"
       @close="initial = catalog = null; reset()">
       <header>
@@ -246,9 +249,5 @@ summary { font-size: 13px; color: var(--accent); margin-top: 8px; cursor: pointe
 
 <style>
 .model-center button { min-height: 36px; flex: none; padding: 8px 12px; gap: 6px; font-size: 14px; }
-.model-center button:hover:enabled, .model-center button.muted { color: var(--accent); background: #eaf5f2; }
-.model-center button.solid { background: var(--accent); color: white; }
-.model-center button.solid:hover:enabled { background: #005c50; }
-.model-center button.danger { color: #a3402d; }
-.model-center button.danger:hover:enabled { background: #fff2ef; }
+.model-center button.muted { color: var(--accent); background: #eaf5f2; }
 </style>

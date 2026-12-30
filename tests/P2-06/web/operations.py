@@ -60,7 +60,7 @@ def submit(page, api, message, instance, conversation=None):
     assert check.value.status == submit.value.status == 200, submit.value.text()
     posted = submit.value.request.post_data_json
     assert (
-        posted["instance"] == check.value.request.post_data_json["instance"] == instance
+        posted.get("instance") == check.value.request.post_data_json.get("instance") == instance
     )
     assert posted.get("conversation_id") == conversation
     assert check.value.json()["fingerprint"] == posted["fingerprint"]
@@ -90,7 +90,7 @@ def lose_guide_response(page, api, root):
         route.abort("connectionreset")
 
     page.route(api + path, interrupted, times=1)
-    action = invoke(page, "在途引导", "提交引导", GUIDE)
+    action = invoke(page, "补充本次要求", "提交引导", GUIDE)
     with response(page, "GET", "/task-receipts?command=guide") as lookup:
         action.click()
     assert lookup.value.status == 200
@@ -159,7 +159,7 @@ def revise(page, stale, api, current, emit, out):
         action.click()
     assert changed.value.status == 200, changed.value.text()
     assert changed.value.json()["root_id"] == root
-    expect(page.get_by_test_id("question")).to_have_text(message)
+    expect(page.get_by_test_id("question").locator("p")).to_have_text(message)
     expect(original).to_be_disabled()
     dialog = stale.get_by_role("dialog", name="修改目标")
     expect(dialog.get_by_role("alert")).to_contain_text("操作已失效")
@@ -227,9 +227,8 @@ def reuse(page, api, first, current, emit, out):
 
 def same_thread(page, api, db, emit, out):
     button(page, "新对话").click()
-    choose(page, "新建实例")
     left = attach(page, "报价甲.txt")
-    first = submit(page, api, "分析报价甲", {"mode": "new"})
+    first = submit(page, api, "分析报价甲", None)
     cid = first["conversation_id"]
     root = first["root_id"]
     button(page, "选择实例").click()
@@ -256,16 +255,16 @@ def same_thread(page, api, db, emit, out):
         assert row == (int(subject["root_id"]), attachment["name"])
         assert snapshot(page, api, subject["root_id"])["state"] == "active"
     button(page, "查看任务 #" + root).click()
-    expect(page.get_by_test_id("question")).to_have_text(first["message"])
+    expect(page.get_by_test_id("question").locator("p")).to_have_text(first["message"])
     page.reload()
-    expect(page.get_by_test_id("question")).to_have_text(first["message"])
-    expect(button(page, "查看最新任务")).to_be_enabled()
+    expect(page.get_by_test_id("question").locator("p")).to_have_text(first["message"])
+    expect(button(page, "回到最新继续问")).to_be_enabled()
     expect(page.locator(".conversation-title strong")).to_have_text("简答专家")
     picture(page, out, "earlier")
     cancelled(page)
     assert snapshot(page, api, second["root_id"])["state"] == "active"
-    button(page, "查看最新任务").click()
-    expect(page.get_by_test_id("question")).to_have_text(second["message"])
+    button(page, "回到最新继续问").click()
+    expect(page.get_by_test_id("question").locator("p")).to_have_text(second["message"])
     ready(page, second["root_id"])
     cancelled(page)
     emit(
@@ -284,10 +283,9 @@ def verify(page, stale, api, db, emit, out):
     subjects = []
     files = []
     for label in ("甲仓", "乙仓"):
-        choose(page, "新建实例")
         attached = attach(page, label + ".txt")
         files.append(attached["draft_id"])
-        subjects.append(submit(page, api, "核对" + label + "金额", {"mode": "new"}))
+        subjects.append(submit(page, api, "核对" + label + "金额", None))
         if label == "甲仓":
             button(page, "新对话").click()
 

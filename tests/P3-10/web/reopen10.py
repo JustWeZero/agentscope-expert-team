@@ -76,7 +76,7 @@ def reopen(page, state, view):
     body = result.value.request.post_data_json
     key = {"Idempotency-Key": result.value.request.headers["idempotency-key"]}
     path = "tasks/" + root + "/reopen"
-    expect(page.get_by_test_id("question")).to_have_text(EXTRA)
+    expect(page.get_by_test_id("question").locator("p")).to_have_text(EXTRA)
     elapsed = round(1000 * (perf_counter() - start), 2)
     assert write(state.user, path, body, key=key) == receipt
     new = receipt["root_id"]

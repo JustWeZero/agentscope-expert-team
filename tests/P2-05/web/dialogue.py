@@ -94,7 +94,7 @@ def timings(pages, emit):
                 page.get_by_test_id("send").click()
             assert req.value.status == 200, (req.value.status, req.value.text())
             samples[label].append(elapsed(page))
-            expect(page.get_by_test_id("question")).to_have_text(text)
+            expect(page.get_by_test_id("question").locator("p")).to_have_text(text)
             cancelled(page)
             button(page, "新对话").click()
     pages["candidate"].remove_listener("request", track)
@@ -180,7 +180,7 @@ def send(page, mode, text, *, confirm=False, conversation=None, cancel=True):
     assert body.get("conversation_id") == conversation
     assert body["message"] == text and "model" not in body and "model_id" not in body
     assert request.headers["idempotency-key"]
-    expect(page.get_by_test_id("question")).to_have_text(text)
+    expect(page.get_by_test_id("question").locator("p")).to_have_text(text)
     receipt = sent.value.json()
     if conversation:
         assert receipt["conversation_id"] == conversation

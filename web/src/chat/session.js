@@ -82,14 +82,25 @@ export function useChat(request, failure) {
     uploading.value = false
   }
 
+  function restore(saved) {
+    const compatible = same(saved.target, target.value)
+    files.value = saved.files.map(file => {
+      if (!compatible) return { name: file.name, error: '原目标不可用，请选择目标后重新添加。' }
+      if (!file.file_id) return { name: file.name, error: file.error || '上次上传未完成，请重新添加。' }
+      return file
+    })
+    draftId = files.value.find(file => file.file_id)?.draft_id
+  }
+
   function remove(index) {
     files.value.splice(index, 1)
     if (!files.value.some(file => file.file_id)) draftId = undefined
   }
 
-  async function upload(batch) {
-    if (!target.value || uploading.value || !batch.length || blocked.value) return
-    if (batch.length + files.value.length > 8) {
+  async function upload(batch, replace) {
+    if (!target.value || uploading.value || !batch.length) return
+    if (replace != null) remove(replace)
+    if (batch.length + files.value.filter(file => file.file_id).length > 8) {
       files.value.push({ name: '本次所选附件', error: '最多 8 件，请移除此项后重新选择。' })
       return
     }
@@ -100,7 +111,7 @@ export function useChat(request, failure) {
         const mime = mimeOf(file)
         const index = files.value.push({ name: file.name, mime }) - 1
         let error
-        if (!mime) error = '仅支持 TXT、Markdown、PNG 和 JPEG。'
+        if (!mime) error = target.value?.images ? '仅支持 TXT、MD、PNG 和 JPEG。' : '当前目标仅支持 TXT 和 MD。'
         else if (file.size > 4 * 1024 ** 2) error = '文件超过 4 MiB。'
         else if (mime.startsWith('image/') && !target.value?.images) error = '当前目标不支持图片，请移除或更换目标。'
         if (error) {
@@ -144,5 +155,10 @@ export function useChat(request, failure) {
     }
   }
 
-  return { targets, ordinary, mode, readOnly, target, selection, files, uploading, blocked, reset, remove, upload, payload }
+  function expired() {
+    draftId = undefined
+    files.value = files.value.map(({ name }) => ({ name, error: '上传凭据已失效，请重新添加。' }))
+  }
+
+  return { targets, ordinary, mode, readOnly, target, selection, files, uploading, blocked, reset, restore, expired, remove, upload, payload }
 }
