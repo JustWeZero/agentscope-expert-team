@@ -24,6 +24,9 @@ def submit(page, endpoint, account, key=None):
 
 def open_panel(page):
     with page.expect_response("**/members") as result:
+        group = page.locator("aside summary", has_text="空间管理")
+        if not group.evaluate("el => el.parentElement.open"):
+            group.click()
         button(page, "空间与成员").click()
     assert result.value.status == 200
     expect(button(page, "生成头像")).to_be_enabled()
@@ -82,6 +85,7 @@ def check(name):
         open_panel(member)
         assert picture.evaluate("img => img.naturalWidth === 96")
         button(dialog, "关闭窗口").click()
+        member.get_by_role("button", name="切换工作空间", exact=True).click()
         member.get_by_test_id("space-personal").click()
         expect(member.get_by_test_id("current-space")).to_have_text("个人空间")
         member.get_by_test_id("logout").click()
@@ -137,6 +141,7 @@ def check(name):
         expect(button(owner, "归档当前空间")).to_be_disabled()
         button(owner, "关闭窗口").click()
         new_public = create(owner, "分析小组")
+        owner.get_by_role("button", name="切换工作空间", exact=True).click()
         owner.get_by_test_id("space-public").click()
         expect(owner.get_by_test_id("current-space")).to_have_text("公共空间")
         open_panel(owner)

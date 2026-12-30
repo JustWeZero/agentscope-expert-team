@@ -60,7 +60,9 @@ def sign_in(browser, url, person):
     for field in ("email", "password"):
         page.get_by_test_id(field).fill(person[field])
     page.get_by_test_id("submit").click()
+    button(page, "切换工作空间").click()
     expect(page.get_by_test_id("space-public")).to_be_visible()
+    button(page, "关闭空间选择").click()
     return page
 
 
@@ -111,6 +113,7 @@ def exercise(state):
         with api() as (url, before), pw.chromium.launch() as first:
             page = sign_in(first, url, actor)
             expect(page.get_by_test_id("pending-count")).to_have_text("2")
+            page.get_by_role("button", name="切换工作空间", exact=True).click()
             page.get_by_test_id("space-personal").click()
             expect(page.get_by_test_id("space-personal")).to_have_attribute(
                 "aria-pressed", "true"
@@ -126,6 +129,7 @@ def exercise(state):
             button(page, "待补充信息").click()
             expect(page.get_by_role("dialog")).to_contain_text("暂无需要你回答的问题")
             button(page, "关闭待答列表").click()
+            page.get_by_role("button", name="切换工作空间", exact=True).click()
             page.get_by_test_id("space-public").click()
             expect(page.get_by_test_id("pending-count")).to_have_text("2")
             assert page.url == url + "/"

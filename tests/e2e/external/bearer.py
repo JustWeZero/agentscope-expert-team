@@ -51,6 +51,9 @@ def preview(page, dialog, peer, status=200, *, auth=True):
 
 def first_install(state, page, peer):
     user = state.user
+    group = page.locator("aside summary", has_text="个人偏好")
+    if not group.evaluate("el => el.parentElement.open"):
+        group.click()
     click(page, "个人能力包")
     panel = page.get_by_role("dialog", name="个人能力包")
     click(panel, "MCP 服务")
@@ -201,6 +204,9 @@ def supervisor(state, browser, peer, service):
 def lifecycle(state, page, peer, target):
     user = state.user
     count = len(business(peer))
+    group = page.locator("aside summary", has_text="个人偏好")
+    if not group.evaluate("el => el.parentElement.open"):
+        group.click()
     click(page, "个人能力包")
     panel = page.get_by_role("dialog", name="个人能力包")
     item = panel.get_by_role("listitem").filter(has_text=NAME)

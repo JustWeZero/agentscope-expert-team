@@ -8,6 +8,8 @@ def button(view, name):
 
 
 def center(page):
+    if not button(page, "空间模型").is_visible():
+        page.locator("aside summary", has_text="空间管理").click()
     with page.expect_response("**/api/v1/space-models") as result:
         button(page, "空间模型").click()
     assert result.value.status == 200

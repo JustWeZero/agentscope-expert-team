@@ -46,6 +46,9 @@ def run(name):
             page.get_by_test_id(field).fill(value)
         page.get_by_test_id("submit").click()
         expect(page.get_by_test_id("home")).to_be_visible()
+        group = page.locator("aside summary", has_text="个人偏好")
+        if not group.evaluate("el => el.parentElement.open"):
+            group.click()
         click("个人 API 密钥")
         expect(page.get_by_text("还没有个人 API 密钥")).to_be_visible()
         click("新建密钥")
@@ -90,6 +93,9 @@ def run(name):
         expect(page.get_by_test_id("home")).to_be_visible()
         page.set_viewport_size({"width": 375, "height": 720})
         click("打开菜单")
+        group = page.locator("aside summary", has_text="个人偏好")
+        if not group.evaluate("el => el.parentElement.open"):
+            group.click()
         click("个人 API 密钥")
         expect(page.get_by_text("有效", exact=True)).to_be_visible()
         expect(token).to_have_count(0)

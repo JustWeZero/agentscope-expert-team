@@ -47,6 +47,9 @@ def login(browser, url, account):
     page.get_by_test_id("email").fill(account["email"])
     page.get_by_test_id("password").fill(account["password"])
     page.get_by_test_id("submit").click()
+    group = page.locator("aside summary", has_text="个人偏好")
+    if not group.evaluate("el => el.parentElement.open"):
+        group.click()
     button(page, "个人能力包").click()
     return page, page.get_by_role("dialog", name="个人能力包")
 
@@ -143,8 +146,12 @@ def run(online):
         other.screenshot(path=OUT / "skill-mobile.png")
         button(dialog, "关闭能力包").click()
         with page.expect_response("**/auth/workspace") as switched:
+            page.get_by_role("button", name="切换工作空间", exact=True).click()
             page.get_by_test_id("space-personal").click()
         assert switched.value.ok
+        group = page.locator("aside summary", has_text="个人偏好")
+        if not group.evaluate("el => el.parentElement.open"):
+            group.click()
         button(page, "个人能力包").click()
         button(dialog, "从 ZIP 安装").click()
         dialog.get_by_label("Skill ZIP 文件").set_input_files(archive("personal-only"))

@@ -31,9 +31,11 @@ def member(browser, url, name):
     assert signup.status == 201 and signup.json()["role"] == "member"
     page.goto(url)
     expect(page.get_by_test_id("current-space")).to_have_text("公共空间")
-    expect(button(page, "个人模型")).to_have_count(0)
+    expect(page.get_by_role("button", name="个人模型", exact=True, include_hidden=True)).to_have_count(0)
+    page.get_by_role("button", name="切换工作空间", exact=True).click()
     page.get_by_test_id("space-personal").click()
     expect(page.get_by_test_id("current-space")).to_have_text("个人空间")
+    page.locator("aside summary", has_text="空间管理").click()
     return page
 
 
@@ -194,9 +196,10 @@ def check(name):
         assert second.request.get(base + a["id"]).status == 404
         assert first.request.get(base + b["id"]).status == 404
         button(second, "关闭窗口").click()
+        second.get_by_role("button", name="切换工作空间", exact=True).click()
         second.get_by_test_id("space-public").click()
         expect(second.get_by_test_id("current-space")).to_have_text("公共空间")
-        expect(button(second, "个人模型")).to_have_count(0)
+        expect(second.get_by_role("button", name="个人模型", exact=True, include_hidden=True)).to_have_count(0)
         assert second.request.get(base + b["id"]).status == 403
         denied = second.request.post(base + b["id"] + "/verify", data={"version": 1}, headers=HEADERS)
         assert denied.status == 403 and len(service.book) == 4
@@ -214,6 +217,9 @@ def check(name):
         expect(first.get_by_text("已发布", exact=True)).to_be_visible()
         screenshot(first, output, "failure")
         first.reload()
+        group = first.locator("aside summary", has_text="空间管理")
+        if not group.evaluate("el => el.parentElement.open"):
+            group.click()
         button(first, "个人模型").click()
         expect(first.get_by_text("已发布", exact=True)).to_be_visible()
         assert len(service.book) == before + 1

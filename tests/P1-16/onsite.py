@@ -89,7 +89,8 @@ def default_signup(browser, url, emit, owner, directory):
     assert signed["workspace_id"] == owner["workspace_id"]
     assert signed["workspaces"][0] == owner["workspaces"][0]
     assert signed["workspaces"][1] != owner["workspaces"][1]
-    expect(button(page, "注册与邀请")).to_have_count(0)
+    expect(page.get_by_role("button", name="注册与邀请", exact=True, include_hidden=True)).to_have_count(0)
+    page.get_by_role("button", name="切换工作空间", exact=True).click()
     page.get_by_test_id("space-personal").click()
     expect(page.get_by_test_id("current-space")).to_have_text("个人空间")
     page.get_by_test_id("logout").click()
@@ -125,7 +126,7 @@ def race(url, db, emit, guest, api, user, number, secret):
     resume(db)
     timed(guest, browser_response.value, emit, "contended")
     assert browser_response.value.json()["email"] == user["email"]
-    expect(button(guest, "注册与邀请")).to_have_count(0)
+    expect(guest.get_by_role("button", name="注册与邀请", exact=True, include_hidden=True)).to_have_count(0)
     assert "aet_session" not in api.cookies
     ledger(db, emit, number, 1)
     assert counts(db) == dict(
@@ -158,6 +159,9 @@ def verify(name):
         with owner.expect_response("**/api/v1/auth/setup") as setup:
             owner.get_by_test_id("submit").click()
         default_signup(browser, url, emit, setup.value.json(), directory)
+        group = owner.locator("aside summary", has_text="空间管理")
+        if not group.evaluate("el => el.parentElement.open"):
+            group.click()
         button(owner, "注册与邀请").click()
         expect(owner.get_by_label("注册方式")).to_have_value("open")
         change(owner, "invite_only")

@@ -34,6 +34,9 @@ def post(page, suffix, button):
 
 
 def packages(page):
+    group = page.locator("aside summary", has_text="个人偏好")
+    if not group.evaluate("el => el.parentElement.open"):
+        group.click()
     click(page, "个人能力包")
     dialog = page.get_by_role("dialog", name="个人能力包")
     click(dialog, "从 ZIP 安装")

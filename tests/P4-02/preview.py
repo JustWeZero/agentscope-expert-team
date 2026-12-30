@@ -89,6 +89,9 @@ def run():
         page.get_by_test_id("email").fill(member["email"])
         page.get_by_test_id("password").fill(member["password"])
         page.get_by_test_id("submit").click()
+        group = page.locator("aside summary", has_text="个人偏好")
+        if not group.evaluate("el => el.parentElement.open"):
+            group.click()
         page.get_by_role("button", name="个人能力包", exact=True).click()
         dialog = page.get_by_role("dialog", name="个人能力包")
         dialog.get_by_role("button", name="MCP 服务", exact=True).click()

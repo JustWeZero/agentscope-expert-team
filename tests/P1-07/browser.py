@@ -15,6 +15,8 @@ async def fill(page, email, password, key=None):
 
 
 async def click(page, endpoint, button="submit"):
+    if endpoint == "workspace":
+        await page.get_by_role("button", name="切换工作空间", exact=True).click()
     await page.evaluate("""() => {
         window.interaction = null
         document.addEventListener('click', () => {

@@ -28,6 +28,9 @@ def run():
         page.get_by_test_id("email").fill(member["email"])
         page.get_by_test_id("password").fill(member["password"])
         page.get_by_test_id("submit").click()
+        group = page.locator("aside summary", has_text="个人偏好")
+        if not group.evaluate("el => el.parentElement.open"):
+            group.click()
         page.get_by_role("button", name="个人连接", exact=True).click()
         panel = page.get_by_role("dialog", name="个人连接")
 

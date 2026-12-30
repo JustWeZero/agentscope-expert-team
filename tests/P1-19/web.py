@@ -63,6 +63,9 @@ def sign_in(browser, url, person):
 
 def open_settings(page, preset=False):
     with page.expect_response("**/api/v1/settings") as result:
+        group = page.locator("aside summary", has_text="个人偏好")
+        if not group.evaluate("el => el.parentElement.open"):
+            group.click()
         button(page, "个人设置").click()
     assert result.value.status == 200
     if preset:

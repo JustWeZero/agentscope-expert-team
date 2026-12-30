@@ -29,16 +29,19 @@ def sign_in(browser, url, action, key=None):
     spaces = ids(user)
     assert set(spaces) == {"public", "personal"}
     assert user["workspace_id"] == spaces["public"]
+    button(page, "切换工作空间").click()
     for kind, wid in spaces.items():
         entry = page.get_by_test_id("space-" + kind)
         expect(entry.locator(".space-id")).to_have_text("#" + wid)
         expect(entry).to_have_attribute("aria-pressed", str(kind == "public").lower())
     expect(page.get_by_test_id("active-workspace")).to_have_text("公共空间#" + spaces["public"])
+    button(page, "关闭空间选择").click()
     return page, user
 
 
 def compare(page, url, user, other, directory, emit):
     spaces, peer = ids(user), ids(other)
+    page.get_by_role("button", name="切换工作空间", exact=True).click()
     page.get_by_test_id("space-personal").click()
     heading = page.get_by_test_id("active-workspace")
     expect(heading).to_have_text("个人空间#" + spaces["personal"])

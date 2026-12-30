@@ -25,6 +25,7 @@ def login(browser, url, account):
     with page.expect_response("**/api/v1/auth/login") as login_response:
         page.get_by_test_id("submit").click()
     assert login_response.value.status == 200
+    page.locator("aside summary", has_text="空间管理").click()
     with page.expect_response(ENDPOINT) as inventory:
         page.get_by_role("button", name="运行变量", exact=True).click()
     assert inventory.value.status == 200

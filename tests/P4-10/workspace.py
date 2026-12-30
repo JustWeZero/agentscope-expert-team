@@ -21,7 +21,9 @@ def login(browser, url, identity):
     page.get_by_test_id("email").fill(identity["email"])
     page.get_by_test_id("password").fill(identity["password"])
     page.get_by_test_id("submit").click()
+    page.locator("aside summary", has_text="个人偏好").click()
     expect(page.get_by_role("button", name="个人连接", exact=True)).to_be_visible()
+    page.locator("aside summary", has_text="空间管理").click()
     return page
 
 
